@@ -55,7 +55,7 @@ Obsidian のコミュニティディレクトリと Chrome Web Store に申請�
 | 通信、Vault 外のファイル、アカウント、課金を README に明記する | 同上 | 満たす（README の開示の節。表紙の画像の読み込みと、照会のやり直しの時機も記した） |
 | LICENSE を置き、使ったデータとコードのライセンスに従い、必要なら README に表示する | 同上 | 満たす（MIT。国立国会図書館蔵書と NDC データの CC BY 表示は README の License の節） |
 | 自動審査の規則に違反しない | [eslint-plugin-obsidianmd の審査用の設定](https://github.com/obsidianmd/eslint-plugin/blob/master/docs/configuration.md#community-plugin-scanner-configuration) | `verify` の `obsidian-review` が同じ規則で通る。警告は `--quiet` で表示していない |
-| 審査がソースからビルドし、Release の `main.js` と一致するか確かめる（Build verification） | [Manage your plugin or theme](https://docs.obsidian.md/community-directory/manage-entry)、[FAQ](https://docs.obsidian.md/community-directory/faq) | 未確認。審査はルートの `package.json` の `build` を使う。ここでは `nx run book-props:build` であり、Rust の `wasm32-unknown-unknown`、`wasm-bindgen`、`esbuild`、`resvg` など devenv の道具を前提にする。審査の環境でこれを実行でき、Wasm を含む `main.js` が一致するかは、申請後に **Review branch** で確かめるまで分からない |
+| 審査がソースからビルドし、Release の `main.js` と一致するか確かめる（Build verification） | [Manage your plugin or theme](https://docs.obsidian.md/community-directory/manage-entry)、[FAQ](https://docs.obsidian.md/community-directory/faq) | 満たさない（警告）。審査はルートの `package.json` の `build`（`nx run book-props:build`）を素の環境で動かすが、Wasm を作る `build.sh` が devenv の道具（`jq`、Rust の `wasm32-unknown-unknown`、`wasm-bindgen` など）を前提にしており、0.14.1 では `jq: command not found` で止まった。誤りではなく警告なので掲載と導入は妨げない。Release の `main.js` には GitHub の attestation が付いており、審査もそれを合格としている |
 
 ### 掲載情報
 

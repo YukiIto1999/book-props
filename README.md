@@ -23,7 +23,9 @@ The interface is in Japanese.
 
 Install the Obsidian plugin from **Settings → Community plugins → Browse** by searching for “Book Props”, or from its [directory page](https://community.obsidian.md/plugins/book-props).
 
-The browser extension is not yet in the Chrome Web Store. Download `book-props-<version>.zip` from the [latest GitHub Release](https://github.com/YukiIto1999/book-props/releases/latest) and load its extension folder; the ZIP also contains the plugin for a manual install. The [installation guide (Japanese)](docs/installation.md) shows how to install and pair them. Setup does not need certificate registration, a helper executable, or the GitHub CLI.
+Install the browser extension from the [Chrome Web Store](https://chromewebstore.google.com/detail/book-props/nicjffaofhbhahkdmknplongeakgmffp); it also works in Chromium-based browsers such as Vivaldi. The [installation guide (Japanese)](docs/installation.md) shows how to pair them. Setup does not need certificate registration, a helper executable, or the GitHub CLI.
+
+To install a specific version by hand, download `book-props-<version>.zip` from the [latest GitHub Release](https://github.com/YukiIto1999/book-props/releases/latest); it contains both the plugin and the extension.
 
 Each release also attaches `main.js` and `manifest.json` for Obsidian, and `book-props-chrome-<version>.zip` for the Chrome Web Store. They hold the same files as the ZIP.
 

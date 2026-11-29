@@ -21,7 +21,9 @@
 
 Obsidian プラグインは、**設定 → コミュニティプラグイン → 閲覧** で「Book Props」を探して入れる。[ディレクトリのページ](https://community.obsidian.md/plugins/book-props)からも入れられる。
 
-ブラウザ拡張はまだ Chrome Web Store にない。[GitHub の最新 Release](https://github.com/YukiIto1999/book-props/releases/latest) の Assets から `book-props-<版>.zip` を取得し、中の拡張を読み込む。ZIP にはプラグインも入っており、手動でも導入できる。[導入手順](docs/installation.md)に従って、両方を読み込んで接続する。証明書の登録、追加の実行ファイル、GitHub CLI は不要。
+ブラウザ拡張は [Chrome Web Store](https://chromewebstore.google.com/detail/book-props/nicjffaofhbhahkdmknplongeakgmffp) から入れる。Vivaldi など Chromium 系のブラウザでも使える。[導入手順](docs/installation.md)に従って、両方を接続する。証明書の登録、追加の実行ファイル、GitHub CLI は不要。
+
+特定の版を手動で入れるときは、[GitHub の最新 Release](https://github.com/YukiIto1999/book-props/releases/latest) の Assets から `book-props-<版>.zip` を取得する。ZIP にはプラグインと拡張の両方が入っている。
 
 Release には、Obsidian 用の `main.js` と `manifest.json`、Chrome Web Store 用の `book-props-chrome-<版>.zip` も添付する。中身は ZIP と同じファイルである。
 

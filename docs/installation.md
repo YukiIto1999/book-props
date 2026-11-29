@@ -1,6 +1,6 @@
 # Windows・Linux での導入と運用
 
-Obsidian と Chrome は同じ端末で起動する。デスクトップ版 Obsidian 1.13.7 以降と Chrome が必要。ビルド済みの ZIP を使えば、証明書の登録、追加の実行ファイル、コマンド操作は不要。
+Obsidian と Chrome は同じ端末で起動する。デスクトップ版 Obsidian 1.13.7 以降と Chrome が必要。プラグインは Obsidian のコミュニティプラグインから、拡張は Chrome Web Store から入れる。証明書の登録、追加の実行ファイル、コマンド操作は不要。
 
 この手順は、接続用フォルダから自動で再接続する版が対象です。[v0.2.0 の導入手順](https://github.com/YukiIto1999/book-props/blob/v0.2.0/docs/installation.md)とはペアリングの操作が異なります。
 v0.1.0 を新たに入れる場合は[旧版の導入手順](https://github.com/YukiIto1999/book-props/blob/6d4b75edeed2ccf85e052d2b91f85eaee5679cb7/docs/installation.md)を使います。
@@ -8,23 +8,21 @@ v0.1.0 から切り替える場合は[更新と切り戻し](#更新と切り戻
 
 普段の Vault に入れる前に、以下の操作を一時 Vault と別の Chrome プロファイルで試せる。普段の Vault に導入する前には、ノートと `.obsidian` を含むバックアップを取る。
 
-## 成果物を用意する
-
-[GitHub Releases](https://github.com/YukiIto1999/book-props/releases/latest) の **Assets** から `book-props-<版>.zip` をダウンロードする（0.4.0 までは `book-props-v<版>.zip`）。
-GitHub が自動で添付する `Source code (zip)` は導入用ではない。
-ZIP を展開する。Windows ではエクスプローラーの「すべて展開」を使える。ZIP の取得と展開に GitHub アカウント、GitHub CLI、PowerShell は不要。
-配布物を手元で検証したい場合は、展開前に[任意の検証手順](#任意配布物の検証)を使う。
-
-ZIP の `obsidian/` からは `main.js` と `manifest.json` だけを使う。
-`chrome/` はフォルダごと端末の固定した場所に置く。Chrome では `manifest.json` が直下にあるそのフォルダを読み込む。
-ライセンスと依存の目録は読み込み先に置かない。
-
 ## ObsidianとChromeに入れる
 
-1. Obsidianを閉じ、使うVaultの `.obsidian/plugins/book-props/` に `main.js` と `manifest.json` を置く。Vaultの設定フォルダを変更している場合は、その中の `plugins/book-props/` を使う。Vaultを開き直し、「設定」→「コミュニティプラグイン」で、自分が置いた Book Props を有効にする。
+1. Obsidian の「設定」→「コミュニティプラグイン」→「閲覧」で「Book Props」を探し、「インストール」と「有効化」を押す。[ディレクトリのページ](https://community.obsidian.md/plugins/book-props)からも入れられる。
 2. Vaultに `Books` などの書籍フォルダを作る。Obsidianの「設定」→「Book Props」で、Vaultからの相対パス（例：`Books`）を「書籍フォルダ」に入れて「適用」を押す。
-3. Chromeで `chrome://extensions/` を開く。「デベロッパー モード」を有効にし、「パッケージ化されていない拡張機能を読み込む」でChrome成果物のフォルダを選ぶ。読み込むと、拡張の接続設定が新しいタブで開く。
+3. Chrome Web Store の [Book Props](https://chromewebstore.google.com/detail/book-props/nicjffaofhbhahkdmknplongeakgmffp) で「Chrome に追加」を押す。Vivaldi など Chromium 系のブラウザでも同じページから入れられる。入れると、拡張の接続設定が新しいタブで開く。
 4. Obsidian の Book Props 設定の「Chromeとの接続」で「接続を始める」を押す。
+
+### ストアを使わずに入れる
+
+特定の版を使うときは、[GitHub Releases](https://github.com/YukiIto1999/book-props/releases/latest) の **Assets** から `book-props-<版>.zip` をダウンロードして展開する（0.4.0 までは `book-props-v<版>.zip`）。GitHub が自動で添付する `Source code (zip)` は導入用ではない。配布物を手元で検証したい場合は、展開前に[任意の検証手順](#任意配布物の検証)を使う。
+
+- Obsidian：Obsidianを閉じ、Vaultの `.obsidian/plugins/book-props/` に ZIP の `obsidian/` の `main.js` と `manifest.json` を置く。Vaultの設定フォルダを変更している場合は、その中の `plugins/book-props/` を使う。Vaultを開き直し、「設定」→「コミュニティプラグイン」で Book Props を有効にする。
+- Chrome：ZIP の `chrome/` をフォルダごと端末の固定した場所に置く。`chrome://extensions/` で「デベロッパー モード」を有効にし、「パッケージ化されていない拡張機能を読み込む」でそのフォルダを選ぶ。
+
+ライセンスと依存の目録は読み込み先に置かない。
 
 ## ペアリングして確認する
 

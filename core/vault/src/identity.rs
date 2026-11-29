@@ -2,7 +2,8 @@
 
 use unicode_normalization::UnicodeNormalization;
 
-use crate::bibliography::{author_keys, tidy, tidy_title};
+use crate::bibliography::{author_keys, supporting, tidy, tidy_title};
+use crate::model::AuthorRole;
 
 /// A label or other short text compared without width, case, or spacing differences.
 pub(crate) fn normalized(text: &str) -> String {
@@ -111,10 +112,25 @@ pub(crate) fn title_edition(tidied: &str) -> Option<String> {
     split_edition(tidied).1.map(str::to_owned)
 }
 
-/// Whether two author lists name the same people, whatever the order, the spelling of each name,
-/// or the roles written with them.
-pub(crate) fn same_authors(stored: &[String], source: &[String]) -> bool {
-    author_keys(stored) == author_keys(source)
+/// Whether two author lists name the same writers, whatever the order, the spelling of each name,
+/// or the roles written with them; people whose role only names help, such as `協力`, are left out.
+pub(crate) fn same_authors(
+    stored: (&[String], &[AuthorRole]),
+    source: (&[String], &[AuthorRole]),
+) -> bool {
+    author_keys(&writers(stored)) == author_keys(&writers(source))
+}
+
+fn writers((names, roles): (&[String], &[AuthorRole])) -> Vec<String> {
+    names
+        .iter()
+        .filter(|name| {
+            !roles
+                .iter()
+                .any(|role| role.name == **name && supporting(&role.role))
+        })
+        .cloned()
+        .collect()
 }
 
 /// Canonical ISBN-13s of the inputs without duplicates, or the first input that is not an ISBN.

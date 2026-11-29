@@ -102,7 +102,10 @@ fn locate_book<'a>(
         visible_books().filter(|book| {
             named
                 && title_key(&book.title) == title
-                && same_authors(&book.authors, &product.authors)
+                && same_authors(
+                    (&book.authors, &book.author_roles),
+                    (&product.authors, &product.roles),
+                )
         })
     };
     if let Some(book) = exact.next() {

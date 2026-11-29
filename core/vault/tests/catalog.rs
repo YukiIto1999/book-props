@@ -160,7 +160,8 @@ fn explicit_revised_edition_of_owned_first_edition_is_distinct() {
 #[test]
 fn a_named_revision_is_another_edition_of_an_owned_edition_without_a_label() {
     let books = json!([{"id":"book","title":"プログラミングコンテスト攻略のためのアルゴリズムとデータ構造","authors":["渡部 有隆"],"wanted":false,"editions":[{"id":"first","owned":true,"isbns":["9784839952952"]}]}]);
-    let product = json!({"title":"プログラミングコンテスト攻略のためのアルゴリズムとデータ構造", "authors":["渡部 有隆"], "isbns":["9784839989286"], "label":"新版"});
+    // Amazon's new edition lists the helpers as `協力：Ozy (監修)` and `秋葉拓哉 (監修)`; the NDL lists only the author.
+    let product = json!({"title":"プログラミングコンテスト攻略のためのアルゴリズムとデータ構造", "authors":["渡部有隆", "協力：Ozy(監修)", "秋葉拓哉(監修)"], "isbns":["9784839989286"], "label":"新版"});
     let inspected = request("inspect", product.clone(), books.clone());
     assert_eq!(inspected["ownership"], "otherEdition");
     assert_eq!(

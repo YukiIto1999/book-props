@@ -42,7 +42,19 @@ const ROLES: &[(&str, Option<&str>)] = &[
     ("写真", Some("写真")),
     ("解説", Some("解説")),
     ("構成", Some("構成")),
+    ("協力", Some("協力")),
+    ("協力者", Some("協力")),
 ];
+
+/// Roles of people who helped with a book without writing it. Stores list them and the National
+/// Diet Library often leaves them out, so they do not tell two books apart.
+const SUPPORTING_ROLES: &[&str] = &["協力", "解説", "監修"];
+
+/// Whether a stored role, such as `協力` or `協力・解説`, only names help with the book.
+pub(crate) fn supporting(role: &str) -> bool {
+    role.split('・')
+        .all(|role| SUPPORTING_ROLES.contains(&role))
+}
 
 /// Role words that may follow a name without a space. Shorter words such as `作` or `絵` also end
 /// given names, so they count as roles only after a space or inside brackets.
@@ -135,12 +147,25 @@ fn joined(text: &str) -> Option<(&str, Option<String>)> {
     Some((name, role_of(word)?))
 }
 
-/// A name and the role written with it, or the whole text with no role.
+/// Splits a role word written before a name and a colon, as in `協力：Ozy`.
+fn prefixed(text: &str) -> Option<(&str, Option<String>)> {
+    let (word, name) = text.split_once(['：', ':'])?;
+    let role = role_of(word.trim())?;
+    let name = name.trim();
+    (!name.is_empty()).then_some((name, role))
+}
+
+/// A name and the role written with it, or the whole text with no role. A role written after the
+/// name wins over one written before it.
 fn split_role(text: &str) -> (&str, Option<Option<String>>) {
-    bracketed(text)
+    let (name, after) = bracketed(text)
         .or_else(|| spaced(text))
         .or_else(|| joined(text))
-        .map_or((text, None), |(name, role)| (name, Some(role)))
+        .map_or((text, None), |(name, role)| (name, Some(role)));
+    match prefixed(name) {
+        Some((name, before)) => (name, after.or(Some(before))),
+        None => (name, after),
+    }
 }
 
 const COMPANY: &[&str] = &[

@@ -142,10 +142,17 @@ function titleEvidence(input: string): { title: string; label?: string } {
 function amazon(doc: Document, url: string): ProductEvidence | undefined {
   const title = clean(doc.querySelector("#productTitle")?.textContent);
   if (!title) return undefined;
+  // A linked name keeps the role Amazon writes beside the link, such as `(監修)`.
   const authors = names(
-    [...doc.querySelectorAll("#bylineInfo .author")].map((element) =>
-      clean(element.querySelector("a")?.textContent ?? element.textContent),
-    ),
+    [...doc.querySelectorAll("#bylineInfo .author")].map((element) => {
+      const link = clean(element.querySelector("a")?.textContent);
+      if (!link) return clean(element.textContent);
+      const role = clean(element.querySelector(".contribution")?.textContent)?.replace(
+        /[,，、]\s*$/u,
+        "",
+      );
+      return role ? `${link}${role}` : link;
+    }),
   );
   const field = (name: string) =>
     clean(

@@ -14,7 +14,7 @@ pub(crate) use classification::ndc_number;
 pub use classification::{ndc_classes, ndc_section, ndc_subsection};
 pub use lookup::plan_enrichment;
 pub(crate) use lookup::{WrittenEdition, pending_lookup};
-pub(crate) use names::{author_key, author_keys, name_key};
+pub(crate) use names::{author_key, author_keys, name_key, supporting};
 pub use review::plan_review;
 pub(crate) use text::{tidy, tidy_title};
 

@@ -13,6 +13,9 @@ import {
 } from "@book-props/vault-contract";
 import { createWebSocketStream, WebSocket } from "ws";
 
+// Obsidian runs the plugin in a window, whose timers the connection uses; Node's global object stands in for it.
+globalThis.window ??= globalThis;
+
 const origin = `chrome-extension://${"abcdefghijklmnop".repeat(2)}`;
 
 export async function post(connection, anchor, input, options = {}) {

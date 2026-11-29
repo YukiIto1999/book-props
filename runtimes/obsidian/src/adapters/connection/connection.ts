@@ -183,9 +183,9 @@ export class Connection {
     const transport = createWebSocketStream(client);
     const tls = new TLSSocket(transport, { isServer: true, secureContext: this.context });
     const disconnected = new AbortController();
-    const timer = setTimeout(() => client.terminate(), 12_000);
+    const timer = window.setTimeout(() => client.terminate(), 12_000);
     client.once("close", () => {
-      clearTimeout(timer);
+      window.clearTimeout(timer);
       disconnected.abort();
       tls.destroy();
     });

@@ -2,6 +2,9 @@ import { TabBadges } from "../src/extension/badge.ts";
 import { pageKey } from "../src/extension/page-key.ts";
 import { workerOperations } from "../src/extension/worker-operations.ts";
 
+// The content script's global object is the page's window, whose timers PageWatch uses; Node's stands in for it.
+globalThis.window ??= globalThis;
+
 export const productUrl = "https://www.amazon.co.jp/dp/4000000000";
 export const book = { title: "吾輩は猫である", authors: ["夏目漱石"], isbns: ["9784101010014"] };
 export const observed = (ownership, wanted) => ({ kind: "observed", ownership, wanted });

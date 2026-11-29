@@ -64,8 +64,8 @@ const runtimeLayers = new Map([
     ]),
   ],
 ]);
-/** Only the core seam loads the core's bindings and binary. */
-const wasm = /^\.\.\/\.\.\/dist\/wasm\/book_props_vault(?:\.js|_bg\.wasm)$/;
+/** Only the core seam loads the core's generated bindings and binary. */
+const wasm = /^\.\.\/\.\.\/\.\.\/\.\.\/pkg\/book-props-vault\/book_props_vault(?:\.js|_bg\.wasm)$/;
 /** Packages that only some layers or files of the plugin may use. */
 const confined = new Map([
   ["obsidian", /^(?:main\.ts|adapters\/|views\/)/],
@@ -198,7 +198,7 @@ function verifyImport({ area, policy, source, specifier, typeOnly: types, worksp
   if (
     area === extension &&
     source.endsWith("/src/adapters/vault-transport.ts") &&
-    specifier === "../../dist/tls/vault_tls.js"
+    specifier === "../../../../pkg/book-props-browser-tls/vault_tls.js"
   )
     return;
   if (isBuiltin(specifier)) return verifyBuiltin(area, source, specifier, message);

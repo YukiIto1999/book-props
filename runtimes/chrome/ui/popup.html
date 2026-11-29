@@ -8,13 +8,28 @@
     <h1>Book Props</h1>
     <p id="title" hidden></p>
     <p id="authors" hidden></p>
-    <p id="status" role="status">確認中…</p>
+    <p id="status" role="status" tabindex="-1">確認中…</p>
     <div class="actions">
       <button id="purchase" disabled>購入として登録</button>
       <button id="wish" disabled>欲しい本に追加</button>
       <button id="open" disabled>Obsidianで開く</button>
       <button id="reconcile" hidden>同じ購入の結果を再確認</button>
       <button id="forget" hidden>Vaultで確認済み：保留を解除</button>
+      <div
+        id="forget-confirm"
+        class="confirm"
+        role="group"
+        aria-labelledby="forget-question"
+        hidden
+      >
+        <p id="forget-question">
+          Vaultの記録または購入状況を確認しましたか？結果の保留だけを解除します。
+        </p>
+        <div class="controls">
+          <button id="forget-yes">保留を解除</button>
+          <button id="forget-no">やめる</button>
+        </div>
+      </div>
     </div>
     <a href="options.html" target="_blank">接続設定・対応サイト</a>
   </main>

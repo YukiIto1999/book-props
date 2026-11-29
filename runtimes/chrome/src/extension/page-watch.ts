@@ -80,7 +80,7 @@ export class PageWatch {
   schedule = (): void => {
     if (!this.reading || this.scheduled) return;
     this.scheduled = true;
-    setTimeout(() => {
+    window.setTimeout(() => {
       this.scheduled = false;
       if (this.reading) void this.lookup();
     }, settleDelay);

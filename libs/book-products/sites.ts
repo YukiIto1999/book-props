@@ -101,7 +101,7 @@ function isbnFields(...values: unknown[]): string[] {
 }
 
 function httpsImage(value: unknown, base: string): string | undefined {
-  const source = Array.isArray(value) ? value[0] : value;
+  const source: unknown = Array.isArray(value) ? value[0] : value;
   if (typeof source !== "string" || !source) return undefined;
   try {
     const url = new URL(source, base);

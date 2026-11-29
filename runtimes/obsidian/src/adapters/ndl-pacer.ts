@@ -20,10 +20,10 @@ const systemClock: Clock = {
     signal.throwIfAborted();
     const { promise, resolve, reject } = Promise.withResolvers<void>();
     const stop = () => {
-      clearTimeout(timer);
+      window.clearTimeout(timer);
       reject(signal.reason);
     };
-    const timer = setTimeout(() => {
+    const timer = window.setTimeout(() => {
       signal.removeEventListener("abort", stop);
       resolve();
     }, ms);

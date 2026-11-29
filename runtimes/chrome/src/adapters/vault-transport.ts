@@ -7,7 +7,7 @@ import {
   type Response,
 } from "@book-props/vault-contract";
 import type { Exchange, VaultPeer } from "../extension/vault-session.ts";
-import initialize, { VaultTrust } from "../../dist/tls/vault_tls.js";
+import initialize, { VaultTrust } from "../../../../pkg/book-props-browser-tls/vault_tls.js";
 
 const encoder = new TextEncoder();
 const maxCarrierFrame = 64 * 1024;
@@ -26,12 +26,17 @@ function trustPeer(peer: VaultPeer, hostname: string): VaultTrust {
   return client;
 }
 
+/** Gives up when the caller does, or once the reply has taken longer than `replyTimeoutMs`. */
+function deadline(signal: AbortSignal | undefined): AbortSignal {
+  return AbortSignal.any([AbortSignal.timeout(replyTimeoutMs), ...(signal ? [signal] : [])]);
+}
+
 function requestOverTls(
   socket: WebSocket,
   tls: ReturnType<VaultTrust["connect"]>,
   plaintext: Uint8Array,
   signal: AbortSignal,
-  cancelled?: AbortSignal,
+  expired: AbortSignal,
 ): Promise<Response | undefined> {
   const pending = Promise.withResolvers<Response | undefined>();
   const unavailable = () => pending.resolve(undefined);
@@ -86,10 +91,10 @@ function requestOverTls(
     { signal },
   );
   socket.addEventListener("close", unavailable, { once: true, signal });
-  cancelled?.addEventListener("abort", unavailable, { signal });
+  expired.addEventListener("abort", unavailable, { signal });
   socket.addEventListener("error", unavailable, { once: true, signal });
-  const timeout = setTimeout(unavailable, replyTimeoutMs);
-  return pending.promise.finally(() => clearTimeout(timeout));
+  if (expired.aborted) unavailable();
+  return pending.promise;
 }
 
 export const exchange: Exchange = async (peer, request, token, signal) => {
@@ -111,13 +116,13 @@ export const exchange: Exchange = async (peer, request, token, signal) => {
       mode: "no-cors",
       cache: "no-store",
       credentials: "omit",
-      signal: AbortSignal.any([AbortSignal.timeout(replyTimeoutMs), ...(signal ? [signal] : [])]),
+      signal: deadline(signal),
     }).catch(() => undefined);
     if (!listening) return undefined;
     channel = trustPeer(peer, hostname).connect();
     socket = new WebSocket(`ws://${host}${endpoint}`);
     socket.binaryType = "arraybuffer";
-    return await requestOverTls(socket, channel, plaintext, events.signal, signal);
+    return await requestOverTls(socket, channel, plaintext, events.signal, deadline(signal));
   } finally {
     events.abort();
     socket?.close();

@@ -31,6 +31,15 @@ label {
   display: flex;
   gap: 8px;
 }
+/* The question that stands in for a button whose action cannot be undone. */
+.confirm {
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  padding: 8px;
+}
+.confirm p {
+  margin: 0 0 8px;
+}
 button,
 input {
   font: inherit;

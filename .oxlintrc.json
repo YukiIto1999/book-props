@@ -43,5 +43,5 @@
       "rules": { "max-lines-per-function": "off" }
     }
   ],
-  "ignorePatterns": ["**/dist/**", "**/target/**"]
+  "ignorePatterns": ["**/dist/**", "**/target/**", "pkg/**"]
 }

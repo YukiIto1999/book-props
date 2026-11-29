@@ -8,7 +8,7 @@ const anchor =
   "MIIBljCCAT2gAwIBAgIUBRDjnTgHJ4nOs+l6X6HK6JkwlV0wCgYIKoZIzj0EAwIwITEfMB0GA1UEAwwWQm9vayBQcm9wcyB0ZXN0IGFuY2hvcjAeFw0yNjExMjgxNjQwMTBaFw0yNjExMjkxNjQwMTBaMCExHzAdBgNVBAMMFkJvb2sgUHJvcHMgdGVzdCBhbmNob3IwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAQGVBHEPWQ6ltNL34yL+XCsn3vriIRbUbNO9b9cKNo9d5wNQnR0IWYvwvEOm3cNEkY6e4RXXyktmplEgPfjqKA/o1MwUTAdBgNVHQ4EFgQUpYaCPOPGrUUrm8VxeHPEQIjDyN4wHwYDVR0jBBgwFoAUpYaCPOPGrUUrm8VxeHPEQIjDyN4wDwYDVR0TAQH/BAUwAwEB/zAKBggqhkjOPQQDAgNHADBEAiBLEUR5nHBKE7uqFi173cBzxz93NEwZft0JbU47av8G2gIgG9bSc94r/inkaHNPKQpTj9qRc2ttxoMC90O5ok/y5N0=";
 const host = `bp-${"0".repeat(32)}.localhost:43210`;
 const peer = { origin: `https://${host}`, anchor };
-const wasm = new URL("../dist/tls/vault_tls_bg.wasm", import.meta.url);
+const wasm = new URL("../../../pkg/book-props-browser-tls/vault_tls_bg.wasm", import.meta.url);
 
 /**
  * Runs `run` with chrome.runtime, fetch and WebSocket standing in for the worker's, and records each request to

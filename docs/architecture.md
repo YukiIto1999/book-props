@@ -90,6 +90,10 @@ Chrome 拡張（[`runtimes/chrome`](../runtimes/chrome)）の `src/` では、`c
 
 Linux の Obsidian 1.15.1 と Chromium 154 で、`main.js` と `manifest.json` だけのプラグインが、実際の Manifest V3 拡張からループバックで要求を受け、Wasm の `core` で照合と購入の確定を処理できることを確かめてから、この方式に絞った。Chrome との接続方式を選んだ根拠は[接続方式の選定](#接続方式の選定)に、製品の受け入れは[実アプリでの観測](#実アプリでの観測)に記す。
 
+Rust から作った Wasm と、wasm-bindgen が生成する呼び出し口（JavaScript）と型（`.d.ts`）は、生成物としてルートの [`pkg/`](../pkg) に版管理する。Obsidian の審査はリポジトリを素の Node 環境で取り出し、ルートの `package.json` の `build` を動かして Release の `main.js` と比べるが、その環境には Rust も wasm-bindgen もない。`build`（`nx run book-props:build-obsidian`）は `pkg/` から Node と npm の依存（esbuild）だけで `main.js` を作り、Release も同じ手順で作るので、両者は同じバイト列になる。`pkg/` が Rust のソースと食い違っていないことは、`verify` の `wasm-check` が devenv で作り直して 1 バイト単位で照らして確かめる。作り直しても同じバイト列になるように、依存の crate のパスに入る `CARGO_HOME` は固定の名前に置き換えている。
+
+Chrome 拡張も同じリポジトリにあるため、審査は拡張のソースも Obsidian のプラグインの規則で調べる。拡張にない Obsidian の API（`activeDocument`、`createEl`、`Node.instanceOf()`、`requestUrl`）を勧める警告は拡張では従えないので、理由とともに [`accepted-findings.json`](../tools/obsidian-review/accepted-findings.json) に載せ、それ以外の指摘は残さない。
+
 掲載されれば、対応する端末のObsidian内で検索・インストール・更新確認ができ、配布ファイルを手で置く必要がなくなる。[更新は自動ではない](https://help.obsidian.md/community-plugins#update-plugins)。[Obsidian Syncでのプラグイン同期](https://help.obsidian.md/sync/settings#selective-syncing)は掲載とは別の機能で、インストール済み・有効なプラグインの同期を端末ごとに設定する。
 
 ### Wasmでの非同期実行
@@ -262,7 +266,7 @@ ISBNと書名の検索には[国立国会図書館サーチのOpenSearch](https:
 
 ## 検証
 
-検証の入口は[ルートのNxタスク](../project.json)で、手元、CI、フックが同じタスクを起動する。`pnpm verify`（`verify`）は整形、lint、型、依存の境界、RustとWasmを通る業務・保存、Chrome拡張の購入結果の再確認を検査し、commit の前に手元で、push と PR では [CI](../.github/workflows/ci.yml) で走らせる。`pnpm verify:push`（`verify-push`）は `verify` に成果物の生成と、接続用フォルダとTLSの実結合を加え、push の前に [`.githooks/pre-push`](../.githooks/pre-push) が、版の公開では [Release ワークフロー](../.github/workflows/release.yml)が起動する。どちらも外部バックエンドや書店への通信を前提にしない。
+検証の入口は[ルートのNxタスク](../project.json)で、手元、CI、フックが同じタスクを起動する。`pnpm verify`（`verify`）は整形、lint、型、依存の境界、Obsidian の審査と同じ設定での検査（警告を含む）、`pkg/` と Rust のソースの一致、RustとWasmを通る業務・保存、Chrome拡張の購入結果の再確認を検査し、commit の前に手元で、push と PR では [CI](../.github/workflows/ci.yml) で走らせる。`pnpm verify:push`（`verify-push`）は `verify` に成果物の生成と、接続用フォルダとTLSの実結合を加え、push の前に [`.githooks/pre-push`](../.githooks/pre-push) が、版の公開では [Release ワークフロー](../.github/workflows/release.yml)が起動する。どちらも外部バックエンドや書店への通信を前提にしない。
 
 全量回帰と mutation の分析は、commit や push の条件にしない。`pnpm verify:full`（`verify-full`）は、`verify-push` を Nx の cache なしで回す全量回帰（`regression-full`）を先に終え、その後に差分の分析（`mutation-in-diff`、単独では `pnpm mutation:in-diff`）を別の走行として起動し、回帰の終了 status で終わる。差分の分析は、前回分析した commit から HEAD までの差分だけを cargo-mutants で変異させる。前回の記録がなければ `nx.json` の `defaultBase` との merge-base から比べる。差分に限らない全量の分析は `pnpm mutation:full`（`mutation-full`）で明示して起動する。
 

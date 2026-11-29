@@ -1,20 +1,14 @@
-// Obsidian コミュニティの自動審査と同じ規則で、リポジトリの TypeScript を検査する。
+// Obsidian コミュニティの自動審査と同じ設定。新しく申請したプラグインに審査が加える最も新しい層まで含む。
 // 審査の設定: https://github.com/obsidianmd/eslint-plugin/blob/master/docs/configuration.md#community-plugin-scanner-configuration
+// 審査はリポジトリ全体から下の除外を引いた範囲を調べるので、review.mjs も版管理しているファイル全体を渡す。
 import { defineConfig, globalIgnores } from "eslint/config";
 import obsidianmd from "eslint-plugin-obsidianmd";
-import tseslint from "typescript-eslint";
-
-// tsconfig の外にあるファイルは、審査と同じく型情報を使う規則を外して検査する
-const untyped = ["*.ts", "contracts/**/*.ts", "libs/**/*.ts"];
-const typedObsidianRules = Object.entries(obsidianmd.rules)
-  .filter(([, rule]) => rule.meta?.docs?.requiresTypeChecking)
-  .map(([name]) => [`obsidianmd/${name}`, "off"]);
 
 export default defineConfig([
-  { languageOptions: { parserOptions: { projectService: true } } },
+  { languageOptions: { parserOptions: { projectService: true, tsconfigRootDir: process.cwd() } } },
   ...obsidianmd.configs.recommended,
   {
-    files: ["**/*.{ts,tsx,js,jsx}"],
+    files: ["**/*.{ts,cts,mts,tsx,js,cjs,mjs,jsx}"],
     rules: {
       "no-eval": "error",
       "no-unsanitized/method": "error",
@@ -25,6 +19,9 @@ export default defineConfig([
       "@typescript-eslint/restrict-template-expressions": "off",
       "@typescript-eslint/no-base-to-string": "off",
       "import/no-unresolved": "off",
+      "obsidianmd/ui/sentence-case": "off",
+      "obsidianmd/ui/sentence-case-json": "off",
+      "obsidianmd/ui/sentence-case-locale-module": "off",
       // 新しく申請するプラグインに審査が加える層
       "@typescript-eslint/no-unsafe-member-access": "warn",
       "@typescript-eslint/no-unsafe-assignment": "warn",
@@ -45,31 +42,60 @@ export default defineConfig([
       "obsidianmd/no-unsupported-api": "error",
     },
   },
-  {
-    files: ["**/*.{ts,tsx}"],
-    rules: { "@typescript-eslint/no-implied-eval": "error" },
-  },
-  {
-    files: untyped,
-    extends: [tseslint.configs.disableTypeChecked],
-    rules: { ...Object.fromEntries(typedObsidianRules), "no-implied-eval": "error" },
-  },
-  // 審査が掲載前に別に確かめる項目も、ここでは誤りとして止める
+  { files: ["**/*.{js,cjs,mjs,jsx}"], rules: { "no-implied-eval": "error" } },
+  { files: ["**/*.{ts,cts,mts,tsx}"], rules: { "@typescript-eslint/no-implied-eval": "error" } },
+  // 審査が掲載の前に別に確かめる項目も、ここでは同じ走行で確かめる
   { files: ["manifest.json"], rules: { "obsidianmd/validate-manifest": "error" } },
   { files: ["LICENSE"], rules: { "obsidianmd/validate-license": "error" } },
+  // 審査は使われていない無効化の注釈を指摘しない
+  { linterOptions: { reportUnusedDisableDirectives: "off", reportUnusedInlineConfigs: "off" } },
   globalIgnores([
-    "**/node_modules",
-    "**/dist",
-    "**/target",
-    ".nx",
-    "work",
+    "main.js",
+    "**/*.min.js",
+    "**/{dist,build,out,release}/**/*.{js,cjs,mjs,jsx}",
+    "node_modules",
+    "dist",
+    "build",
+    "pkg",
+    "test-vault",
+    ".obsidian",
+    "**/.obsidian/**",
+    "esbuild.config.mjs",
+    "version-bump.mjs",
+    "**/*.test.*",
+    "**/*.tests.*",
+    "**/*.spec.*",
+    "**/*.specs.*",
+    "**/test/**",
+    "**/tests/**",
+    "**/__tests__/**",
+    "**/mocks/**",
+    "**/__mocks__/**",
     "**/*.cjs",
     "**/*.mjs",
     "**/*.cts",
     "**/*.mts",
-    "**/tests/**",
-    "**/*.test.*",
+    "**/vite*",
     "**/scripts/**",
     "**/docs/**",
+    "**/i18n/**",
+    "**/i18next/**",
+    "**/locale/**",
+    "**/locales/**",
+    "**/translations/**",
+    "**/l10n/**",
+    ".pnpm-store",
+    "**/testUtils**",
+    "automation/**",
+    "**/e2e/**",
+    "**/e2e-tests/**",
+    "**/*.e2e.*",
+    "**/wdio.conf.*",
+    "**/wdio.*.conf.*",
+    "**/playwright.config.*",
+    "**/{astro,babel,commitlint,docusaurus,esbuild,eslint,jest,oxlint,postcss,prettier,rolldown,rollup,stylelint,svelte,tailwind,tsdown,tsup,uno,webpack}.config.*",
+    "**/{eslint,jest}.*.config.*",
+    "**/jest.setup.*",
+    "**/.{babelrc,eslintrc,mocharc,prettierrc}.*",
   ]),
 ]);

@@ -10,7 +10,7 @@ import { createHost } from "../../src/adapters/connection/tls-identity.ts";
 import { LocalMoveCopies } from "../../src/adapters/local-move-copies.ts";
 import { NoteFormat } from "../../src/adapters/note-format/note-format.ts";
 import { Catalog } from "../../src/catalog/catalog.ts";
-import * as core from "../../dist/wasm/book_props_vault.js";
+import * as core from "../../../../pkg/book-props-vault/book_props_vault.js";
 import { post, prove, readCard } from "./connection-support.mjs";
 
 const product = {
@@ -20,7 +20,9 @@ const product = {
   label: "First",
 };
 core.initSync({
-  module: await readFile(new URL("../../dist/wasm/book_props_vault_bg.wasm", import.meta.url)),
+  module: await readFile(
+    new URL("../../../../pkg/book-props-vault/book_props_vault_bg.wasm", import.meta.url),
+  ),
 });
 
 function bookFiles(folder) {

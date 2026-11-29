@@ -1,0 +1,56 @@
+[
+  {
+    "file": "runtimes/chrome/src/adapters/product-page.ts",
+    "rule": "obsidianmd/prefer-active-doc",
+    "count": 2,
+    "reason": "The content script reads and watches the product page's own document. activeDocument is an Obsidian global that a Chrome content script does not have, and the page has no popout windows."
+  },
+  {
+    "file": "runtimes/chrome/src/adapters/product-page.ts",
+    "rule": "obsidianmd/prefer-instanceof",
+    "count": 1,
+    "reason": "Node.instanceOf() is Obsidian's addition to the DOM and does not exist in a content script, whose mutation records all come from the one page it runs in."
+  },
+  {
+    "file": "runtimes/chrome/src/adapters/toolbar-icon.ts",
+    "rule": "no-restricted-globals",
+    "count": 1,
+    "reason": "The service worker reads its packaged icon with fetch(chrome.runtime.getURL(...)), the only way an MV3 worker reads its own files. requestUrl is Obsidian's API and does not exist in Chrome."
+  },
+  {
+    "file": "runtimes/chrome/src/adapters/vault-transport.ts",
+    "rule": "no-restricted-globals",
+    "count": 1,
+    "reason": "The service worker asks whether the plugin listens on loopback before opening a WebSocket. fetch is the worker's network API; requestUrl is Obsidian's and does not exist in Chrome."
+  },
+  {
+    "file": "runtimes/chrome/src/views/elements.ts",
+    "rule": "obsidianmd/prefer-active-doc",
+    "count": 1,
+    "reason": "The popup and options pages look up their own markup in their only document. activeDocument is an Obsidian global that extension pages do not have."
+  },
+  {
+    "file": "runtimes/chrome/src/views/elements.ts",
+    "rule": "obsidianmd/prefer-instanceof",
+    "count": 1,
+    "reason": "The lookup checks the element's kind at run time. Node.instanceOf() is Obsidian's addition to the DOM and does not exist in extension pages, which have one window."
+  },
+  {
+    "file": "runtimes/chrome/src/views/options-view.ts",
+    "rule": "obsidianmd/prefer-create-el",
+    "count": 2,
+    "reason": "createEl is Obsidian's DOM helper and does not exist on the extension's options page; document.createElement is the platform API there."
+  },
+  {
+    "file": "runtimes/chrome/src/views/toast.ts",
+    "rule": "obsidianmd/prefer-create-el",
+    "count": 2,
+    "reason": "createDiv is Obsidian's DOM helper and does not exist in a content script; the toast builds its shadow host with document.createElement."
+  },
+  {
+    "file": "runtimes/chrome/src/views/toast.ts",
+    "rule": "obsidianmd/prefer-active-doc",
+    "count": 1,
+    "reason": "The toast is put into the product page's own body. activeDocument is an Obsidian global that a content script does not have."
+  }
+]

@@ -8,7 +8,6 @@ const token = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 const text = z.string().min(1).max(512);
 const pageText = z.string().min(1).max(2048);
 const id = z.uuid();
-const action = z.enum(["inspect", "purchase", "setWish", "clearWish", "reconcile", "open"]);
 const ownership = z.enum([
   "sameEdition",
   "otherEdition",
@@ -74,7 +73,8 @@ export const response = z.discriminatedUnion("kind", [
 export type Product = z.output<typeof product>;
 export type Response = z.output<typeof response>;
 export type Request = z.output<typeof request>;
-export type RequestAction = z.output<typeof action>;
+/** The book operations a paired extension may ask for: every request but pairing and the status probe. */
+export type RequestAction = Exclude<Request["action"], "pair" | "status">;
 
 export function connectionOrigin(value: string): string | undefined {
   if (!/^https:\/\/bp-[0-9a-f]{32}\.localhost:[1-9][0-9]{0,4}$/.test(value)) return undefined;

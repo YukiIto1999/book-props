@@ -8,6 +8,9 @@ import test, { mock } from "node:test";
 import { bibliographySources } from "../src/adapters/bibliography-sources.ts";
 import { core } from "./core.mjs";
 
+// Obsidian runs the plugin in a window, whose timers the pacer uses; Node's global object stands in for it.
+globalThis.window ??= globalThis;
+
 const isbn = "9784569857152";
 const fixture = (name) => readFileSync(new URL(`./fixtures/ndl/${name}.xml`, import.meta.url));
 const answer = fixture(`isbn-${isbn}`);

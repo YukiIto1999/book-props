@@ -1,6 +1,6 @@
 {
   "$schema": "./node_modules/knip/schema.json",
-  "ignoreBinaries": ["oxfmt", "oxlint"],
+  "ignoreBinaries": ["oxfmt", "oxlint", "resvg"],
   "ignoreDependencies": ["eslint-plugin-sonarjs", "oxlint-tsgolint"],
   "workspaces": {
     ".": {

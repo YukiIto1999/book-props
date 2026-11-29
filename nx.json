@@ -14,12 +14,13 @@
     ]
   },
   "targetDefaults": {
-    "prepare-wasm": {
+    "wasm-check": {
       "inputs": [
         "sharedGlobals",
         "{workspaceRoot}/core/vault/**/*",
-        "{workspaceRoot}/runtimes/obsidian/build.sh",
-        "{workspaceRoot}/runtimes/obsidian/package.json",
+        "{workspaceRoot}/runtimes/chrome/tls/**/*",
+        "{workspaceRoot}/pkg/**/*",
+        "{workspaceRoot}/tools/scripts/wasm-bindings.mjs",
         { "runtime": "rustc -vV" },
         { "runtime": "wasm-bindgen --version" }
       ]

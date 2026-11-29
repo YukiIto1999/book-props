@@ -14,7 +14,8 @@ devenv shell -- pnpm verify
 ## 変更と検証
 
 - 利用者から見える契約は[要件](docs/requirements.md)、コードの責務と境界は[アーキテクチャ](docs/architecture.md)を確認する。生成物ではなく正本を変更し、振る舞いを変えた場合は同じ変更で要件と検査を更新する。
-- `devenv shell -- pnpm verify` は commit の前に手元で走らせる入口で、CI も同じタスクを使う。整形、lint、型、依存の境界、業務と保存のテストを実行する。Obsidian コミュニティの自動審査と同じ規則でリポジトリの TypeScript を調べる [`tools/obsidian-review`](tools/obsidian-review/eslint.config.mjs) も含み、審査で誤りになる指摘があれば失敗する。`devenv shell -- pnpm verify:push` は成果物の生成と、接続用フォルダとTLSの実結合を加える。対象と依存は[`project.json`](project.json)を参照する。
+- `devenv shell -- pnpm verify` は commit の前に手元で走らせる入口で、CI も同じタスクを使う。整形、lint、型、依存の境界、業務と保存のテストを実行する。Obsidian コミュニティの自動審査と同じ設定で版管理しているファイル全体を調べる [`tools/obsidian-review`](tools/obsidian-review/review.mjs) も含み、警告を含む指摘が一つでもあれば失敗する。Chrome 拡張では従えない Obsidian 向けの警告だけを、理由とともに [`accepted-findings.json`](tools/obsidian-review/accepted-findings.json) に載せる。件数が変わっても失敗するので、拡張の該当箇所を変えたら載せた件数を直す。`devenv shell -- pnpm verify:push` は成果物の生成と、接続用フォルダとTLSの実結合を加える。対象と依存は[`project.json`](project.json)を参照する。
+- Rust の `core` と Chrome 拡張の TLS の Wasm、wasm-bindgen が生成する呼び出し口と型は [`pkg/`](pkg) に版管理する。Obsidian の審査が Rust のない環境で `pnpm run build` から `main.js` を作り直すためである。[`core/vault`](core/vault) か [`runtimes/chrome/tls`](runtimes/chrome/tls) を変えたら、`devenv shell -- pnpm wasm` で `pkg/` を作り直し、同じ commit に含める。`verify` の `wasm-check` が作り直した結果と `pkg/` を比べ、違えば失敗する。`pkg/` は手で編集しない。
 - 業務の規則は [`core/vault`](core/vault) に置き、TypeScript 側には保存形式、ファイル操作、接続、画面を置く。層と読み込みの向きは[アーキテクチャ](docs/architecture.md#コードの配置と分担)を参照する。
 - 画面や保存経路を変えた場合は、合成データの一時Vaultと別のChromeプロファイルを使い、操作後の表示とMarkdownの両方を確かめる。報告には対象のコミット、OSとアプリの版、操作、期待結果と実際の結果を添える。証明書の秘密鍵、ペアリングコード、資格情報、利用者のVaultの内容は添付しない。
 

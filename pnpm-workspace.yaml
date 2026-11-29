@@ -13,8 +13,10 @@ peerDependencyRules:
     eslint-plugin-import>eslint: "10"
     eslint-plugin-react>eslint: "10"
 
+# esbuild's install script only checks the binary that its platform package already provides.
 allowBuilds:
   classic-level: false
+  esbuild: false
   nx: true
 
 minimumReleaseAgeExclude:

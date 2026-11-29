@@ -16,8 +16,6 @@
   packages = [
     pkgs.cargo-mutants
     pkgs.glib
-    pkgs.esbuild
-    pkgs.jq
     pkgs.lld
     pkgs.oxfmt
     pkgs.oxlint

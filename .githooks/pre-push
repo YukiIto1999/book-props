@@ -38,7 +38,7 @@ if ((refs > 0 && pending == 0)); then
 fi
 
 read_value() {
-  devenv shell -- jq -er ".\"verify-push\".$1" tools/verification-time.json 2>/dev/null </dev/null
+  devenv shell -- node -e "const value = require('./tools/verification-time.json')['verify-push']['$1']; if (!Number.isFinite(value)) process.exit(1); console.log(value)" 2>/dev/null </dev/null
 }
 limit="$(read_value limit_seconds)"
 target="$(read_value target_seconds)"

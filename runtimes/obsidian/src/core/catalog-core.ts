@@ -1,4 +1,4 @@
-import wasm from "../../dist/wasm/book_props_vault_bg.wasm";
+import wasm from "../../../../pkg/book-props-vault/book_props_vault_bg.wasm";
 import {
   admits,
   allowsStep,
@@ -27,7 +27,7 @@ import {
   reconcile,
   restoreTargets,
   settleShelf,
-} from "../../dist/wasm/book_props_vault.js";
+} from "../../../../pkg/book-props-vault/book_props_vault.js";
 
 export type {
   Action,
@@ -90,7 +90,7 @@ export type {
   ShelfTag,
   ShelfView,
   StepRequest,
-} from "../../dist/wasm/book_props_vault.js";
+} from "../../../../pkg/book-props-vault/book_props_vault.js";
 
 /**
  * 目録の規則を判定するcore。Vaultの読み書き、乱数、時計は持たない。

@@ -11,17 +11,16 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 
 ROOT = Path(__file__).resolve().parents[2]
-# Bundle name = runtime folder under runtimes/: (files copied from its dist, generated wasm folder kept out of the bundle).
+# Bundle name = runtime folder under runtimes/: files copied from its dist.
 BUNDLES = {
-    "obsidian": (("main.js", "manifest.json"), "wasm"),
+    "obsidian": ("main.js", "manifest.json"),
     "chrome": (
-        (
-            "content.js", "icon-128.png", "icon-16.png", "icon-32.png", "icon-48.png", "manifest.json",
-            "options.html", "options.js", "popup.html", "popup.js", "ui.css", "vault_tls_bg.wasm", "worker.js",
-        ),
-        "tls",
+        "content.js", "icon-128.png", "icon-16.png", "icon-32.png", "icon-48.png", "manifest.json",
+        "options.html", "options.js", "popup.html", "popup.js", "ui.css", "vault_tls_bg.wasm", "worker.js",
     ),
 }
+# The Wasm crate each bundle links, whose link map tools/scripts/wasm-bindings.mjs leaves under target/wasm-link/.
+WASM_CRATES = {"obsidian": "book-props-vault", "chrome": "book-props-browser-tls"}
 NOTICE_NAME = re.compile(r"^(licen[cs]e|notice|copying|copyright)([-_.]|$)", re.IGNORECASE)
 VERSION = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)")
 
@@ -96,8 +95,11 @@ def sysroot_packages():
     ).strip()
     # Both bundles link std's hashbrown: the TLS client and serde-wasm-bindgen's string cache use it.
     expected = {"alloc", "compiler_builtins", "core", "dlmalloc", "hashbrown", "panic_abort", "std"}
-    for name, (_, generated) in BUNDLES.items():
-        link_map = (ROOT / "runtimes" / name / "dist" / generated / "link.map").read_text()
+    maps = Path(inspect_json(
+        "cargo", "metadata", "--format-version", "1", "--no-deps", "--locked", "--offline",
+    )["target_directory"]) / "wasm-link"
+    for name, crate in WASM_CRATES.items():
+        link_map = (maps / f"{crate}.map").read_text()
         linked = set(re.findall(re.escape(libdir) + r"/lib(\w+)-[0-9a-f]+\.rlib\(", link_map))
         if linked != expected:
             raise SystemExit(f"Review linked Rust libraries ({name}): expected {sorted(expected)}, found {sorted(linked)}")
@@ -162,15 +164,13 @@ def data_notices():
 def bundle_inputs(version):
     files = {"LICENSE": ROOT / "LICENSE"}
     manifests = [ROOT / "package.json", ROOT / "manifest.json", ROOT / "runtimes" / "chrome" / "manifest.json"]
-    for name, (members, generated) in BUNDLES.items():
+    for name, members in BUNDLES.items():
         source = ROOT / "runtimes" / name
         dist = source / "dist"
         if not dist.is_dir():
             raise SystemExit(f"Missing build output: {dist.relative_to(ROOT)}")
         expected = set(members)
         actual = {path.name for path in dist.iterdir()}
-        if (dist / generated).is_dir():
-            actual.discard(generated)
         if actual != expected:
             raise SystemExit(
                 f"Unexpected contents of {dist.relative_to(ROOT)}:"

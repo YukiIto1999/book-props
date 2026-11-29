@@ -4,8 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "nx run book-props:build",
+    "build": "nx run book-props:build-obsidian",
     "package:release": "python3 tools/scripts/package-release.py",
+    "wasm": "nx run book-props:wasm",
     "verify": "nx run book-props:verify --parallel=1",
     "verify:push": "nx run book-props:verify-push --parallel=1",
     "verify:release:desktop": "node tests/e2e/large/desktop-release/desktop.mjs",

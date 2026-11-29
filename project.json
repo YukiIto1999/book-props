@@ -10,44 +10,38 @@
     },
     "lint": {
       "command": "cargo clippy --locked --workspace --all-targets -- -D warnings && oxlint --type-aware --deny-warnings && knip",
-      "dependsOn": ["prepare-wasm", "prepare-browser-wasm"],
       "cache": true
     },
     "types": {
-      "command": "tsc -p runtimes/obsidian && tsc -p runtimes/chrome",
-      "dependsOn": ["prepare-wasm", "prepare-browser-wasm"],
+      "command": "tsc -p runtimes/obsidian && tsc -p runtimes/chrome && tsc -p contracts/book-vault && tsc -p libs/book-products",
       "cache": true
     },
     "obsidian-review": {
-      "command": "node tools/obsidian-review/node_modules/eslint/bin/eslint.js --config tools/obsidian-review/eslint.config.mjs --quiet .",
-      "dependsOn": ["prepare-wasm", "prepare-browser-wasm"],
+      "command": "node tools/obsidian-review/review.mjs",
       "cache": true
     },
     "architecture": {
       "command": "node --test tests/arch/medium/typescript/*.test.mjs",
-      "dependsOn": ["prepare-wasm"],
       "cache": true
     },
     "test-rust": {
       "command": "cargo test --locked --workspace",
       "cache": true
     },
-    "prepare-wasm": {
-      "command": "pnpm --filter @book-props/obsidian run prepare-wasm",
-      "outputs": ["{workspaceRoot}/runtimes/obsidian/dist/wasm"],
-      "cache": true
+    "wasm": {
+      "command": "node tools/scripts/wasm-bindings.mjs write",
+      "cache": false
     },
-    "prepare-browser-wasm": {
-      "command": "bash runtimes/chrome/build.sh wasm",
-      "outputs": ["{workspaceRoot}/runtimes/chrome/dist/tls"],
+    "wasm-check": {
+      "command": "node tools/scripts/wasm-bindings.mjs check",
+      "outputs": ["{workspaceRoot}/target/wasm-link"],
       "cache": true
     },
     "test-obsidian": {
       "command": "pnpm --filter @book-props/obsidian test",
-      "dependsOn": ["prepare-wasm"],
       "inputs": [
         "default",
-        "{workspaceRoot}/core/vault/**/*",
+        "{workspaceRoot}/pkg/book-props-vault/**/*",
         "{workspaceRoot}/runtimes/obsidian/**/*",
         "{workspaceRoot}/contracts/book-vault/**/*",
         "{workspaceRoot}/libs/book-products/**/*"
@@ -56,26 +50,21 @@
     },
     "test-chrome": {
       "command": "pnpm --filter @book-props/chrome test",
-      "dependsOn": ["prepare-browser-wasm"],
       "inputs": [
         "default",
+        "{workspaceRoot}/pkg/book-props-browser-tls/**/*",
         "{workspaceRoot}/runtimes/chrome/**/*",
         "{workspaceRoot}/contracts/book-vault/**/*"
       ],
       "cache": true
     },
     "build-obsidian": {
-      "command": "pnpm --filter @book-props/obsidian build",
-      "dependsOn": ["prepare-wasm"],
-      "outputs": [
-        "{workspaceRoot}/runtimes/obsidian/dist/main.js",
-        "{workspaceRoot}/runtimes/obsidian/dist/manifest.json"
-      ],
+      "command": "node runtimes/obsidian/esbuild.config.mjs",
+      "outputs": ["{workspaceRoot}/runtimes/obsidian/dist"],
       "cache": true
     },
     "build-chrome": {
-      "command": "pnpm --filter @book-props/chrome build",
-      "dependsOn": ["prepare-browser-wasm"],
+      "command": "node runtimes/chrome/esbuild.config.mjs",
       "outputs": ["{workspaceRoot}/runtimes/chrome/dist"],
       "cache": true
     },
@@ -91,6 +80,7 @@
         "types",
         "obsidian-review",
         "architecture",
+        "wasm-check",
         "test-rust",
         "test-obsidian",
         "test-chrome"
@@ -102,7 +92,6 @@
     },
     "test-connection": {
       "command": "node --experimental-transform-types --disable-warning=ExperimentalWarning --test runtimes/obsidian/tests/medium/*.test.mjs",
-      "dependsOn": ["prepare-wasm"],
       "cache": true
     },
     "verify-full": {

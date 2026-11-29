@@ -54,6 +54,35 @@ function decode(body: Buffer) {
   }
 }
 
+/** 受付を始められなかった理由 */
+export type StartProblem = "portInUse" | "portDenied" | "folderBusy" | "other";
+
+/** 受付の開始の失敗と、その理由 */
+export class StartFailure extends Error {
+  constructor(
+    readonly problem: StartProblem,
+    cause: unknown,
+  ) {
+    super(`connection start failed: ${problem}`, { cause });
+  }
+}
+
+function errorCode(error: unknown): unknown {
+  return error instanceof Error && "code" in error ? error.code : undefined;
+}
+
+function listenProblem(error: unknown): StartProblem {
+  const code = errorCode(error);
+  if (code === "EADDRINUSE") return "portInUse";
+  return code === "EACCES" ? "portDenied" : "other";
+}
+
+// Windows は、ほかのプロセスが開いているファイルの置き換えを EPERM・EBUSY・EACCES で断る
+function publishProblem(error: unknown): StartProblem {
+  const code = errorCode(error);
+  return code === "EPERM" || code === "EBUSY" || code === "EACCES" ? "folderBusy" : "other";
+}
+
 export class Connection {
   private pairing = false;
   private stopped = false;
@@ -66,6 +95,7 @@ export class Connection {
     perMessageDeflate: false,
   });
   private port = 0;
+  private stopListener: (() => void) | undefined;
 
   private constructor(
     private readonly host: string,
@@ -102,7 +132,12 @@ export class Connection {
     const ready = Promise.withResolvers<void>();
     connection.listener.once("error", ready.reject);
     connection.listener.listen(port, "127.0.0.1", ready.resolve);
-    await ready.promise;
+    try {
+      await ready.promise;
+    } catch (error) {
+      connection.stop();
+      throw new StartFailure(listenProblem(error), error);
+    }
     connection.listener.removeListener("error", ready.reject);
     connection.listener.on("error", () => connection.stop());
     const address = connection.listener.address();
@@ -115,7 +150,7 @@ export class Connection {
       await grant.publish({ origin: connection.address, scope, anchor });
     } catch (error) {
       connection.stop();
-      throw error;
+      throw new StartFailure(publishProblem(error), error);
     }
     return connection;
   }
@@ -125,6 +160,15 @@ export class Connection {
   }
   get listeningPort(): number {
     return this.port;
+  }
+  /** 停止しておらず受け付けている */
+  get listening(): boolean {
+    return !this.stopped;
+  }
+
+  /** 停止したときに一度だけ呼ぶ処理の登録 */
+  onStopped(listener: () => void): void {
+    this.stopListener = listener;
   }
 
   private async pair(code: string, disconnected: AbortSignal, origin: string): Promise<Response> {
@@ -149,6 +193,7 @@ export class Connection {
   }
 
   stop(): void {
+    const listener = this.stopped ? undefined : this.stopListener;
     this.stopped = true;
     this.session = undefined;
     this.sessionLifetime.abort();
@@ -156,6 +201,7 @@ export class Connection {
     this.listener.close();
     this.listener.closeAllConnections();
     this.sockets.close();
+    listener?.();
   }
 
   private resetSessionLifetime(): void {

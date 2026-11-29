@@ -47,12 +47,20 @@ export default class BookProps extends Plugin {
     },
     listen: (host, port, scope, grant) => this.listen(host, port, scope, grant),
     unloaded: () => this.unloaded,
+    changed: () => {
+      if (!this.unloaded) this.settingsTab?.update();
+    },
   });
+  private settingsTab: Settings | undefined;
   private changing = false;
   private unloaded = false;
 
   get connectionDirectory(): string | undefined {
     return this.link.directory;
+  }
+
+  get connectionStopReason(): string | undefined {
+    return this.link.stopReason;
   }
 
   private readonly fileVersion = (file: TAbstractFile): number => {
@@ -96,6 +104,7 @@ export default class BookProps extends Plugin {
       this.catalog = this.openCatalog(folder, runtime);
     }
     const settings = new Settings(this.app, this);
+    this.settingsTab = settings;
     this.addSettingTab(settings);
     this.addCommand({
       id: "register-book",
@@ -218,6 +227,16 @@ export default class BookProps extends Plugin {
     this.changing = true;
     try {
       return await this.link.connect();
+    } finally {
+      this.changing = false;
+    }
+  }
+
+  async reopenConnection(): Promise<string | undefined> {
+    if (this.changing) return "設定を変更中です。少し待ってからもう一度押してください。";
+    this.changing = true;
+    try {
+      return await this.link.reopen();
     } finally {
       this.changing = false;
     }

@@ -35,7 +35,8 @@ export type OptionsView = {
 const pairingLabel = {
   paired: "ペアリング済みです。",
   unpaired: "ペアリングされていません。",
-  unknown: "接続を確認できません。Obsidian を開いてください。",
+  unknown:
+    "接続を確認できません。Obsidian を開いてください。開いているときは、Book Props の設定で受付が止まっていないか確かめてください。",
   consentRequired: "データの扱いへの同意が取り消されています。",
   dormant:
     "接続用フォルダの許可が切れています。「今後も自動で接続する」を押して許可してください。毎回許可する選択肢が出たらそれを選ぶと、以後は自動で接続します。",

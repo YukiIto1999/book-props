@@ -1,5 +1,5 @@
 import type { GrantRecord } from "../configuration.ts";
-import type { Connection } from "./connection.ts";
+import { StartFailure, type Connection } from "./connection.ts";
 import { removeLegacyGrant, vaultGrant, type ConnectionGrant } from "./connection-grant.ts";
 
 type Stage = "folder" | "listen" | "save";
@@ -71,17 +71,54 @@ export async function establish(setup: Setup): Promise<Connection> {
   return connection;
 }
 
+/** 受付が止まっている理由 */
+export type ListenerProblem =
+  | Readonly<{ kind: "start"; failure: StartFailure; port: number }>
+  | Readonly<{ kind: "folderUnusable" }>
+  | Readonly<{ kind: "scopeChanged" }>
+  | Readonly<{ kind: "stopped" }>;
+
+/**
+ * 受付が止まっている理由を利用者に伝える文
+ * @param problem - 止まっている理由
+ * @returns 理由と、次にする操作の文
+ */
+export function listenerProblemText(problem: ListenerProblem): string {
+  switch (problem.kind) {
+    case "folderUnusable":
+      return "接続用フォルダを使えません。「接続を始め直す」で接続し直してください。";
+    case "scopeChanged":
+      return "書籍フォルダが接続したときと違います。「接続を始め直す」で接続し直してください。";
+    case "stopped":
+      return "受付が途中で止まりました。「受付を開き直す」を押してください。";
+    case "start":
+      switch (problem.failure.problem) {
+        case "portInUse":
+          return `ポート ${problem.port} をほかのプログラムが使っています。そのプログラムを閉じてから「受付を開き直す」を押してください。`;
+        case "portDenied":
+          return `ポート ${problem.port} の使用を Windows に断られました。Windows の設定を確かめてから「受付を開き直す」を押してください。`;
+        case "folderBusy":
+          return "接続用フォルダの接続情報を、ほかのプログラムが開いていて書き換えられませんでした。「受付を開き直す」を押してください。";
+        case "other":
+          return "Chrome からの受付を開始できませんでした。「受付を開き直す」を押してください。";
+      }
+  }
+}
+
 /**
  * 接続設定の適用の失敗を利用者に伝える文
  * @param error - {@link establish} が投げた失敗
+ * @param port - 受付に使おうとしたポート
  * @returns 失敗した段階に応じた文
  */
-export function connectionSetupError(error: unknown): string {
+export function connectionSetupError(error: unknown, port: number): string {
   const stage = error instanceof SetupFailure ? error.stage : "folder";
   const cause = error instanceof SetupFailure ? error.cause : error;
   if (stage === "save") return "接続設定を Vault に保存できませんでした。";
   if (stage === "listen")
-    return "Chrome からの受付を開始できませんでした。接続ポートを確認してください。";
+    return cause instanceof StartFailure
+      ? listenerProblemText({ kind: "start", failure: cause, port })
+      : "Chrome からの受付を開始できませんでした。";
   const detail =
     cause instanceof Error && /^connection-folder:[\w:-]+$/.test(cause.message)
       ? `（${cause.message}）`

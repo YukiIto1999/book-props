@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { ConnectionGrant } from "../../src/adapters/connection/connection-grant.ts";
-import { Connection, scopeOf } from "../../src/adapters/connection/connection.ts";
+import { Connection, StartFailure, scopeOf } from "../../src/adapters/connection/connection.ts";
 import { createHost } from "../../src/adapters/connection/tls-identity.ts";
 import { LocalMoveCopies } from "../../src/adapters/local-move-copies.ts";
 import { NoteFormat } from "../../src/adapters/note-format/note-format.ts";
@@ -52,6 +52,34 @@ await test("each Vault book folder keeps its own stable opaque scope", async () 
     })),
     { message: "接続設定が不正です。" },
   );
+});
+
+await test("a listener that cannot start says whether the port or the connection folder refused it", async () => {
+  const scope = "0".repeat(64);
+  const dispatch = async () => ({ kind: "unavailable" });
+  const published = { publish: async () => undefined };
+  const refused = (code) => ({
+    publish: async () => {
+      throw Object.assign(new Error("refused"), { code });
+    },
+  });
+  await assert.rejects(
+    Connection.start(createHost(), 0, scope, refused("EPERM"), dispatch),
+    (error) => error instanceof StartFailure && error.problem === "folderBusy",
+  );
+  await assert.rejects(
+    Connection.start(createHost(), 0, scope, refused("ENOSPC"), dispatch),
+    (error) => error instanceof StartFailure && error.problem === "other",
+  );
+  const holder = await Connection.start(createHost(), 0, scope, published, dispatch);
+  try {
+    await assert.rejects(
+      Connection.start(createHost(), holder.listeningPort, scope, published, dispatch),
+      (error) => error instanceof StartFailure && error.problem === "portInUse",
+    );
+  } finally {
+    holder.stop();
+  }
 });
 
 await test("only the extension that proved the folder can save a purchase through a trusted TLS endpoint", async (context) => {

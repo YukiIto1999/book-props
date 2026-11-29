@@ -11,8 +11,10 @@ import {
 type SettingsHost = Plugin & {
   readonly folder: string;
   readonly connectionDirectory: string | undefined;
+  readonly connectionStopReason: string | undefined;
   selectFolder(folder: string): Promise<boolean>;
   startConnection(): Promise<true | string>;
+  reopenConnection(): Promise<string | undefined>;
   revoke(): Promise<boolean>;
 };
 
@@ -26,12 +28,15 @@ export class Settings extends PluginSettingTab {
 
   override getSettingDefinitions(): SettingDefinitionItem[] {
     const directory = this.books.connectionDirectory;
+    const stopped = this.books.connectionStopReason;
     return [
       this.folder(),
       {
         type: "group",
         heading: "Chromeとの接続",
-        items: [directory ? this.pairing(directory) : this.start()],
+        items: [
+          directory ? this.pairing(directory) : stopped ? this.stopped(stopped) : this.start(),
+        ],
       },
     ];
   }
@@ -79,6 +84,41 @@ export class Settings extends PluginSettingTab {
               this.update();
             }),
         );
+      },
+    };
+  }
+
+  // 保存した接続で受付だけが止まっている。開き直せばペアリングし直さずに済み、始め直せば新しい接続用フォルダになる
+  private stopped(reason: string): SettingDefinition {
+    return {
+      name: "受付が止まっています",
+      desc: reason,
+      aliases: ["ペアリング"],
+      render: (setting) => {
+        setting
+          .addButton((button) =>
+            button
+              .setButtonText("受付を開き直す")
+              .setCta()
+              .onClick(async () => {
+                button.setDisabled(true);
+                const reason = await this.books.reopenConnection();
+                new Notice(reason ?? "Chrome からの接続を受け付けています。");
+                this.update();
+              }),
+          )
+          .addButton((button) =>
+            button.setButtonText("接続を始め直す").onClick(async () => {
+              button.setDisabled(true);
+              const started = await this.books.startConnection();
+              new Notice(
+                started === true
+                  ? "新しい接続用フォルダで受け付けています。Chrome 拡張で接続し直してください。"
+                  : started,
+              );
+              this.update();
+            }),
+          );
       },
     };
   }

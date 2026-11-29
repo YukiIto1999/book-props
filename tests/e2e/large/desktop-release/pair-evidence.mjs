@@ -6,7 +6,8 @@ import { timeout } from "./wait.mjs";
 
 const directory = ".book-props-connection-directory";
 export const paired = "ペアリング済みです。";
-export const unavailable = "接続を確認できません。Obsidian を開いてください。";
+export const unavailable =
+  "接続を確認できません。Obsidian を開いてください。開いているときは、Book Props の設定で受付が止まっていないか確かめてください。";
 
 export async function text(page, selector, expected) {
   try {

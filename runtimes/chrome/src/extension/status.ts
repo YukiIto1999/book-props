@@ -47,7 +47,7 @@ export function statusLabel(reply: Reply, manual: boolean): string {
     case "notSaved":
       return "保存しませんでした。";
     case "unavailable":
-      return "確認できません。Obsidianを開き、書籍フォルダや接続を確認してください。";
+      return "確認できません。Obsidianを開き、Book Props の設定で書籍フォルダと受付の状態を確かめてください。";
     default:
       return "操作を完了できませんでした。";
   }

@@ -1,7 +1,8 @@
 //! Matching a product to a stored book and edition, and deciding the state change.
 
 use crate::identity::{
-    canonical_isbns, distinct_editions, normalized, same_authors, same_label, title_key,
+    canonical_isbns, distinct_editions, names_revision, normalized, same_authors, same_label,
+    title_key,
 };
 use crate::model::{
     Action, Book, CatalogRequest, Decision, Edition, EditionPatch, Outcome, Ownership, Product,
@@ -327,15 +328,18 @@ fn ownership(
     }
 }
 
+/// Whether the product is an edition none of the active ones can be. An active edition without a
+/// label counts as an earlier one when it has ISBNs, since the product's ISBNs already missed it,
+/// and the product names a revision such as `新版`.
 fn new_revision(editions: &[&Edition], label: Option<&str>) -> bool {
     editions.is_empty()
         || label.is_some_and(|candidate| {
-            editions.iter().all(|edition| {
-                edition
-                    .label
-                    .as_deref()
-                    .is_some_and(|label| distinct_editions(candidate, &normalized(label)))
-            })
+            editions
+                .iter()
+                .all(|edition| match edition.label.as_deref() {
+                    Some(label) => distinct_editions(candidate, &normalized(label)),
+                    None => !edition.isbns.is_empty() && names_revision(candidate),
+                })
         })
 }
 

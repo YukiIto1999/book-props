@@ -158,6 +158,25 @@ fn explicit_revised_edition_of_owned_first_edition_is_distinct() {
 }
 
 #[test]
+fn a_named_revision_is_another_edition_of_an_owned_edition_without_a_label() {
+    let books = json!([{"id":"book","title":"プログラミングコンテスト攻略のためのアルゴリズムとデータ構造","authors":["渡部 有隆"],"wanted":false,"editions":[{"id":"first","owned":true,"isbns":["9784839952952"]}]}]);
+    let product = json!({"title":"プログラミングコンテスト攻略のためのアルゴリズムとデータ構造", "authors":["渡部 有隆"], "isbns":["9784839989286"], "label":"新版"});
+    let inspected = request("inspect", product.clone(), books.clone());
+    assert_eq!(inspected["ownership"], "otherEdition");
+    assert_eq!(
+        request("purchase", product, books.clone())["decision"]["kind"],
+        "addEdition"
+    );
+    let mut first = books;
+    first[0]["editions"][0]["label"] = json!("初版");
+    let labelled = json!({"isbns":["9784839989286"], "title":"プログラミングコンテスト攻略のためのアルゴリズムとデータ構造", "authors":["渡部 有隆"], "label":"新版"});
+    assert_eq!(
+        request("inspect", labelled, first)["ownership"],
+        "otherEdition"
+    );
+}
+
+#[test]
 fn edition_ambiguity_does_not_block_a_wish_for_one_known_book() {
     let both = json!({ "isbns": ["9780306406157", "9780201633610"] });
     let result = request("clearWish", both.clone(), catalog());

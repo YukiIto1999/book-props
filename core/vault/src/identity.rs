@@ -217,11 +217,19 @@ pub(crate) fn same_label(left: &str, right: &str) -> bool {
     left == right || edition_number(left).is_some_and(|n| edition_number(right) == Some(n))
 }
 
+/// Whether a label names an edition after the first: a number above one, or a word such as `新版`.
+pub(crate) fn names_revision(label: &str) -> bool {
+    edition_number(label).is_some_and(|number| number > 1)
+        || matches!(
+            label,
+            "新版" | "改訂新版" | "改訂版" | "増補改訂版" | "改訂増補版" | "増補版" | "新装改訂版"
+        )
+}
+
 pub(crate) fn distinct_editions(left: &str, right: &str) -> bool {
     let first = edition_number(left);
     let second = edition_number(right);
-    let revised = |label| matches!(label, "改訂新版" | "改訂版" | "増補改訂版" | "増補版");
     matches!((first, second), (Some(a), Some(b)) if a != b)
-        || first == Some(1) && revised(right)
-        || second == Some(1) && revised(left)
+        || first == Some(1) && names_revision(right)
+        || second == Some(1) && names_revision(left)
 }

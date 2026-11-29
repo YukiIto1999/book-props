@@ -12,12 +12,12 @@ Obsidian のコミュニティディレクトリと Chrome Web Store に申請�
 
 両ストアの審査は、README、[プライバシーポリシー](../PRIVACY.md)、拡張の同意画面、ストアの入力欄が同じことを言っているかを見る。Book Props がデータを送る先は次の表がすべてであり、どれかを変えたら、表の右の列にある開示をすべて直す。
 
-| 送り先 | 送るとき | 送るもの | 開示している所 |
-| --- | --- | --- | --- |
-| 国立国会図書館サーチ（`https://ndlsearch.ndl.go.jp/api/opensearch`） | ISBN か書名で探したとき。拡張から ISBN のある本を登録した後。照会を終えられなかった本について、Obsidian の起動時と開いている間の1時間ごと。「本の表記をそろえる」で照会を選んだとき | 入力した語、ISBN | README、PRIVACY、登録画面と「本の表記をそろえる」の出典表示 |
-| 対応サイトの商品ページ | Obsidian で商品 URL から書誌を取り込むとき | そのページへの要求（クエリ文字列を除く） | README、PRIVACY |
-| 表紙画像のアドレス（多くは書店の画像サーバー） | `本の一覧.base` の「表紙」の表示を開いたとき。読み込むのはプラグインではなく Obsidian | 画像の要求 | README、PRIVACY |
-| 同じ端末の Obsidian（`127.0.0.1`、TLS 1.3） | 同意した後、拡張が対応サイトの商品ページを開いたときと、ポップアップで操作したとき | 書誌（書名、著者、ISBN、版の表記、出版社、発行日、表紙画像のアドレス）。購入ではこの拡張の識別子と要求の識別子 | 拡張の同意画面、PRIVACY、Chrome Web Store の説明文とプライバシーの入力欄 |
+| 送り先                                                               | 送るとき                                                                                                                                                                            | 送るもの                                                                                                       | 開示している所                                                           |
+| -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| 国立国会図書館サーチ（`https://ndlsearch.ndl.go.jp/api/opensearch`） | ISBN か書名で探したとき。拡張から ISBN のある本を登録した後。照会を終えられなかった本について、Obsidian の起動時と開いている間の1時間ごと。「本の表記をそろえる」で照会を選んだとき | 入力した語、ISBN                                                                                               | README、PRIVACY、登録画面と「本の表記をそろえる」の出典表示              |
+| 対応サイトの商品ページ                                               | Obsidian で商品 URL から書誌を取り込むとき                                                                                                                                          | そのページへの要求（クエリ文字列を除く）                                                                       | README、PRIVACY                                                          |
+| 表紙画像のアドレス（多くは書店の画像サーバー）                       | `本の一覧.base` の「表紙」の表示を開いたとき。読み込むのはプラグインではなく Obsidian                                                                                               | 画像の要求                                                                                                     | README、PRIVACY                                                          |
+| 同じ端末の Obsidian（`127.0.0.1`、TLS 1.3）                          | 同意した後、拡張が対応サイトの商品ページを開いたときと、ポップアップで操作したとき                                                                                                  | 書誌（書名、著者、ISBN、版の表記、出版社、発行日、表紙画像のアドレス）。購入ではこの拡張の識別子と要求の識別子 | 拡張の同意画面、PRIVACY、Chrome Web Store の説明文とプライバシーの入力欄 |
 
 開発者や第三者に送るデータはない。拡張自体は外部のサービスに要求を送らない。
 
@@ -32,42 +32,42 @@ Obsidian のコミュニティディレクトリと Chrome Web Store に申請�
 3. [Developer policies](https://docs.obsidian.md/community-directory/developer-policies) への同意と、保守を続けること（続けられなくなったら削除か譲渡すること）の確認をして **Submit** を押す。
 4. 自動審査の結果がエントリの画面に出る。**Manifest**、**Releases**、**Source code**、**Build verification** の区分ごとに、誤り・警告・推奨・合格が付く。誤りが残る間は Obsidian から導入できない。直したら版を上げて新しい Release を出す。Release を出す前に試すときは、エントリの画面の **Review branch** で既定ブランチを走査する（[Manage your plugin or theme](https://docs.obsidian.md/community-directory/manage-entry)）。
 
-| 項目 | 内容 |
-| --- | --- |
-| リポジトリ | `YukiIto1999/book-props` |
-| プラグイン ID | `book-props`（2026-11-26 時点の `community-plugins.json` に同じ ID はない） |
-| 審査が読むファイル | 既定ブランチ直下の `manifest.json`、`README.md`、`LICENSE` |
+| 項目                     | 内容                                                                                                        |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| リポジトリ               | `YukiIto1999/book-props`                                                                                    |
+| プラグイン ID            | `book-props`（2026-11-26 時点の `community-plugins.json` に同じ ID はない）                                 |
+| 審査が読むファイル       | 既定ブランチ直下の `manifest.json`、`README.md`、`LICENSE`                                                  |
 | 利用者が取得するファイル | `manifest.json` の版と同じ名前のタグの Release に添付した `main.js` と `manifest.json`。`styles.css` はない |
-| 開示事項 | README の「Network use, files outside the vault, and privacy」 |
+| 開示事項                 | README の「Network use, files outside the vault, and privacy」                                              |
 
 ### 要件との照合
 
-| 要件 | 出典 | 状態 |
-| --- | --- | --- |
-| ID は英小文字とハイフンだけで、`obsidian` を含まず、`plugin` で終わらない | [Manifest](https://docs.obsidian.md/Reference/Manifest) | 満たす（`book-props`） |
-| 名前は基本ラテン文字だけで、「Obsidian」「Plugin」を含まない | [Manifest](https://docs.obsidian.md/Reference/Manifest) | 満たす（`Book Props`） |
-| 説明は 250 字以内、動作から書き始め、句点で終える。絵文字や特殊文字を使わない | [Submission requirements](https://docs.obsidian.md/community-directory/submission-requirements-for-plugins) | 満たす（135 字） |
-| `minAppVersion` を動作する最小の版にする | 同上 | `1.13.7`。動作を確かめた最も古い版にそろえている（[アーキテクチャ](architecture.md)）。受け入れ試験は 1.15.1 で動かす |
-| Node.js を使うなら `isDesktopOnly` を `true` にする | 同上 | 満たす（`node:https`、`node:http`、`node:tls`、`node:fs/promises` などを使う） |
-| 寄付を受けないなら `fundingUrl` を置かない | 同上 | 満たす（置いていない） |
-| コマンド ID にプラグイン ID を含めない。見本のコードを残さない | 同上 | 満たす。`verify` の `obsidian-review` で検査する |
-| 利用状況の送信をしない | [Developer policies](https://docs.obsidian.md/community-directory/developer-policies) | 満たす |
-| 通信、Vault 外のファイル、アカウント、課金を README に明記する | 同上 | 満たす（README の開示の節。表紙の画像の読み込みと、照会のやり直しの時機も記した） |
-| LICENSE を置き、使ったデータとコードのライセンスに従い、必要なら README に表示する | 同上 | 満たす（MIT。国立国会図書館蔵書と NDC データの CC BY 表示は README の License の節） |
-| 自動審査の規則に違反しない | [eslint-plugin-obsidianmd の審査用の設定](https://github.com/obsidianmd/eslint-plugin/blob/master/docs/configuration.md#community-plugin-scanner-configuration) | プラグインと共有のコードは満たす。Chrome 拡張には警告が 12 件残る。拡張にない Obsidian の API（`activeDocument`、`createEl`、`Node.instanceOf()`、`requestUrl`）を勧める警告で、拡張では従えない。理由は [`accepted-findings.json`](../tools/obsidian-review/accepted-findings.json) に記す。`verify` の `obsidian-review` が同じ設定で警告も含めて調べ、この 12 件のほかに指摘が出るか件数が変わると失敗する |
-| 審査がソースからビルドし、Release の `main.js` と一致するか確かめる（Build verification） | [Manage your plugin or theme](https://docs.obsidian.md/community-directory/manage-entry)、[FAQ](https://docs.obsidian.md/community-directory/faq) | 満たす（0.14.2 の審査で「Build reproduced the release main.js byte-for-byte」）。ルートの `build`（`nx run book-props:build-obsidian`）が、版管理している `pkg/` の Wasm と型から Node と npm の依存だけで `main.js` を作り、Release も同じ手順で作る。`pkg/` と Rust のソースの一致は `verify` の `wasm-check` が確かめる |
+| 要件                                                                                      | 出典                                                                                                                                                            | 状態                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ID は英小文字とハイフンだけで、`obsidian` を含まず、`plugin` で終わらない                 | [Manifest](https://docs.obsidian.md/Reference/Manifest)                                                                                                         | 満たす（`book-props`）                                                                                                                                                                                                                                                                                                                                                                                        |
+| 名前は基本ラテン文字だけで、「Obsidian」「Plugin」を含まない                              | [Manifest](https://docs.obsidian.md/Reference/Manifest)                                                                                                         | 満たす（`Book Props`）                                                                                                                                                                                                                                                                                                                                                                                        |
+| 説明は 250 字以内、動作から書き始め、句点で終える。絵文字や特殊文字を使わない             | [Submission requirements](https://docs.obsidian.md/community-directory/submission-requirements-for-plugins)                                                     | 満たす（135 字）                                                                                                                                                                                                                                                                                                                                                                                              |
+| `minAppVersion` を動作する最小の版にする                                                  | 同上                                                                                                                                                            | `1.13.7`。動作を確かめた最も古い版にそろえている（[アーキテクチャ](architecture.md)）。受け入れ試験は 1.15.1 で動かす                                                                                                                                                                                                                                                                                         |
+| Node.js を使うなら `isDesktopOnly` を `true` にする                                       | 同上                                                                                                                                                            | 満たす（`node:https`、`node:http`、`node:tls`、`node:fs/promises` などを使う）                                                                                                                                                                                                                                                                                                                                |
+| 寄付を受けないなら `fundingUrl` を置かない                                                | 同上                                                                                                                                                            | 満たす（置いていない）                                                                                                                                                                                                                                                                                                                                                                                        |
+| コマンド ID にプラグイン ID を含めない。見本のコードを残さない                            | 同上                                                                                                                                                            | 満たす。`verify` の `obsidian-review` で検査する                                                                                                                                                                                                                                                                                                                                                              |
+| 利用状況の送信をしない                                                                    | [Developer policies](https://docs.obsidian.md/community-directory/developer-policies)                                                                           | 満たす                                                                                                                                                                                                                                                                                                                                                                                                        |
+| 通信、Vault 外のファイル、アカウント、課金を README に明記する                            | 同上                                                                                                                                                            | 満たす（README の開示の節。表紙の画像の読み込みと、照会のやり直しの時機も記した）                                                                                                                                                                                                                                                                                                                             |
+| LICENSE を置き、使ったデータとコードのライセンスに従い、必要なら README に表示する        | 同上                                                                                                                                                            | 満たす（MIT。国立国会図書館蔵書と NDC データの CC BY 表示は README の License の節）                                                                                                                                                                                                                                                                                                                          |
+| 自動審査の規則に違反しない                                                                | [eslint-plugin-obsidianmd の審査用の設定](https://github.com/obsidianmd/eslint-plugin/blob/master/docs/configuration.md#community-plugin-scanner-configuration) | プラグインと共有のコードは満たす。Chrome 拡張には警告が 12 件残る。拡張にない Obsidian の API（`activeDocument`、`createEl`、`Node.instanceOf()`、`requestUrl`）を勧める警告で、拡張では従えない。理由は [`accepted-findings.json`](../tools/obsidian-review/accepted-findings.json) に記す。`verify` の `obsidian-review` が同じ設定で警告も含めて調べ、この 12 件のほかに指摘が出るか件数が変わると失敗する |
+| 審査がソースからビルドし、Release の `main.js` と一致するか確かめる（Build verification） | [Manage your plugin or theme](https://docs.obsidian.md/community-directory/manage-entry)、[FAQ](https://docs.obsidian.md/community-directory/faq)               | 満たす（0.14.2 の審査で「Build reproduced the release main.js byte-for-byte」）。ルートの `build`（`nx run book-props:build-obsidian`）が、版管理している `pkg/` の Wasm と型から Node と npm の依存だけで `main.js` を作り、Release も同じ手順で作る。`pkg/` と Rust のソースの一致は `verify` の `wasm-check` が確かめる                                                                                    |
 
 ### 掲載情報
 
 申請の後、エントリの画面の **Edit listing** で、アイコン、短い説明と長い説明、カテゴリ、支払いの種類、スクリーンショットを入力する。掲載ページには、このほかに README の抜粋が出る。
 
-| 項目 | 内容 |
-| --- | --- |
-| アイコン | 画像の寸法の指定は公開されていない。拡張と同じ図案（`runtimes/chrome/icons/icon.svg`）から書き出す |
-| 短い説明 | `manifest.json` の `description` |
-| 長い説明 | 下の英文 |
-| カテゴリ | 入力欄の選択肢から所有者が選ぶ（選択肢は公開文書にない） |
-| 支払いの種類 | Free。課金も有料の外部サービスもない（[FAQ](https://docs.obsidian.md/community-directory/faq)） |
+| 項目               | 内容                                                                                                                             |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| アイコン           | 画像の寸法の指定は公開されていない。拡張と同じ図案（`runtimes/chrome/icons/icon.svg`）から書き出す                               |
+| 短い説明           | `manifest.json` の `description`                                                                                                 |
+| 長い説明           | 下の英文                                                                                                                         |
+| カテゴリ           | 入力欄の選択肢から所有者が選ぶ（選択肢は公開文書にない）                                                                         |
+| 支払いの種類       | Free。課金も有料の外部サービスもない（[FAQ](https://docs.obsidian.md/community-directory/faq)）                                  |
 | スクリーンショット | デスクトップ用は 1200×800 で 5 枚まで。JPEG、PNG、WebP で 1 枚 5 MB まで。デスクトップ専用なのでモバイル用（900×1600）は出さない |
 
 長い説明：
@@ -103,14 +103,14 @@ Release の `book-props-chrome-<版>.zip` をアップロードする。直下�
 
 ### ストアの掲載情報
 
-| 項目 | 内容 |
-| --- | --- |
-| 名前 | Book Props（`manifest.json` から） |
-| 概要 | `manifest.json` の説明文 |
-| カテゴリ | 仕事効率化の系統から、ダッシュボードの選択肢を見て所有者が選ぶ |
-| 言語 | 日本語 |
-| ホームページの URL | `https://github.com/YukiIto1999/book-props` |
-| サポートの URL | `https://github.com/YukiIto1999/book-props/issues` |
+| 項目               | 内容                                                           |
+| ------------------ | -------------------------------------------------------------- |
+| 名前               | Book Props（`manifest.json` から）                             |
+| 概要               | `manifest.json` の説明文                                       |
+| カテゴリ           | 仕事効率化の系統から、ダッシュボードの選択肢を見て所有者が選ぶ |
+| 言語               | 日本語                                                         |
+| ホームページの URL | `https://github.com/YukiIto1999/book-props`                    |
+| サポートの URL     | `https://github.com/YukiIto1999/book-props/issues`             |
 
 説明文：
 
@@ -140,16 +140,16 @@ Book Props は、Obsidian や各書店が提供・承認したものではあり
 
 [Privacy practices](https://developer.chrome.com/docs/webstore/cws-dashboard-privacy) の欄に入力する。入力欄、プライバシーポリシー、拡張の動作が食い違うと掲載を取り下げられる（[Listing requirements](https://developer.chrome.com/docs/webstore/program-policies/listing-requirements)）。
 
-| 項目 | 入力 |
-| --- | --- |
-| 単一用途の説明 | 対応する書店の商品ページで、利用者の Obsidian Vault にある蔵書の記録と照らして、その本の所持と購入希望を表示し、利用者が選んだときに記録する。 |
-| `storage` の理由 | データの扱いへの利用者の同意の記録（同意した説明の版と日時）、選んだ接続用フォルダの情報、結果をまだ確認できていない購入の記録、Obsidian との期限付きセッション、この拡張の識別子を、拡張専用の保存領域に置くため。 |
-| `contextMenus` の理由 | 商品ページの右クリックメニューから、所持と購入希望を確かめ直すため。 |
-| ホストへのアクセスの理由 | 利用者が拡張の設定画面で同意した後に、対応する四つの書店の商品ページから、ページのアドレスと、書名、著者、ISBN などの書誌を読み取るため。Amazon.co.jp とバリューブックスは商品ページのアドレスの形が一つに決まらず、Amazon はページを読み込み直さずに別の商品へ移るため、サイト全体で読み込み、アドレスが商品ページの形のときだけ読み取る。ほかのサイトでは動かない。 |
-| リモートコード | 使用していない。WebAssembly はパッケージに同梱している。 |
-| 収集するデータ | 「ウェブサイトのコンテンツ」（商品ページの書誌）と「ウェブ履歴」（ページのアドレス）。書誌は同じパソコンの Obsidian にだけ送り、開発者には送らない。ページのアドレスは対応ページかの判定に拡張の中で使うだけで、拡張の外へは送らない。端末の中だけで扱うデータも開示の対象になり、URL も利用者データに含まれるため（[User Data FAQ](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq) の 3 と 4）、両方を申告する。 |
-| 開示への同意 | 第三者への販売、目的外の利用、信用評価への利用をしないことに同意する。 |
-| プライバシーポリシー | `https://github.com/YukiIto1999/book-props/blob/main/PRIVACY.md`。Limited Use の要件に従うことの表明を含む（[Limited Use](https://developer.chrome.com/docs/webstore/program-policies/limited-use) の 6） |
+| 項目                     | 入力                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 単一用途の説明           | 対応する書店の商品ページで、利用者の Obsidian Vault にある蔵書の記録と照らして、その本の所持と購入希望を表示し、利用者が選んだときに記録する。                                                                                                                                                                                                                                                                                               |
+| `storage` の理由         | データの扱いへの利用者の同意の記録（同意した説明の版と日時）、選んだ接続用フォルダの情報、結果をまだ確認できていない購入の記録、Obsidian との期限付きセッション、この拡張の識別子を、拡張専用の保存領域に置くため。                                                                                                                                                                                                                          |
+| `contextMenus` の理由    | 商品ページの右クリックメニューから、所持と購入希望を確かめ直すため。                                                                                                                                                                                                                                                                                                                                                                         |
+| ホストへのアクセスの理由 | 利用者が拡張の設定画面で同意した後に、対応する四つの書店の商品ページから、ページのアドレスと、書名、著者、ISBN などの書誌を読み取るため。Amazon.co.jp とバリューブックスは商品ページのアドレスの形が一つに決まらず、Amazon はページを読み込み直さずに別の商品へ移るため、サイト全体で読み込み、アドレスが商品ページの形のときだけ読み取る。ほかのサイトでは動かない。                                                                        |
+| リモートコード           | 使用していない。WebAssembly はパッケージに同梱している。                                                                                                                                                                                                                                                                                                                                                                                     |
+| 収集するデータ           | 「ウェブサイトのコンテンツ」（商品ページの書誌）と「ウェブ履歴」（ページのアドレス）。書誌は同じパソコンの Obsidian にだけ送り、開発者には送らない。ページのアドレスは対応ページかの判定に拡張の中で使うだけで、拡張の外へは送らない。端末の中だけで扱うデータも開示の対象になり、URL も利用者データに含まれるため（[User Data FAQ](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq) の 3 と 4）、両方を申告する。 |
+| 開示への同意             | 第三者への販売、目的外の利用、信用評価への利用をしないことに同意する。                                                                                                                                                                                                                                                                                                                                                                       |
+| プライバシーポリシー     | `https://raw.githubusercontent.com/YukiIto1999/book-props/main/PRIVACY.md`。Limited Use の要件に従うことの表明を含む（[Limited Use](https://developer.chrome.com/docs/webstore/program-policies/limited-use) の 6）。0.14.3 の申請では、`github.com/…/blob/main/PRIVACY.md` をストアが「プライバシー ポリシーのリンクにアクセスできません」として受け付けなかった                                                                            |
 
 購入の記録は、利用者がポップアップで押して作る記録で、本と購入日を持ち、金額や支払手段は持たない。「財務情報と支払い情報」に当たるとみなすかは、ダッシュボードの説明を見て所有者が決める。
 
@@ -173,14 +173,14 @@ Needs the Book Props plugin in desktop Obsidian 1.13.7+ on the same PC.
 
 リポジトリにある画像は、拡張のアイコンの図案（`runtimes/chrome/icons/icon.svg` と `icon-16.svg`）だけである。PNG はビルドで書き出し、Release の ZIP の `chrome/icon-128.png` に入る。スクリーンショットとプロモーション タイルはない。書店のページや表紙を写すため、スクリーンショットはリポジトリに置かない。
 
-| ストア | 種類 | 寸法 | 必須 | 現状 |
-| --- | --- | --- | --- | --- |
-| Chrome Web Store | ストアアイコン | 128×128 の PNG。図案は 96×96 で周りに 16 px の透明な余白 | 必須 | ある（`icon-128.png`。図案は縦 96 px、横 83 px で、余白は上下 16 px） |
-| Chrome Web Store | スクリーンショット | 1280×800（または 640×400）、角は四角、余白なし | 1 枚以上、5 枚まで | ない |
-| Chrome Web Store | プロモーション タイル（小） | 440×280 の PNG か JPEG | 任意。ないと、ある拡張の後に並ぶ | ない |
-| Chrome Web Store | マーキー プロモーション タイル | 1400×560 | 任意。特集に載るのに要る | ない |
-| Obsidian | アイコン | 指定は公開されていない | 任意 | `icon.svg` から書き出せる |
-| Obsidian | スクリーンショット | 1200×800、5 MB まで | 任意、5 枚まで | ない |
+| ストア           | 種類                           | 寸法                                                     | 必須                             | 現状                                                                  |
+| ---------------- | ------------------------------ | -------------------------------------------------------- | -------------------------------- | --------------------------------------------------------------------- |
+| Chrome Web Store | ストアアイコン                 | 128×128 の PNG。図案は 96×96 で周りに 16 px の透明な余白 | 必須                             | ある（`icon-128.png`。図案は縦 96 px、横 83 px で、余白は上下 16 px） |
+| Chrome Web Store | スクリーンショット             | 1280×800（または 640×400）、角は四角、余白なし           | 1 枚以上、5 枚まで               | ない                                                                  |
+| Chrome Web Store | プロモーション タイル（小）    | 440×280 の PNG か JPEG                                   | 任意。ないと、ある拡張の後に並ぶ | ない                                                                  |
+| Chrome Web Store | マーキー プロモーション タイル | 1400×560                                                 | 任意。特集に載るのに要る         | ない                                                                  |
+| Obsidian         | アイコン                       | 指定は公開されていない                                   | 任意                             | `icon.svg` から書き出せる                                             |
+| Obsidian         | スクリーンショット             | 1200×800、5 MB まで                                      | 任意、5 枚まで                   | ない                                                                  |
 
 寸法と要否は [Supplying images](https://developer.chrome.com/docs/webstore/images)、[Store listing](https://developer.chrome.com/docs/webstore/cws-dashboard-listing)、[Manage your plugin or theme](https://docs.obsidian.md/community-directory/manage-entry) による。プロモーション タイルは文字を入れず、アイコンの図案を彩度の高い背景に置く。
 

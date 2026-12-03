@@ -169,6 +169,35 @@ Needs the Book Props plugin in desktop Obsidian 1.13.7+ on the same PC.
 4. Open books.rakuten.co.jp/rb/11753651/; popup shows 未所有. UI is Japanese.
 ```
 
+## Microsoft Edge アドオン
+
+Chrome Web Store と同じパッケージと文面を使う。Edge では Chrome 版と別の拡張 ID になるが、Obsidian 側は拡張 ID を登録しないので作業は変わらない。手順と要件は [Publish a Microsoft Edge extension](https://learn.microsoft.com/microsoft-edge/extensions/publish/publish-extension) と [Register as a Microsoft Edge extension developer](https://learn.microsoft.com/microsoft-edge/extensions/publish/create-dev-account) による（2026-12-03 に確認）。
+
+### 開発者アカウント
+
+[Partner Center](https://partner.microsoft.com/dashboard/microsoftedge/public/login) に Microsoft アカウントか GitHub アカウントでサインインし、Microsoft Edge プログラムに登録する。登録料はない。
+
+- アカウントの種類は「個人」（Individual）にする。会社アカウントより確認が短く、表示名が使えるかの確認だけで済む。種類と国・地域は登録後に変えられない。
+- 公開する表示名（Publisher display name）と連絡先を入れる。表示名は掲載ページに出る。
+
+### 入力する内容
+
+| 画面                     | 項目                                               | 入力                                                                                               |
+| ------------------------ | -------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Packages                 | パッケージ                                         | Release の `book-props-chrome-<版>.zip`                                                            |
+| Availability             | 公開範囲と市場                                     | Public。市場は Chrome Web Store と同じく所有者が決める                                             |
+| Properties               | カテゴリ                                           | Chrome Web Store と同じ系統から所有者が選ぶ                                                        |
+| Properties               | Website、サポート                                  | `https://github.com/YukiIto1999/book-props`、`https://github.com/YukiIto1999/book-props/issues`    |
+| Privacy                  | 単一用途、権限の理由、収集するデータ、開示への同意 | [Chrome Web Store のプライバシーへの取り組み](#プライバシーへの取り組み)と同じ文                   |
+| Privacy                  | リモートコード                                     | 使用していない（No, I am not using remote code）                                                   |
+| Privacy                  | プライバシーポリシーの URL                         | Chrome Web Store と同じ `https://raw.githubusercontent.com/YukiIto1999/book-props/main/PRIVACY.md` |
+| Store listings（日本語） | 説明                                               | [Chrome Web Store の説明文](#ストアの掲載情報)と同じ文（250 字以上が必要）                         |
+| Store listings（日本語） | ロゴ                                               | 1:1、推奨 300×300、最小 128×128                                                                    |
+| Store listings（日本語） | スクリーンショット、プロモーション タイル          | Chrome Web Store と同じ画像（1280×800、440×280、1400×560）                                         |
+| Submit                   | 認定の担当者への説明                               | [審査担当者への説明](#審査担当者への説明)と同じ文。拡張の設定は Edge でも同じ画面で開く            |
+
+名前と短い説明は `manifest.json` から入り、Partner Center では変えられない。
+
 ## 画像
 
 リポジトリにある画像は、拡張のアイコンの図案（`runtimes/chrome/icons/icon.svg` と `icon-16.svg`）だけである。PNG はビルドで書き出し、Release の ZIP の `chrome/icon-128.png` に入る。スクリーンショットとプロモーション タイルはない。書店のページや表紙を写すため、スクリーンショットはリポジトリに置かない。
@@ -179,6 +208,9 @@ Needs the Book Props plugin in desktop Obsidian 1.13.7+ on the same PC.
 | Chrome Web Store | スクリーンショット             | 1280×800（または 640×400）、角は四角、余白なし           | 1 枚以上、5 枚まで               | ない                                                                  |
 | Chrome Web Store | プロモーション タイル（小）    | 440×280 の PNG か JPEG                                   | 任意。ないと、ある拡張の後に並ぶ | ない                                                                  |
 | Chrome Web Store | マーキー プロモーション タイル | 1400×560                                                 | 任意。特集に載るのに要る         | ない                                                                  |
+| Edge アドオン    | ロゴ                           | 1:1、推奨 300×300、最小 128×128                          | 必須                             | `icon.svg` から 300×300 で書き出す                                    |
+| Edge アドオン    | スクリーンショット             | 1280×800 か 640×480                                      | 任意、6 枚まで                   | Chrome Web Store と同じものを使う                                     |
+| Edge アドオン    | プロモーション タイル          | 小 440×280、大 1400×560                                  | 任意                             | Chrome Web Store と同じものを使う                                     |
 | Obsidian         | アイコン                       | 指定は公開されていない                                   | 任意                             | `icon.svg` から書き出せる                                             |
 | Obsidian         | スクリーンショット             | 1200×800、5 MB まで                                      | 任意、5 枚まで                   | ない                                                                  |
 
@@ -199,3 +231,4 @@ Needs the Book Props plugin in desktop Obsidian 1.13.7+ on the same PC.
 
 - Obsidian：community.obsidian.md のアカウント作成と GitHub の連携、申請後の **Review branch** での Build verification の確認、カテゴリの選択、アイコンとスクリーンショットの用意。
 - Chrome Web Store：開発者登録と登録料、公開する名前、連絡先のメールアドレスの確認、トレーダーか非トレーダーかの申告、カテゴリと配布地域の選択、購入の記録を「財務情報と支払い情報」として申告するかの判断、スクリーンショット 1 枚以上とプロモーション タイル（小）の用意。
+- Edge アドオン：Partner Center への登録（個人、表示名、連絡先）、カテゴリと市場の選択。

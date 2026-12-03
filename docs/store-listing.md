@@ -182,21 +182,23 @@ Chrome Web Store と同じパッケージと文面を使う。Edge では Chrome
 
 ### 入力する内容
 
-| 画面                     | 項目                                               | 入力                                                                                               |
-| ------------------------ | -------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| Packages                 | パッケージ                                         | Release の `book-props-chrome-<版>.zip`                                                            |
-| Availability             | 公開範囲と市場                                     | Public。市場は Chrome Web Store と同じく所有者が決める                                             |
-| Properties               | カテゴリ                                           | Chrome Web Store と同じ系統から所有者が選ぶ                                                        |
-| Properties               | Website、サポート                                  | `https://github.com/YukiIto1999/book-props`、`https://github.com/YukiIto1999/book-props/issues`    |
-| Privacy                  | 単一用途、権限の理由、収集するデータ、開示への同意 | [Chrome Web Store のプライバシーへの取り組み](#プライバシーへの取り組み)と同じ文                   |
-| Privacy                  | リモートコード                                     | 使用していない（No, I am not using remote code）                                                   |
-| Privacy                  | プライバシーポリシーの URL                         | Chrome Web Store と同じ `https://raw.githubusercontent.com/YukiIto1999/book-props/main/PRIVACY.md` |
-| Store listings（日本語） | 説明                                               | [Chrome Web Store の説明文](#ストアの掲載情報)と同じ文（250 字以上が必要）                         |
-| Store listings（日本語） | ロゴ                                               | 1:1、推奨 300×300、最小 128×128                                                                    |
-| Store listings（日本語） | スクリーンショット、プロモーション タイル          | Chrome Web Store と同じ画像（1280×800、440×280、1400×560）                                         |
-| Submit                   | 認定の担当者への説明                               | [審査担当者への説明](#審査担当者への説明)と同じ文。拡張の設定は Edge でも同じ画面で開く            |
+| 画面           | 項目                                               | 入力                                                                                                                                                                                                                                                 |
+| -------------- | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Packages       | パッケージ                                         | Release の `book-props-chrome-<版>.zip`                                                                                                                                                                                                              |
+| Availability   | 公開範囲と市場                                     | Public、全市場（Chrome Web Store と同じ）                                                                                                                                                                                                            |
+| Properties     | カテゴリ                                           | Shopping（Chrome Web Store と同じ）                                                                                                                                                                                                                  |
+| Properties     | Website、サポート                                  | `https://github.com/YukiIto1999/book-props`、`https://github.com/YukiIto1999/book-props/issues`                                                                                                                                                      |
+| Privacy        | 単一用途、権限の理由、収集するデータ、開示への同意 | [Chrome Web Store のプライバシーへの取り組み](#プライバシーへの取り組み)と同じ文。権限の理由を聞かれるのは `storage` と `contextMenus` だけで、ホストへのアクセスの理由は認定の担当者への説明に書く。収集するデータは Web history と Website content |
+| Privacy        | リモートコード                                     | 使用していない（No, I am not using remote code）                                                                                                                                                                                                     |
+| Privacy        | プライバシーポリシーの URL                         | Chrome Web Store と同じ `https://raw.githubusercontent.com/YukiIto1999/book-props/main/PRIVACY.md`                                                                                                                                                   |
+| Store listings | 説明                                               | [Chrome Web Store の説明文](#ストアの掲載情報)と同じ文（250 字以上が必要）                                                                                                                                                                           |
+| Store listings | ロゴ                                               | 1:1、推奨 300×300、最小 128×128                                                                                                                                                                                                                      |
+| Store listings | スクリーンショット、プロモーション タイル          | Chrome Web Store と同じ画像（1280×800 を 5 枚、440×280、1400×560）                                                                                                                                                                                   |
+| Submit         | 認定の担当者への説明                               | 英語で、Obsidian プラグインの入れ方（コミュニティプラグインから）、接続の手順、確かめるページ、ホストへのアクセスの理由を書く。2,000 字未満                                                                                                          |
 
-名前と短い説明は `manifest.json` から入り、Partner Center では変えられない。
+名前と短い説明は `manifest.json` から入り、Partner Center では変えられない。`manifest.json` に `default_locale` がないため、掲載の言語は English (United States) の一つだけになり、日本語の説明文をそこに入れる。
+
+0.14.3 を 2026-12-04 に申請した。審査は 7 営業日ほどかかる。Store ID は `0RDCKGGKDVKH`、Edge での拡張 ID は `cdlonibcchipnjamcpjpipacapdimjmb`。
 
 ## 画像
 

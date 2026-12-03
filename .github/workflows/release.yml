@@ -49,7 +49,7 @@ jobs:
       # 入口ごとの上限は tools/verification-time.json だけに置き、pre-push hook も同じ値を読む
       - name: Verify and build both components
         run: |
-          limit=$(jq -er '."verify-push".limit_seconds' tools/verification-time.json)
+          limit="$(node -p "require('./tools/verification-time.json')['verify-push'].limit_seconds")"
           status=0
           timeout --signal=TERM --kill-after=60 "$limit" devenv shell -- pnpm verify:push || status=$?
           if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
@@ -216,27 +216,26 @@ jobs:
           COMMIT: ${{ needs.package.outputs.commit }}
         run: |
           cd "$RUNNER_TEMP/assets"
+          # gh の --jq は gh に組み込みの jq で動くため、jq の実行ファイルを要しない。式は env で値を読む
           for asset in "book-props-$TAG.zip" "book-props-$TAG.spdx.json" "book-props-chrome-$TAG.zip" \
             main.js manifest.json THIRD-PARTY-NOTICES.txt; do
-            gh attestation verify "$asset" --bundle "$BUNDLE" --repo "$GITHUB_REPOSITORY" \
+            attested=$(gh attestation verify "$asset" --bundle "$BUNDLE" --repo "$GITHUB_REPOSITORY" \
               --cert-identity "$GITHUB_SERVER_URL/$GITHUB_WORKFLOW_REF" \
               --source-ref "$GITHUB_REF" --source-digest "$COMMIT" --deny-self-hosted-runners \
-              --format json |
-              jq -e \
-                --arg repo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
-                --arg ref "$GITHUB_REF" --arg commit "$COMMIT" \
-                --arg workflow "$GITHUB_SERVER_URL/$GITHUB_WORKFLOW_REF" \
-                --arg invocation "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT" '
-                  any(.[].verificationResult.statement.predicate;
+              --format json --jq '
+                def repo: env.GITHUB_SERVER_URL + "/" + env.GITHUB_REPOSITORY;
+                any(.[].verificationResult.statement.predicate;
                     .buildDefinition.buildType == "https://actions.github.io/buildtypes/workflow/v1"
                     and .buildDefinition.externalParameters.workflow ==
-                      {repository: $repo, ref: $ref, path: ".github/workflows/release.yml"}
+                      {repository: repo, ref: env.GITHUB_REF, path: ".github/workflows/release.yml"}
                     and any(.buildDefinition.resolvedDependencies[];
-                      .uri == ("git+" + $repo + "@" + $ref) and .digest.gitCommit == $commit)
-                    and .runDetails.builder.id == $workflow
-                    and .runDetails.metadata.invocationId == $invocation
+                      .uri == ("git+" + repo + "@" + env.GITHUB_REF) and .digest.gitCommit == env.COMMIT)
+                    and .runDetails.builder.id == (env.GITHUB_SERVER_URL + "/" + env.GITHUB_WORKFLOW_REF)
+                    and .runDetails.metadata.invocationId ==
+                      (repo + "/actions/runs/" + env.GITHUB_RUN_ID + "/attempts/" + env.GITHUB_RUN_ATTEMPT)
                   )
-                '
+              ')
+            test "$attested" = true
           done
 
   publish:
@@ -266,16 +265,17 @@ jobs:
           printf '%s\n' "$ASSET_HASHES" | sha256sum --check --strict -
           tag_ref="repos/$GH_REPO/git/ref/tags/$TAG"
           test "$(gh api "$tag_ref" --jq .object.sha)" = "$TAG_OBJECT"
-          gh api --paginate --slurp "repos/$GH_REPO/releases?per_page=100" |
-            jq -e --arg tag "$TAG" 'flatten | all(.tag_name != $tag)' > /dev/null
+          existing=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" \
+            --jq '.[] | select(.tag_name == env.TAG) | .id')
+          test -z "$existing"
           releases="repos/$GH_REPO/releases"
           printf -v install_notes "## Installation\n\nDownload \`book-props-%s.zip\` from **Assets** and follow the [Windows and Linux installation guide (Japanese)](%s/%s/blob/%s/docs/installation.md). No certificate installation or GitHub CLI is required.\n\n\`main.js\` and \`manifest.json\` are the Obsidian plugin files, and \`book-props-chrome-%s.zip\` is the Chrome extension package for the Chrome Web Store. They hold the same files as the ZIP.\n" \
             "$TAG" "$GITHUB_SERVER_URL" "$GH_REPO" "$COMMIT" "$TAG"
           draft=$(gh api --method POST "$releases" \
             -f tag_name="$TAG" -f target_commitish="$COMMIT" -f name="$TAG" -f body="$install_notes" \
-            -F draft=true -F generate_release_notes=true)
-          draft_id=$(jq -er '.id | numbers' <<< "$draft")
-          upload_url=$(jq -er '.upload_url | strings' <<< "$draft")
+            -F draft=true -F generate_release_notes=true --jq '[.id, .upload_url] | @tsv')
+          IFS=$'\t' read -r draft_id upload_url <<< "$draft"
+          [[ $draft_id =~ ^[0-9]+$ ]]
           test "$upload_url" = "https://uploads.github.com/$releases/$draft_id/assets{?name,label}"
           upload_url=${upload_url%%\{*}
           assets=(SHA256SUMS "book-props-$TAG.spdx.json" "book-props-$TAG.zip" "book-props-chrome-$TAG.zip" \
@@ -284,14 +284,19 @@ jobs:
             gh api --method POST "$upload_url?name=$asset" \
               -H 'Content-Type: application/octet-stream' --input "$asset" --silent
           done
-          draft=$(gh api "$releases/$draft_id")
-          jq -e --arg tag "$TAG" '.draft and .tag_name == $tag' <<< "$draft" > /dev/null
-          uploaded_hashes=$(jq -er '
-            .assets[] | select(.state == "uploaded" and (.digest | strings | startswith("sha256:")))
-            | "\(.digest | ltrimstr("sha256:"))  \(.name)"
-          ' <<< "$draft")
-          test "$(jq -er '.assets | length' <<< "$draft")" = "${#assets[@]}"
+          # 未公開の下書きでなければ式が error で止まる。1 行目が添付の数、続く行が上がった添付のハッシュ
+          uploaded=$(gh api "$releases/$draft_id" --jq '
+            if .draft and .tag_name == env.TAG then
+              (.assets | length),
+              (.assets[] | select(.state == "uploaded" and (.digest | strings | startswith("sha256:")))
+                | "\(.digest | ltrimstr("sha256:"))  \(.name)")
+            else error("release \(.id) is not the unpublished draft for \(env.TAG)") end
+          ')
+          test "$(head -n 1 <<< "$uploaded")" = "${#assets[@]}"
+          uploaded_hashes=$(tail -n +2 <<< "$uploaded")
           diff -u <(printf '%s\n' "$ASSET_HASHES" | sort) <(printf '%s\n' "$uploaded_hashes" | sort)
           test "$(gh api "$tag_ref" --jq .object.sha)" = "$TAG_OBJECT"
-          gh api --method PATCH "$releases/$draft_id" -F draft=false |
-            jq -er 'select(.draft == false and .immutable == true) | .html_url'
+          published=$(gh api --method PATCH "$releases/$draft_id" -F draft=false \
+            --jq 'select(.draft == false and .immutable == true) | .html_url')
+          test -n "$published"
+          echo "$published"

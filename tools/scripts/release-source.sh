@@ -5,10 +5,10 @@ set -euo pipefail
 commit=$(git rev-parse HEAD)
 test "$commit" = "$(git rev-parse "$GITHUB_SHA^{commit}")"
 git merge-base --is-ancestor "$commit" "refs/remotes/origin/$DEFAULT_BRANCH"
-version=$(jq -er '.version' package.json)
+version=$(node -p "require('./package.json').version")
 [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
 for manifest in manifest.json runtimes/chrome/manifest.json; do
-  jq -e --arg version "$version" '.version == $version' "$manifest" > /dev/null
+  test "$(node -p "require('./$manifest').version")" = "$version"
 done
 
 # Obsidian downloads main.js and manifest.json from the release whose tag equals the version.

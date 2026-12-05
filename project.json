@@ -15,6 +15,12 @@
         "devenv",
         {
           "runtime": "readlink -f $(command -v cargo rustfmt oxfmt)"
+        },
+        {
+          "runtime": "sh tools/scripts/cache-inputs.sh rustfmt"
+        },
+        {
+          "runtime": "sh tools/scripts/cache-inputs.sh oxfmt"
         }
       ],
       "cache": true
@@ -23,7 +29,6 @@
       "command": "cargo clippy --locked --workspace --all-targets -- -D warnings && oxlint --type-aware --deny-warnings && knip",
       "inputs": [
         "{workspaceRoot}/**/*",
-        "!{workspaceRoot}/docs/**/*",
         "!{workspaceRoot}/**/*.md",
         "rust",
         "node",
@@ -45,6 +50,8 @@
         "chrome",
         "node",
         "{workspaceRoot}/LICENSE",
+        "{workspaceRoot}/LICENSE.md",
+        "{workspaceRoot}/LICENSE.txt",
         "{workspaceRoot}/**/*.{ts,cts,mts,tsx,js,cjs,jsx}",
         "{workspaceRoot}/**/tsconfig.json",
         "{workspaceRoot}/tools/obsidian-review/**/*"
@@ -53,7 +60,14 @@
     },
     "architecture": {
       "command": "node --test tests/arch/medium/typescript/*.test.mjs",
-      "inputs": ["obsidian", "chrome", "node", "{workspaceRoot}/tests/arch/**/*"],
+      "inputs": [
+        "obsidian",
+        "chrome",
+        "node",
+        "{workspaceRoot}/runtimes/*/package.json",
+        "{workspaceRoot}/runtimes/*/src/**/*",
+        "{workspaceRoot}/tests/arch/**/*"
+      ],
       "cache": true
     },
     "test-rust": {
@@ -78,27 +92,30 @@
         },
         {
           "env": "BOOK_PROPS_WASM_CLANG"
-        },
-        {
-          "env": "CARGO_HOME"
         }
       ],
       "cache": true
     },
     "test-obsidian": {
       "command": "pnpm --filter @book-props/obsidian test",
-      "inputs": ["obsidian", "node", "locale"],
+      "inputs": ["obsidian", "node", "nodeTest"],
       "cache": true
     },
     "test-chrome": {
       "command": "pnpm --filter @book-props/chrome test",
-      "inputs": ["chrome", "node", "locale"],
+      "inputs": ["chrome", "node", "nodeTest"],
       "cache": true
     },
     "build-obsidian": {
       "command": "node runtimes/obsidian/esbuild.config.mjs",
       "outputs": ["{workspaceRoot}/runtimes/obsidian/dist"],
-      "inputs": ["obsidian", "node"],
+      "inputs": [
+        "obsidian",
+        "node",
+        {
+          "env": "ESBUILD_BINARY_PATH"
+        }
+      ],
       "cache": true
     },
     "build-chrome": {
@@ -109,6 +126,9 @@
         "node",
         {
           "runtime": "readlink -f $(command -v resvg)"
+        },
+        {
+          "env": "ESBUILD_BINARY_PATH"
         }
       ],
       "cache": true
@@ -137,7 +157,7 @@
     },
     "test-connection": {
       "command": "node --experimental-transform-types --disable-warning=ExperimentalWarning --test runtimes/obsidian/tests/medium/*.test.mjs",
-      "inputs": ["obsidian", "node", "locale"],
+      "inputs": ["obsidian", "node", "nodeTest"],
       "cache": true
     },
     "mutation-full": {

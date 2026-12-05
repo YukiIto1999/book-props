@@ -5,10 +5,11 @@ pkg/** -text linguist-generated
 # 変えた判定器は、比較元の版の宣言で次のように挙げる（CONTRIBUTING の「判定器の変更」）。
 # git --attr-source="$base" diff --name-status "$base" -- ':(attr:judge)' tests/ core/vault/tests/ runtimes/obsidian/tests/ runtimes/chrome/tests/ .gitattributes ':(exclude,attr:-judge)'
 
-# 受入に含める検査とその command、判定を再利用する cache の鍵
+# 受入に含める検査とその command、判定を再利用する cache の鍵と、鍵に入れるワークスペースの外の入力
 project.json judge
 nx.json judge
-# 各入口の一走行の上限、受入の入口を呼ぶ hook、受入を別の環境で再現する CI
+tools/scripts/cache-inputs.sh judge
+# 各入口の一走行の上限とその検証、受入の入口を呼ぶ hook、受入を別の環境で再現する CI
 tools/verification-time.json judge
 .githooks/pre-push judge
 .github/workflows/ci.yml judge

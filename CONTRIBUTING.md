@@ -38,9 +38,11 @@ CI だけが落ちたら、手元にしかない入力（追跡していない�
 
 同じ内容の受入を重ねて走らせず、続けて合格する回数を条件にしない。
 commit ごとに受入の入口を待たず、commit はその変更が触れた検査が通った内容で作る。
-各タスクの cache の鍵（[`nx.json`](nx.json) と [`project.json`](project.json) の `inputs`）は、そのタスクが読むソース、設定、lock、devenv、PATH から起動する道具の実体に絞る。
+各タスクの cache の鍵（[`nx.json`](nx.json) と [`project.json`](project.json) の `inputs`）は、そのタスクが読むソース、設定、lock、devenv、PATH から起動する道具の実体、読む環境変数に絞る。
+Nx がすべてのタスクの環境に読み込む `.env*` は、すべてのタスクの鍵に入れる。
+ワークスペースの外と git が無視するファイルのうち道具が読むもの（祖先のディレクトリと家のディレクトリの Cargo、rustfmt、oxfmt の設定、Cargo と C コンパイラの環境変数）は、[`tools/scripts/cache-inputs.sh`](tools/scripts/cache-inputs.sh) が出力して鍵に入れる。
 `docs/` だけの変更ではどのタスクも cache から返り、ルートの Markdown の変更では整形だけが走り、Rust の変更では整形、lint、`test-rust`、`wasm-check` だけが走る。
-タスクが新しいファイルや道具を読むようにしたら、同じ変更で `inputs` に足す。
+タスクが新しいファイル、道具、環境変数を読むようにしたら、同じ変更で `inputs` に足す。
 受入は毎回すべてのタスクを選び、省くのは同じ鍵の判定の再利用だけなので、cache を外して全量をやり直す入口は置かない。
 鍵の漏れを疑う具体的な根拠があるときだけ `--skip-nx-cache` で照らし、漏れが分かれば `inputs` を直す。
 

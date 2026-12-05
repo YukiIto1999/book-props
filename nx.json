@@ -3,23 +3,69 @@
   "defaultBase": "main",
   "namedInputs": {
     "default": ["{projectRoot}/**/*"],
-    "devenv": ["{workspaceRoot}/devenv.nix", "{workspaceRoot}/devenv.lock"],
+    "dotenv": ["{workspaceRoot}/.env*", "{workspaceRoot}/.*.env"],
+    "devenv": ["{workspaceRoot}/devenv.nix", "{workspaceRoot}/devenv.lock", "dotenv"],
     "rust": [
       "{workspaceRoot}/Cargo.toml",
       "{workspaceRoot}/Cargo.lock",
+      "{workspaceRoot}/.cargo/**/*",
+      "{workspaceRoot}/rust-toolchain*",
       "{workspaceRoot}/core/**/*",
       "{workspaceRoot}/runtimes/chrome/tls/**/*",
+      "{workspaceRoot}/tools/scripts/cache-inputs.sh",
       "devenv",
-      { "runtime": "readlink -f $(command -v rustc cargo)" }
+      {
+        "runtime": "readlink -f $(command -v rustc cargo)"
+      },
+      {
+        "runtime": "sh tools/scripts/cache-inputs.sh cargo"
+      }
     ],
     "node": [
       "{workspaceRoot}/package.json",
       "{workspaceRoot}/pnpm-lock.yaml",
       "{workspaceRoot}/pnpm-workspace.yaml",
+      "{workspaceRoot}/.npmrc",
       "devenv",
-      { "runtime": "readlink -f $(command -v node pnpm)" }
+      {
+        "runtime": "readlink -f $(command -v node pnpm)"
+      },
+      {
+        "env": "NODE_OPTIONS"
+      },
+      {
+        "env": "NODE_PATH"
+      }
     ],
-    "locale": [{ "env": "TZ" }, { "env": "LANG" }, { "env": "LC_ALL" }],
+    "locale": [
+      {
+        "env": "TZ"
+      },
+      {
+        "env": "LANG"
+      },
+      {
+        "env": "LC_ALL"
+      }
+    ],
+    "nodeTest": [
+      "locale",
+      {
+        "env": "TMPDIR"
+      },
+      {
+        "env": "HOME"
+      },
+      {
+        "env": "XDG_DATA_HOME"
+      },
+      {
+        "env": "NODE_EXTRA_CA_CERTS"
+      },
+      {
+        "env": "NODE_TLS_REJECT_UNAUTHORIZED"
+      }
+    ],
     "typescript": [
       "{workspaceRoot}/tsconfig.json",
       "{workspaceRoot}/contracts/**/*",

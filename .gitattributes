@@ -11,6 +11,7 @@ nx.json judge
 tools/scripts/cache-inputs.sh judge
 # 各入口の一走行の上限とその検証、受入の入口を呼ぶ hook、受入を別の環境で再現する CI
 tools/verification-time.json judge
+tools/scripts/limit.mjs judge
 .githooks/pre-push judge
 .github/workflows/ci.yml judge
 # lint と整形の規則と除外

@@ -15,10 +15,9 @@ set -euo pipefail
 # analyzed、no-change、zero-mutants のときだけ、HEAD を次の比較元として保存する。
 readonly state_dir="work/mutation"
 readonly last_file="$state_dir/last-analyzed-commit"
-readonly limits="tools/verification-time.json"
 
 limit_of() {
-  node -p "require('./$limits')['$1'].limit_seconds"
+  node tools/scripts/limit.mjs "$1"
 }
 limit_seconds="$(limit_of mutation-in-diff)"
 mutant_timeout="$(limit_of mutant)"
@@ -80,7 +79,7 @@ if [[ ! -s "$run_dir/mutants-list.txt" ]]; then
 fi
 
 status=0
-timeout --signal=TERM --kill-after=60 "$limit_seconds" \
+timeout --signal=TERM --kill-after=60 -- "$limit_seconds" \
   cargo mutants --in-diff "$run_dir/diff.patch" --workspace --test-workspace=true \
   --timeout="$mutant_timeout" --output "$run_dir" >"$run_dir/cargo-mutants.log" 2>&1 || status=$?
 case "$status" in

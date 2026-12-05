@@ -277,7 +277,8 @@ mutation の分析は受入と別の走行で、commit、push、版の公開の�
 
 `work/` を片付けるときは、これらを残すかを先に決める。
 
-入口ごとの一走行の上限は [`tools/verification-time.json`](../tools/verification-time.json) に置き、`package.json` の入口と分析のスクリプトが読む。上限は終わらない走行を止める値で、測った環境、余裕の量と理由を同じファイルに記す。
+入口ごとの一走行の上限は [`tools/verification-time.json`](../tools/verification-time.json) に置き、[`tools/scripts/limit.mjs`](../tools/scripts/limit.mjs) が正の整数であることを確かめて、`package.json` の入口、pre-push のフック、分析のスクリプトに渡す。
+上限は終わらない走行を止める値で、測った環境、余裕の量と理由を同じファイルに記す。
 
 ブラウザやObsidianでの利用手順は[要件の受入条件](requirements.md#受入条件)で確認する。型検査・成果物生成・Nodeの実結合だけで、実アプリの受入に代えない。
 

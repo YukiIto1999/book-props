@@ -46,7 +46,8 @@ Nx がすべてのタスクの環境に読み込む `.env*` は、すべての�
 受入は毎回すべてのタスクを選び、省くのは同じ鍵の判定の再利用だけなので、cache を外して全量をやり直す入口は置かない。
 鍵の漏れを疑う具体的な根拠があるときだけ `--skip-nx-cache` で照らし、漏れが分かれば `inputs` を直す。
 
-上限は終わらない走行を止める値で、[`tools/verification-time.json`](tools/verification-time.json) に置き、`package.json` の入口と mutation の分析の script が読む。
+上限は終わらない走行を止める値で、[`tools/verification-time.json`](tools/verification-time.json) に置く。
+[`tools/scripts/limit.mjs`](tools/scripts/limit.mjs) が値を正の整数か確かめて、`package.json` の入口、pre-push のフック（devenv の起動を含めて掛ける）、mutation の分析の script に渡し、確かめられなければ起動せずに失敗する。
 上限に達した走行は取り消し、合格に数えない。
 値を変えるときは、測った環境と実測、余裕の量と理由を同じファイルに書く。
 

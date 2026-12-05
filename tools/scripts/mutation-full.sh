@@ -15,10 +15,10 @@ if [[ "$mutant_count" -eq 0 ]]; then
   exit 1
 fi
 
-limit_seconds="$(node -p "require('./tools/verification-time.json')['mutation-full'].limit_seconds")"
-mutant_timeout="$(node -p "require('./tools/verification-time.json').mutant.limit_seconds")"
+limit_seconds="$(node tools/scripts/limit.mjs mutation-full)"
+mutant_timeout="$(node tools/scripts/limit.mjs mutant)"
 status=0
-timeout --signal=TERM --kill-after=60 "$limit_seconds" \
+timeout --signal=TERM --kill-after=60 -- "$limit_seconds" \
   cargo mutants --workspace --test-workspace=true --timeout="$mutant_timeout" || status=$?
 echo "mutation-full: cargo mutants exit status $status (limit ${limit_seconds}s; 124 is the limit)" >&2
 # 0 は全件検出、2 は未検出、3 は timeout で、いずれも差分として記録する。それ以外は実行の失敗である

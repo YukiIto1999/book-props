@@ -7,8 +7,8 @@
     "build": "nx run book-props:build-obsidian",
     "package:release": "python3 tools/scripts/package-release.py",
     "wasm": "nx run book-props:wasm",
-    "verify": "timeout --signal=TERM --kill-after=60 $(node -p 'require(\"./tools/verification-time.json\").verify.limit_seconds') nx run book-props:verify --parallel=1 --nxBail",
-    "verify:push": "timeout --signal=TERM --kill-after=60 $(node -p 'require(\"./tools/verification-time.json\")[\"verify-push\"].limit_seconds') nx run book-props:verify-push --parallel=1",
+    "verify": "limit=$(node tools/scripts/limit.mjs verify) && timeout --signal=TERM --kill-after=60 -- \"$limit\" nx run book-props:verify --parallel=1 --nxBail",
+    "verify:push": "limit=$(node tools/scripts/limit.mjs verify-push) && timeout --signal=TERM --kill-after=60 -- \"$limit\" nx run book-props:verify-push --parallel=1",
     "verify:release:desktop": "node tests/e2e/large/desktop-release/desktop.mjs",
     "mutation:full": "nice -n 19 nx run book-props:mutation-full",
     "mutation:in-diff": "nice -n 19 nx run book-props:mutation-in-diff"

@@ -2,7 +2,8 @@
 set -euo pipefail
 
 # 受入。送るコミットの作業ツリーで受入の入口 pnpm verify:push を呼び、合格したときだけ push を通す。
-# 上限は入口（package.json）が tools/verification-time.json から読む。同じ内容の判定は Nx の cache から再利用する。
+# 上限は tools/verification-time.json の verify-push の値で、devenv の起動を含めた走行全体に掛ける。
+# 入口も同じ値を自分の走行に掛けるが、先に始まるこちらが先に切れる。同じ内容の判定は Nx の cache から再利用する。
 # 引数は git が渡す送り先の名前と URL、標準入力は送る ref の一覧である（githooks(5)）。
 remote="${1:-}"
 cd -- "$(git rev-parse --show-toplevel)"
@@ -37,13 +38,16 @@ if ((refs > 0 && pending == 0)); then
   exit 0
 fi
 
+# 値を検証して読む。読めなければ受入を起動せずに止まる
+limit="$(devenv shell -- node tools/scripts/limit.mjs verify-push </dev/null)"
+
 status=0
 SECONDS=0
-devenv shell -- pnpm verify:push </dev/null || status=$?
+timeout --signal=TERM --kill-after=60 -- "$limit" devenv shell -- pnpm verify:push </dev/null || status=$?
 
-if ((status == 0)); then
-  echo "pre-push: verify-push に合格した（${SECONDS} 秒）" >&2
-else
-  echo "pre-push: verify-push が合格しなかった（終了 status ${status}、${SECONDS} 秒）。push しない" >&2
-fi
+case "$status" in
+  0) echo "pre-push: verify-push に合格した（${SECONDS} 秒）" >&2 ;;
+  124 | 137) echo "pre-push: verify-push が上限 ${limit} 秒に達したため取り消した。push しない" >&2 ;;
+  *) echo "pre-push: verify-push が合格しなかった（終了 status ${status}、${SECONDS} 秒）。push しない" >&2 ;;
+esac
 exit "$status"

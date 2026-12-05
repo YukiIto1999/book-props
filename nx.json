@@ -2,28 +2,43 @@
   "$schema": "./node_modules/nx/schemas/nx-schema.json",
   "defaultBase": "main",
   "namedInputs": {
-    "default": ["{projectRoot}/**/*", "sharedGlobals"],
-    "sharedGlobals": [
+    "default": ["{projectRoot}/**/*"],
+    "devenv": ["{workspaceRoot}/devenv.nix", "{workspaceRoot}/devenv.lock"],
+    "rust": [
       "{workspaceRoot}/Cargo.toml",
       "{workspaceRoot}/Cargo.lock",
-      "{workspaceRoot}/devenv.lock",
-      "{workspaceRoot}/devenv.nix",
+      "{workspaceRoot}/core/**/*",
+      "{workspaceRoot}/runtimes/chrome/tls/**/*",
+      "devenv",
+      { "runtime": "readlink -f $(command -v rustc cargo)" }
+    ],
+    "node": [
       "{workspaceRoot}/package.json",
       "{workspaceRoot}/pnpm-lock.yaml",
-      "{workspaceRoot}/pnpm-workspace.yaml"
+      "{workspaceRoot}/pnpm-workspace.yaml",
+      "devenv",
+      { "runtime": "readlink -f $(command -v node pnpm)" }
+    ],
+    "locale": [{ "env": "TZ" }, { "env": "LANG" }, { "env": "LC_ALL" }],
+    "typescript": [
+      "{workspaceRoot}/tsconfig.json",
+      "{workspaceRoot}/contracts/**/*",
+      "{workspaceRoot}/libs/**/*"
+    ],
+    "obsidian": [
+      "typescript",
+      "{workspaceRoot}/manifest.json",
+      "{workspaceRoot}/runtimes/obsidian/**/*",
+      "{workspaceRoot}/pkg/book-props-vault/**/*"
+    ],
+    "chrome": [
+      "typescript",
+      "{workspaceRoot}/runtimes/chrome/*",
+      "{workspaceRoot}/runtimes/chrome/src/**/*",
+      "{workspaceRoot}/runtimes/chrome/tests/**/*",
+      "{workspaceRoot}/runtimes/chrome/ui/**/*",
+      "{workspaceRoot}/runtimes/chrome/icons/**/*",
+      "{workspaceRoot}/pkg/book-props-browser-tls/**/*"
     ]
-  },
-  "targetDefaults": {
-    "wasm-check": {
-      "inputs": [
-        "sharedGlobals",
-        "{workspaceRoot}/core/vault/**/*",
-        "{workspaceRoot}/runtimes/chrome/tls/**/*",
-        "{workspaceRoot}/pkg/**/*",
-        "{workspaceRoot}/tools/scripts/wasm-bindings.mjs",
-        { "runtime": "rustc -vV" },
-        { "runtime": "wasm-bindgen --version" }
-      ]
-    }
   }
 }

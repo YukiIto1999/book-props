@@ -6,26 +6,59 @@
   "targets": {
     "format": {
       "command": "cargo fmt --all -- --check && oxfmt --check --ignore-path=.gitignore --ignore-path=.oxfmtignore .",
+      "inputs": [
+        "{workspaceRoot}/**/*",
+        "!{workspaceRoot}/docs/**/*",
+        "!{workspaceRoot}/pkg/**/*",
+        "!{workspaceRoot}/pnpm-lock.yaml",
+        "!{workspaceRoot}/pnpm-workspace.yaml",
+        "devenv",
+        {
+          "runtime": "readlink -f $(command -v cargo rustfmt oxfmt)"
+        }
+      ],
       "cache": true
     },
     "lint": {
       "command": "cargo clippy --locked --workspace --all-targets -- -D warnings && oxlint --type-aware --deny-warnings && knip",
+      "inputs": [
+        "{workspaceRoot}/**/*",
+        "!{workspaceRoot}/docs/**/*",
+        "!{workspaceRoot}/**/*.md",
+        "rust",
+        "node",
+        {
+          "runtime": "readlink -f $(command -v cargo-clippy clippy-driver oxlint)"
+        }
+      ],
       "cache": true
     },
     "types": {
       "command": "tsc -p runtimes/obsidian && tsc -p runtimes/chrome && tsc -p contracts/book-vault && tsc -p libs/book-products",
+      "inputs": ["obsidian", "chrome", "node"],
       "cache": true
     },
     "obsidian-review": {
       "command": "node tools/obsidian-review/review.mjs",
+      "inputs": [
+        "obsidian",
+        "chrome",
+        "node",
+        "{workspaceRoot}/LICENSE",
+        "{workspaceRoot}/**/*.{ts,cts,mts,tsx,js,cjs,jsx}",
+        "{workspaceRoot}/**/tsconfig.json",
+        "{workspaceRoot}/tools/obsidian-review/**/*"
+      ],
       "cache": true
     },
     "architecture": {
       "command": "node --test tests/arch/medium/typescript/*.test.mjs",
+      "inputs": ["obsidian", "chrome", "node", "{workspaceRoot}/tests/arch/**/*"],
       "cache": true
     },
     "test-rust": {
       "command": "cargo test --locked --workspace",
+      "inputs": ["rust", "locale"],
       "cache": true
     },
     "wasm": {
@@ -35,37 +68,49 @@
     "wasm-check": {
       "command": "node tools/scripts/wasm-bindings.mjs check",
       "outputs": ["{workspaceRoot}/target/wasm-link"],
+      "inputs": [
+        "rust",
+        "node",
+        "{workspaceRoot}/pkg/**/*",
+        "{workspaceRoot}/tools/scripts/wasm-bindings.mjs",
+        {
+          "runtime": "readlink -f $(command -v wasm-bindgen wasm-ld)"
+        },
+        {
+          "env": "BOOK_PROPS_WASM_CLANG"
+        },
+        {
+          "env": "CARGO_HOME"
+        }
+      ],
       "cache": true
     },
     "test-obsidian": {
       "command": "pnpm --filter @book-props/obsidian test",
-      "inputs": [
-        "default",
-        "{workspaceRoot}/pkg/book-props-vault/**/*",
-        "{workspaceRoot}/runtimes/obsidian/**/*",
-        "{workspaceRoot}/contracts/book-vault/**/*",
-        "{workspaceRoot}/libs/book-products/**/*"
-      ],
+      "inputs": ["obsidian", "node", "locale"],
       "cache": true
     },
     "test-chrome": {
       "command": "pnpm --filter @book-props/chrome test",
-      "inputs": [
-        "default",
-        "{workspaceRoot}/pkg/book-props-browser-tls/**/*",
-        "{workspaceRoot}/runtimes/chrome/**/*",
-        "{workspaceRoot}/contracts/book-vault/**/*"
-      ],
+      "inputs": ["chrome", "node", "locale"],
       "cache": true
     },
     "build-obsidian": {
       "command": "node runtimes/obsidian/esbuild.config.mjs",
       "outputs": ["{workspaceRoot}/runtimes/obsidian/dist"],
+      "inputs": ["obsidian", "node"],
       "cache": true
     },
     "build-chrome": {
       "command": "node runtimes/chrome/esbuild.config.mjs",
       "outputs": ["{workspaceRoot}/runtimes/chrome/dist"],
+      "inputs": [
+        "chrome",
+        "node",
+        {
+          "runtime": "readlink -f $(command -v resvg)"
+        }
+      ],
       "cache": true
     },
     "build": {
@@ -92,6 +137,7 @@
     },
     "test-connection": {
       "command": "node --experimental-transform-types --disable-warning=ExperimentalWarning --test runtimes/obsidian/tests/medium/*.test.mjs",
+      "inputs": ["obsidian", "node", "locale"],
       "cache": true
     },
     "verify-full": {

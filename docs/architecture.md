@@ -274,7 +274,11 @@ push と PR の後には [CI](../.github/workflows/ci.yml) が同じ受入の入
 どれも外部バックエンドや書店への通信を前提にしない。
 受入を判定する実行者と cache の鍵の決め方は [CONTRIBUTING](../CONTRIBUTING.md#検証の入口) に記す。
 
-mutation の分析は受入と別の走行で、commit、push、版の公開の条件にしない。差分の分析（`pnpm mutation:in-diff`、`mutation-in-diff`）は、前回分析した commit から HEAD までの差分だけを cargo-mutants で変異させる。前回の記録がなければ `nx.json` の `defaultBase` との merge-base から比べる。差分に限らない全量の分析は `pnpm mutation:full`（`mutation-full`）で明示して起動する。どちらも入口が `nice -n 19` で起動する。
+mutation の分析は受入と別の走行で、commit、push、版の公開の条件にしない。
+差分の分析（`pnpm mutation:in-diff`、`mutation-in-diff`）は、前回分析した commit から HEAD までの差分だけを cargo-mutants で変異させる。
+前回の記録がなければ `nx.json` の `defaultBase` との merge-base から比べる。
+差分に限らない全量の分析は `pnpm mutation:full`（`mutation-full`）で明示して起動する。
+どちらも入口が `nice -n 19` で起動する。
 
 分析の記録は製品の一部ではないため、版管理しない `work/` に作業記録として書く。
 
@@ -307,7 +311,12 @@ Rust と TypeScript の lint は、認知的複雑さが15を超える関数を�
 | 拡張で接続を解除し、Chrome を起動し直す                                       | 「ペアリングされていません」と示し、自動では再接続しない                                                             | 接続解除（Obsidian の起動し直しと、書籍ノートと保留の保持は確かめない）                          |
 | Windows だけ：v0.1.0 で応答を失った購入を、同じ場所で新版に更新して再確認する | 別の書籍フォルダでは再確認を断り、元の書籍フォルダでだけ保存済みと確かめ、本ページは変わらない                     | なし                                                                                             |
 
-この受け入れは、コミットの受入（`verify-push`）に含めない。確かめる対象が梱包した ZIP と、Windows と Linux の実際の Obsidian と Chrome であり、コミットの受入の後に作る別の候補だからである。導入、ペアリング、再接続、購入の記録と、v0.1.0 からの更新は、梱包、配布物の同梱物、OS ごとのアプリの起動で初めて壊れうるので、版ごとにこの候補で確かめる。コミットの受入は、同じ業務と保存の規則を Rust と Wasm を通るテストで、接続を Node の実結合で確かめる。画面や保存経路を変えたコミットは、[CONTRIBUTING](../CONTRIBUTING.md#変更と検証)の手順で一時 Vault と別の Chrome プロファイルで観測する。公開の前に同じ受け入れを試すときは、Release ワークフローを既定ブランチから手動実行する（[CONTRIBUTING](../CONTRIBUTING.md#公開前に試す)）。
+この受け入れは、コミットの受入（`verify-push`）に含めない。
+確かめる対象が梱包した ZIP と、Windows と Linux の実際の Obsidian と Chrome であり、コミットの受入の後に作る別の候補だからである。
+導入、ペアリング、再接続、購入の記録と、v0.1.0 からの更新は、梱包、配布物の同梱物、OS ごとのアプリの起動で初めて壊れうるので、版ごとにこの候補で確かめる。
+コミットの受入は、同じ業務と保存の規則を Rust と Wasm を通るテストで、接続を Node の実結合で確かめる。
+画面や保存経路を変えたコミットは、[CONTRIBUTING](../CONTRIBUTING.md#変更と検証)の手順で一時 Vault と別の Chrome プロファイルで観測する。
+公開の前に同じ受け入れを試すときは、Release ワークフローを既定ブランチから手動実行する（[CONTRIBUTING](../CONTRIBUTING.md#公開前に試す)）。
 
 #### 初版の開発時の観測
 

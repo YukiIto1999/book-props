@@ -16,6 +16,9 @@ jobs:
   package:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read # 同じコミットで ci が成功したかを確かめる
     outputs:
       tag: ${{ steps.source.outputs.tag }}
       commit: ${{ steps.source.outputs.commit }}
@@ -37,6 +40,19 @@ jobs:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: bash tools/scripts/release-source.sh
 
+      # コミットの受入は push の前に作業者が判定し、同じコミットを ci が別の環境で再現している。
+      # ここではその成功を確かめて受入を重ねず、配布物と配備先でしか壊れない義務だけを確かめる
+      - name: Require the ci reproduction of the source commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ steps.source.outputs.commit }}
+        run: |
+          passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$COMMIT&status=success&per_page=1" --jq .total_count)
+          if [ "$passed" -eq 0 ]; then
+            echo "::error::ci has not succeeded for $COMMIT. Wait for or re-run its ci run, then re-run all jobs here."
+            exit 1
+          fi
+
       - name: Install Nix
         uses: cachix/install-nix-action@13d8dd58da0234aa297dedd986986ccb8e7f3e24 # v31.11.1
 
@@ -46,9 +62,9 @@ jobs:
       - name: Install locked dependencies
         run: devenv shell -- pnpm install --frozen-lockfile
 
-      # 上限は入口（package.json）が tools/verification-time.json から読み、pre-push hook と CI も同じ入口を呼ぶ
-      - name: Verify and build both components
-        run: devenv shell -- pnpm verify:push
+      # 梱包が読む成果物（両方の dist と、Wasm のリンクマップ）だけを作る。wasm-check は pkg/ を作り直してリンクマップを残す
+      - name: Build both components and the Wasm link maps
+        run: devenv shell -- pnpm exec nx run-many --projects=book-props --targets=build-obsidian,build-chrome,wasm-check --parallel=1
 
       - name: Package and audit the release assets
         id: package

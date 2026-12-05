@@ -266,7 +266,13 @@ ISBNと書名の検索には[国立国会図書館サーチのOpenSearch](https:
 
 ## 検証
 
-検証の入口は[ルートのNxタスク](../project.json)で、手元、CI、フックが同じタスクを起動する。作業中の確認の `pnpm verify`（`verify`）は整形、lint、型、依存の境界、Obsidian の審査と同じ設定での検査（警告を含む）、`pkg/` と Rust のソースの一致、RustとWasmを通る業務・保存、Chrome拡張の購入結果の再確認を検査する。受入の `pnpm verify:push`（`verify-push`）は `verify` に成果物の生成と、接続用フォルダとTLSの実結合を加え、push の前に [`.githooks/pre-push`](../.githooks/pre-push) が、版の公開では [Release ワークフロー](../.github/workflows/release.yml)が起動する。push と PR の後には [CI](../.github/workflows/ci.yml) が同じ受入の入口を新しい環境で再現し、統合を待たせない。どれも外部バックエンドや書店への通信を前提にしない。受入を判定する実行者と cache の鍵の決め方は [CONTRIBUTING](../CONTRIBUTING.md#検証の入口) に記す。
+検証の入口は[ルートのNxタスク](../project.json)で、手元、CI、フックが同じタスクを起動する。
+作業中の確認の `pnpm verify`（`verify`）は整形、lint、型、依存の境界、Obsidian の審査と同じ設定での検査（警告を含む）、`pkg/` と Rust のソースの一致、RustとWasmを通る業務・保存、Chrome拡張の購入結果の再確認を検査する。
+受入の `pnpm verify:push`（`verify-push`）は `verify` に成果物の生成と、接続用フォルダとTLSの実結合を加え、push の前に [`.githooks/pre-push`](../.githooks/pre-push) が起動する。
+push と PR の後には [CI](../.github/workflows/ci.yml) が同じ受入の入口を新しい環境で再現し、統合を待たせない。
+[Release ワークフロー](../.github/workflows/release.yml)は、公開するコミットでの CI の成功を確かめ、コミットの受入をやり直さずに、梱包が読む成果物だけを作る。
+どれも外部バックエンドや書店への通信を前提にしない。
+受入を判定する実行者と cache の鍵の決め方は [CONTRIBUTING](../CONTRIBUTING.md#検証の入口) に記す。
 
 mutation の分析は受入と別の走行で、commit、push、版の公開の条件にしない。差分の分析（`pnpm mutation:in-diff`、`mutation-in-diff`）は、前回分析した commit から HEAD までの差分だけを cargo-mutants で変異させる。前回の記録がなければ `nx.json` の `defaultBase` との merge-base から比べる。差分に限らない全量の分析は `pnpm mutation:full`（`mutation-full`）で明示して起動する。どちらも入口が `nice -n 19` で起動する。
 

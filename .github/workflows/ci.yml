@@ -1,6 +1,7 @@
 name: ci
 
-# T1
+# 受入の再現の確認。受入は push の前に作業者の pre-push hook が判定し、ここは別の環境で同じ入口を再現する。
+# push の後に走るので統合を待たせない。
 on:
   push:
     branches: ["**"]
@@ -32,13 +33,6 @@ jobs:
       - name: Install the workspace dependencies
         run: devenv shell -- pnpm install --frozen-lockfile
 
-      # 入口ごとの上限は tools/verification-time.json だけに置く
-      - name: Verify (T1)
-        run: |
-          limit="$(node -p "require('./tools/verification-time.json').verify.limit_seconds")"
-          status=0
-          timeout --signal=TERM --kill-after=60 "$limit" devenv shell -- pnpm verify || status=$?
-          if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
-            echo "::error::verify reached the ${limit}s limit in tools/verification-time.json"
-          fi
-          exit "$status"
+      # 上限は入口（package.json）が tools/verification-time.json から読む
+      - name: Reproduce the acceptance
+        run: devenv shell -- pnpm verify:push

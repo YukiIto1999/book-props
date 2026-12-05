@@ -19,7 +19,7 @@
 
 ## 検証の読み方
 
-[要件の追跡](requirements.md#要件の追跡)は要件の索引である。実際の受入結果と、機械検査の入口（`verify`、`verify-push`、`verify-full`）の分担は[アーキテクチャ](architecture.md#検証)に、手元での実行と push の前のフックは [CONTRIBUTING](../CONTRIBUTING.md#変更と検証) に記す。
+[要件の追跡](requirements.md#要件の追跡)は要件の索引である。実際の受入結果と、機械検査の入口（作業中の確認の `verify`、受入の `verify-push`、分析の `mutation-in-diff` と `mutation-full`）の分担は[アーキテクチャ](architecture.md#検証)に、受入を判定する実行者と push の前のフックは [CONTRIBUTING](../CONTRIBUTING.md#検証の入口) に記す。
 
 ## 文書の保持
 

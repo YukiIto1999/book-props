@@ -14,14 +14,52 @@ devenv shell -- pnpm verify
 ## 変更と検証
 
 - 利用者から見える契約は[要件](docs/requirements.md)、コードの責務と境界は[アーキテクチャ](docs/architecture.md)を確認する。生成物ではなく正本を変更し、振る舞いを変えた場合は同じ変更で要件と検査を更新する。
-- `devenv shell -- pnpm verify` は commit の前に手元で走らせる入口で、CI も同じタスクを使う。整形、lint、型、依存の境界、業務と保存のテストを実行する。Obsidian コミュニティの自動審査と同じ設定で版管理しているファイル全体を調べる [`tools/obsidian-review`](tools/obsidian-review/review.mjs) も含み、警告を含む指摘が一つでもあれば失敗する。Chrome 拡張では従えない Obsidian 向けの警告だけを、理由とともに [`accepted-findings.json`](tools/obsidian-review/accepted-findings.json) に載せる。件数が変わっても失敗するので、拡張の該当箇所を変えたら載せた件数を直す。`devenv shell -- pnpm verify:push` は成果物の生成と、接続用フォルダとTLSの実結合を加える。対象と依存は[`project.json`](project.json)を参照する。
+- 整形、lint、型、依存の境界、業務と保存のテストに加え、Obsidian コミュニティの自動審査と同じ設定で版管理しているファイル全体を調べる [`tools/obsidian-review`](tools/obsidian-review/review.mjs) が、警告を含む指摘が一つでもあれば失敗する。Chrome 拡張では従えない Obsidian 向けの警告だけを、理由とともに [`accepted-findings.json`](tools/obsidian-review/accepted-findings.json) に載せる。件数が変わっても失敗するので、拡張の該当箇所を変えたら載せた件数を直す。指摘を減らした変更では同じ変更で件数を減らし、載せる指摘を増やすのは理由を書いた明示の編集だけにする。
 - Rust の `core` と Chrome 拡張の TLS の Wasm、wasm-bindgen が生成する呼び出し口と型は [`pkg/`](pkg) に版管理する。Obsidian の審査が Rust のない環境で `pnpm run build` から `main.js` を作り直すためである。[`core/vault`](core/vault) か [`runtimes/chrome/tls`](runtimes/chrome/tls) を変えたら、`devenv shell -- pnpm wasm` で `pkg/` を作り直し、同じ commit に含める。`verify` の `wasm-check` が作り直した結果と `pkg/` を比べ、違えば失敗する。`pkg/` は手で編集しない。
 - 業務の規則は [`core/vault`](core/vault) に置き、TypeScript 側には保存形式、ファイル操作、接続、画面を置く。層と読み込みの向きは[アーキテクチャ](docs/architecture.md#コードの配置と分担)を参照する。
 - 画面や保存経路を変えた場合は、合成データの一時Vaultと別のChromeプロファイルを使い、操作後の表示とMarkdownの両方を確かめる。報告には対象のコミット、OSとアプリの版、操作、期待結果と実際の結果を添える。証明書の秘密鍵、ペアリングコード、資格情報、利用者のVaultの内容は添付しない。
 
+### 検証の入口
+
+入口は [`project.json`](project.json) の Nx のタスクで、手元、フック、CI が同じタスクを呼ぶ。
+
+| 目的         | 入口                                    | 上限    | 走らせる時点                                                                                    | 中身                                                                                                             |
+| ------------ | --------------------------------------- | ------- | ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| 受入         | `devenv shell -- pnpm verify:push`      | 600 秒  | push、完了の報告、版の公開のうち最初の時点の前に、送る内容に対して一度。pre-push のフックが呼ぶ | `verify` の中身、成果物の生成、接続用フォルダとTLSの実結合                                                       |
+| 作業中の確認 | `devenv shell -- pnpm verify`           | 600 秒  | 編集の途中で触れた性質を確かめたいとき。最初の失敗の後に新しいタスクを始めない                  | 整形、lint、型、依存の境界、Obsidian の審査と同じ設定での検査、`pkg/` と Rust のソースの一致、業務と保存のテスト |
+| 分析         | `devenv shell -- pnpm mutation:in-diff` | 3600 秒 | 作業の終わりに一回                                                                              | 前回分析したコミットか `main` との分岐点から HEAD までの Rust の差分の mutation                                  |
+| 分析         | `devenv shell -- pnpm mutation:full`    | 7200 秒 | 差分に限らない弱点を問うとき                                                                    | Rust の全体の mutation                                                                                           |
+
+受入を判定するのは、作業者の pre-push のフックが呼ぶ `verify:push` の一回である。
+このリポジトリは既定ブランチへ直接 push するので、push が統合にあたる。
+Nx の remote cache を持たないので CI は手元の判定を再利用できず、CI は push の後に走るので統合の前に判定できない。
+[CI](.github/workflows/ci.yml) は、push と PR の後に同じ入口を新しい環境で走らせる再現の確認であり、統合を待たせず、作業者は結果を待たない。
+CI だけが落ちたら、手元にしかない入力（追跡していないファイル、cache の鍵の漏れ、環境の差）を疑って原因を直す。
+
+同じ内容の受入を重ねて走らせず、続けて合格する回数を条件にしない。
+commit ごとに受入の入口を待たず、commit はその変更が触れた検査が通った内容で作る。
+各タスクの cache の鍵（[`nx.json`](nx.json) と [`project.json`](project.json) の `inputs`）は、そのタスクが読むソース、設定、lock、devenv、PATH から起動する道具の実体に絞る。
+`docs/` だけの変更ではどのタスクも cache から返り、ルートの Markdown の変更では整形だけが走り、Rust の変更では整形、lint、`test-rust`、`wasm-check` だけが走る。
+タスクが新しいファイルや道具を読むようにしたら、同じ変更で `inputs` に足す。
+受入は毎回すべてのタスクを選び、省くのは同じ鍵の判定の再利用だけなので、cache を外して全量をやり直す入口は置かない。
+鍵の漏れを疑う具体的な根拠があるときだけ `--skip-nx-cache` で照らし、漏れが分かれば `inputs` を直す。
+
+上限は終わらない走行を止める値で、[`tools/verification-time.json`](tools/verification-time.json) に置き、`package.json` の入口と mutation の分析の script が読む。
+上限に達した走行は取り消し、合格に数えない。
+値を変えるときは、測った環境と実測、余裕の量と理由を同じファイルに書く。
+
+mutation の分析は受入と別の走行で、入口が `nice -n 19` で起動し、受入と作業中の確認より低い優先度で走る。
+差分の分析は作業の終わりに一回走らせ、その変更が持ち込んだ未検出を完了の報告の前に読む。
+分析が終わっていなければ、完了の報告を待たせず、分析を未完了と報告する。
+未検出の数や分析の未実行を、commit、push、版の公開の条件にしない。
+記録の置き場は[アーキテクチャ](docs/architecture.md#検証)にある。
+
+配布物を実際の Obsidian と Chrome で操作する受け入れ（[`tests/e2e/large/desktop-release`](tests/e2e/large/desktop-release/desktop.mjs)）は、受入の入口に含めない。
+対象がコミットではなく梱包した ZIP であり、版ごとに [Release ワークフロー](.github/workflows/release.yml)が Windows と Linux で確かめるためである（[版ごとの受け入れ](docs/architecture.md#版ごとの受け入れ)）。
+
 ### push の前の検証
 
-追跡している [`.githooks/pre-push`](.githooks/pre-push) が、push の前に `devenv shell -- pnpm verify:push` を走らせ、合格したときだけ push を通す。検証した内容と送る内容を一致させるため、未コミットの変更や追跡していないファイルがある場合と、送るコミットが HEAD と異なる場合は、検証せずに止まる。送るコミットがすべて送り先の追跡ブランチにある場合（push 済みのコミットに付けたタグなど）は、検証を省く。
+追跡している [`.githooks/pre-push`](.githooks/pre-push) が、push の前に受入の入口 `devenv shell -- pnpm verify:push` を呼び、合格したときだけ push を通す。検証した内容と送る内容を一致させるため、未コミットの変更や追跡していないファイルがある場合と、送るコミットが HEAD と異なる場合は、検証せずに止まる。送るコミットがすべて送り先の追跡ブランチにある場合（push 済みのコミットに付けたタグなど）は、検証を省く。
 
 dotfiles の global のフックを使う環境では、リポジトリを信頼したときだけ `.githooks/` のフックが動く。リポジトリの所有者は、フックの内容を確かめてから一度だけ次を設定する。設定するまでは、push の前に `devenv shell -- pnpm verify:push` を手で実行する。
 
@@ -30,8 +68,6 @@ git config dotfiles.hooks.trusted true
 ```
 
 global のフックを使わない環境では、`git config core.hooksPath .githooks` で有効にする。
-
-検証の入口ごとの所要時間の目標と上限は [`tools/verification-time.json`](tools/verification-time.json) にだけ置き、フック、CI、`pnpm verify:full` のスクリプトが同じ値を読む。目標を超えても走行は止めず、上限に達した走行だけを止める。値を変えるときは、測った環境と実測、余裕の量と理由を同じファイルに書く。
 
 ## コミット
 

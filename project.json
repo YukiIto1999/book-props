@@ -140,14 +140,6 @@
       "inputs": ["obsidian", "node", "locale"],
       "cache": true
     },
-    "verify-full": {
-      "command": "bash tools/scripts/verify-full.sh",
-      "cache": false
-    },
-    "regression-full": {
-      "command": "bash tools/scripts/regression-full.sh",
-      "cache": false
-    },
     "mutation-full": {
       "command": "bash tools/scripts/mutation-full.sh",
       "cache": false

@@ -266,19 +266,18 @@ ISBNと書名の検索には[国立国会図書館サーチのOpenSearch](https:
 
 ## 検証
 
-検証の入口は[ルートのNxタスク](../project.json)で、手元、CI、フックが同じタスクを起動する。`pnpm verify`（`verify`）は整形、lint、型、依存の境界、Obsidian の審査と同じ設定での検査（警告を含む）、`pkg/` と Rust のソースの一致、RustとWasmを通る業務・保存、Chrome拡張の購入結果の再確認を検査し、commit の前に手元で、push と PR では [CI](../.github/workflows/ci.yml) で走らせる。`pnpm verify:push`（`verify-push`）は `verify` に成果物の生成と、接続用フォルダとTLSの実結合を加え、push の前に [`.githooks/pre-push`](../.githooks/pre-push) が、版の公開では [Release ワークフロー](../.github/workflows/release.yml)が起動する。どちらも外部バックエンドや書店への通信を前提にしない。
+検証の入口は[ルートのNxタスク](../project.json)で、手元、CI、フックが同じタスクを起動する。作業中の確認の `pnpm verify`（`verify`）は整形、lint、型、依存の境界、Obsidian の審査と同じ設定での検査（警告を含む）、`pkg/` と Rust のソースの一致、RustとWasmを通る業務・保存、Chrome拡張の購入結果の再確認を検査する。受入の `pnpm verify:push`（`verify-push`）は `verify` に成果物の生成と、接続用フォルダとTLSの実結合を加え、push の前に [`.githooks/pre-push`](../.githooks/pre-push) が、版の公開では [Release ワークフロー](../.github/workflows/release.yml)が起動する。push と PR の後には [CI](../.github/workflows/ci.yml) が同じ受入の入口を新しい環境で再現し、統合を待たせない。どれも外部バックエンドや書店への通信を前提にしない。受入を判定する実行者と cache の鍵の決め方は [CONTRIBUTING](../CONTRIBUTING.md#検証の入口) に記す。
 
-全量回帰と mutation の分析は、commit や push の条件にしない。`pnpm verify:full`（`verify-full`）は、`verify-push` を Nx の cache なしで回す全量回帰（`regression-full`）を先に終え、その後に差分の分析（`mutation-in-diff`、単独では `pnpm mutation:in-diff`）を別の走行として起動し、回帰の終了 status で終わる。差分の分析は、前回分析した commit から HEAD までの差分だけを cargo-mutants で変異させる。前回の記録がなければ `nx.json` の `defaultBase` との merge-base から比べる。差分に限らない全量の分析は `pnpm mutation:full`（`mutation-full`）で明示して起動する。
+mutation の分析は受入と別の走行で、commit、push、版の公開の条件にしない。差分の分析（`pnpm mutation:in-diff`、`mutation-in-diff`）は、前回分析した commit から HEAD までの差分だけを cargo-mutants で変異させる。前回の記録がなければ `nx.json` の `defaultBase` との merge-base から比べる。差分に限らない全量の分析は `pnpm mutation:full`（`mutation-full`）で明示して起動する。どちらも入口が `nice -n 19` で起動する。
 
-回帰と分析の記録は製品の一部ではないため、版管理しない `work/` に作業記録として書く。
+分析の記録は製品の一部ではないため、版管理しない `work/` に作業記録として書く。
 
-- `work/regression-full.log`：全量回帰ごとに、時刻、終了 status、検証した source（HEAD と、作業木に変更があれば `+worktree`）を一行足す。
 - `work/mutation/runs/<時刻>-<HEAD>/`：差分の分析ごとに、比較元、差分、cargo-mutants の出力、結果の分類（`record.json`）を上書きせずに残し、`work/mutation/index.jsonl` に一行足す。`work/mutation/last-analyzed-commit` は次の比較元であり、消すと merge-base から比べ直す。
 - `work/backlog.md`：全量の分析で、前回の結果になかった未検出と timeout の mutant を追記する。
 
 `work/` を片付けるときは、これらを残すかを先に決める。
 
-入口ごとの所要時間の目標と上限は [`tools/verification-time.json`](../tools/verification-time.json) にだけ置き、pre-push フック、CI、全量回帰と分析のスクリプトが同じ値を読む。目標は構成を見直す目安で、超えても走行は止めない。上限は終わらない走行を止める値で、測った環境、余裕の量と理由を同じファイルに記す。
+入口ごとの一走行の上限は [`tools/verification-time.json`](../tools/verification-time.json) に置き、`package.json` の入口と分析のスクリプトが読む。上限は終わらない走行を止める値で、測った環境、余裕の量と理由を同じファイルに記す。
 
 ブラウザやObsidianでの利用手順は[要件の受入条件](requirements.md#受入条件)で確認する。型検査・成果物生成・Nodeの実結合だけで、実アプリの受入に代えない。
 
@@ -300,6 +299,8 @@ Rust と TypeScript の lint は、認知的複雑さが15を超える関数を�
 | 二つ目の Vault とペアリングし直して同じ商品を開き、その Obsidian を終了する   | 「未所有」を示して元の Vault の記録を使わず、終了後は接続を確認できないと示す。開いている元の Vault へ切り替えない | 接続できない間（商品ページでの照合ではなく、接続設定の表示で確かめる）                           |
 | 拡張で接続を解除し、Chrome を起動し直す                                       | 「ペアリングされていません」と示し、自動では再接続しない                                                             | 接続解除（Obsidian の起動し直しと、書籍ノートと保留の保持は確かめない）                          |
 | Windows だけ：v0.1.0 で応答を失った購入を、同じ場所で新版に更新して再確認する | 別の書籍フォルダでは再確認を断り、元の書籍フォルダでだけ保存済みと確かめ、本ページは変わらない                     | なし                                                                                             |
+
+この受け入れは、コミットの受入（`verify-push`）に含めない。確かめる対象が梱包した ZIP と、Windows と Linux の実際の Obsidian と Chrome であり、コミットの受入の後に作る別の候補だからである。導入、ペアリング、再接続、購入の記録と、v0.1.0 からの更新は、梱包、配布物の同梱物、OS ごとのアプリの起動で初めて壊れうるので、版ごとにこの候補で確かめる。コミットの受入は、同じ業務と保存の規則を Rust と Wasm を通るテストで、接続を Node の実結合で確かめる。画面や保存経路を変えたコミットは、[CONTRIBUTING](../CONTRIBUTING.md#変更と検証)の手順で一時 Vault と別の Chrome プロファイルで観測する。公開の前に同じ受け入れを試すときは、Release ワークフローを既定ブランチから手動実行する（[CONTRIBUTING](../CONTRIBUTING.md#公開前に試す)）。
 
 #### 初版の開発時の観測
 

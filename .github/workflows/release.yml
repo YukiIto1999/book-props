@@ -46,16 +46,9 @@ jobs:
       - name: Install locked dependencies
         run: devenv shell -- pnpm install --frozen-lockfile
 
-      # 入口ごとの上限は tools/verification-time.json だけに置き、pre-push hook も同じ値を読む
+      # 上限は入口（package.json）が tools/verification-time.json から読み、pre-push hook と CI も同じ入口を呼ぶ
       - name: Verify and build both components
-        run: |
-          limit="$(node -p "require('./tools/verification-time.json')['verify-push'].limit_seconds")"
-          status=0
-          timeout --signal=TERM --kill-after=60 "$limit" devenv shell -- pnpm verify:push || status=$?
-          if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
-            echo "::error::verify-push reached the ${limit}s limit in tools/verification-time.json"
-          fi
-          exit "$status"
+        run: devenv shell -- pnpm verify:push
 
       - name: Package and audit the release assets
         id: package

@@ -57,6 +57,19 @@ mutation の分析は受入と別の走行で、入口が `nice -n 19` で起動
 配布物を実際の Obsidian と Chrome で操作する受け入れ（[`tests/e2e/large/desktop-release`](tests/e2e/large/desktop-release/desktop.mjs)）は、受入の入口に含めない。
 対象がコミットではなく梱包した ZIP であり、版ごとに [Release ワークフロー](.github/workflows/release.yml)が Windows と Linux で確かめるためである（[版ごとの受け入れ](docs/architecture.md#版ごとの受け入れ)）。
 
+### 判定器の変更
+
+テストの置き場（`tests/`、`core/vault/tests/`、`runtimes/*/tests/`）の外にある判定器は、ルートの [`.gitattributes`](.gitattributes) に `judge` 属性で宣言する。
+同じ変更で変えた判定器は、統合先との分岐点 `$base` の版の宣言で次のように挙げ、期待値の出所を添えて報告する。
+
+```sh
+git --attr-source="$base" diff --name-status "$base" -- ':(attr:judge)' tests/ core/vault/tests/ runtimes/obsidian/tests/ runtimes/chrome/tests/ .gitattributes ':(exclude,attr:-judge)'
+```
+
+判定器と他の設定が同じファイルにあるものは宣言しない。
+`package.json`（入口の command と依存）、`Cargo.toml`（workspace の lint の規則と構成）、各 `tsconfig.json`（型検査の厳しさと esbuild が読む設定）、`tools/scripts/wasm-bindings.mjs`（`pkg/` の生成と照合）、`.gitignore`（整形と審査が調べるファイルの範囲）、[Release ワークフロー](.github/workflows/release.yml)（配布物の受け入れと公開）である。
+これらの判定器の部分を変えたら、差分から判定器の変更として挙げて出所を示す。
+
 ### push の前の検証
 
 追跡している [`.githooks/pre-push`](.githooks/pre-push) が、push の前に受入の入口 `devenv shell -- pnpm verify:push` を呼び、合格したときだけ push を通す。検証した内容と送る内容を一致させるため、未コミットの変更や追跡していないファイルがある場合と、送るコミットが HEAD と異なる場合は、検証せずに止まる。送るコミットがすべて送り先の追跡ブランチにある場合（push 済みのコミットに付けたタグなど）は、検証を省く。

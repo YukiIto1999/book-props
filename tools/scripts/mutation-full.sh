@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# T3 の全量の mutation の分析。全量回帰とは別の走行であり、製品の合否には使わない。前回の T3 の結果に
+# 全量の mutation の分析。受入とは別の走行であり、製品の合否には使わない。前回の全量の分析の結果に
 # 無かった検出されなかった mutant を backlog へ追記する。変異の生成が 0 件の実行と、baseline のテストが
 # 通らない実行は、分析の不成立として失敗にする。
 # cargo-mutants は開始時に前回の mutants.out を mutants.out.old へ移すので、それを前回の結果とする。
@@ -42,7 +42,7 @@ fi
 mkdir -p -- "$(dirname -- "$backlog")"
 {
   printf '\n## %s mutation-full の分析\n\n' "$(date -Iseconds)"
-  printf '前回の T3 の結果に無かった、検出されなかった mutant である。位置は %s/missed.txt と %s/timeout.txt にある。テストまたは仕様の修正候補として扱う。\n\n' "$current" "$current"
+  printf '前回の全量の分析の結果に無かった、検出されなかった mutant である。位置は %s/missed.txt と %s/timeout.txt にある。テストまたは仕様の修正候補として扱う。\n\n' "$current" "$current"
   printf '%s\n' "$new_undetected" | sed 's/^/- /'
 } >>"$backlog"
 printf '%s\n' "$new_undetected" >&2

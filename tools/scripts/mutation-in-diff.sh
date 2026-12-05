@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# 通常の T3 の mutation の分析。前回完了した分析の commit から HEAD までの差分だけを、cargo-mutants の
+# 差分の mutation の分析。前回完了した分析の commit から HEAD までの差分だけを、cargo-mutants の
 # --in-diff で変異させる。前回が無ければ nx.json の defaultBase と HEAD の merge-base を比較元にする。
 # 製品の合否には使わない。分析ごとに work/mutation/runs/<時刻>-<HEAD>/ を作り、比較元と HEAD、差分、
 # cargo-mutants の生の出力と結果、結果の分類(record.json)を上書きせずに残す。

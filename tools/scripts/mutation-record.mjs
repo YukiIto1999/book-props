@@ -1,4 +1,4 @@
-// T3 の mutation の分析 1 回分の記録(record.json)を書き、work/mutation/index.jsonl へ 1 行を足す。
+// mutation の分析 1 回分の記録(record.json)を書き、work/mutation/index.jsonl へ 1 行を足す。
 // 使い方: node tools/scripts/mutation-record.mjs RUN_DIR key=value...
 // RUN_DIR の diff.patch(分析した差分)と mutants.out/outcomes.json(cargo-mutants の生の結果)を読む。
 // 未検出の mutant ごとに変更行との重なりを記し、原因と重大度は後から人が書く欄として null で残す。

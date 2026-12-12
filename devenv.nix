@@ -1,5 +1,30 @@
 { pkgs, ... }:
 {
+  # 受入。送る候補（HEAD のコミット）を $DEVENV_STATE/accept/book-props に detach した worktree へ取り出し、
+  # 候補自身の package.json の verify:push を走らせる。作業木の未コミットの変更は候補に混ざらない。
+  # 長く走るコマンドには錠の fd を渡さない。依存の install は pnpm-lock.yaml の digest が変わったときだけ行う。
+  scripts.verify-push.exec = ''
+    set -euo pipefail
+    candidate=$(git rev-parse --verify 'HEAD^{commit}')
+    accept="$DEVENV_STATE/accept"
+    tree="$accept/book-props"
+    mkdir -p "$accept"
+    exec 9>"$accept/lock"
+    ${pkgs.util-linux}/bin/flock 9
+    git worktree prune
+    [ -e "$tree/.git" ] || git worktree add --quiet --detach "$tree" "$candidate"
+    git -C "$tree" checkout --quiet --detach --force "$candidate"
+    git -C "$tree" clean -ffdq
+    echo "verify-push: 送る候補 $candidate を $tree で受け入れる" >&2
+    cd "$tree"
+    lock_digest=$(sha256sum pnpm-lock.yaml)
+    if [ "$(cat node_modules/.accept-pnpm-lock 2>/dev/null)" != "$lock_digest" ]; then
+      pnpm install --frozen-lockfile 9>&-
+      echo "$lock_digest" >node_modules/.accept-pnpm-lock
+    fi
+    pnpm verify:push 9>&-
+  '';
+
   languages.rust.enable = true;
   languages.javascript = {
     enable = true;

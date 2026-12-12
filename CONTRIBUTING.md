@@ -25,12 +25,13 @@ devenv shell -- pnpm verify
 
 | 目的         | 入口                                    | 上限    | 走らせる時点                                                                                    | 中身                                                                                                             |
 | ------------ | --------------------------------------- | ------- | ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| 受入         | `devenv shell -- pnpm verify:push`      | 600 秒  | push、完了の報告、版の公開のうち最初の時点の前に、送る内容に対して一度。pre-push のフックが呼ぶ | `verify` の中身、成果物の生成、接続用フォルダとTLSの実結合                                                       |
+| 受入         | `devenv shell -- verify-push`           | 600 秒  | push、完了の報告、版の公開のうち最初の時点の前に、送る内容に対して一度。pre-push のフックが呼ぶ | `verify` の中身、成果物の生成、接続用フォルダとTLSの実結合                                                       |
 | 作業中の確認 | `devenv shell -- pnpm verify`           | 600 秒  | 編集の途中で触れた性質を確かめたいとき。最初の失敗の後に新しいタスクを始めない                  | 整形、lint、型、依存の境界、Obsidian の審査と同じ設定での検査、`pkg/` と Rust のソースの一致、業務と保存のテスト |
 | 分析         | `devenv shell -- pnpm mutation:in-diff` | 3600 秒 | 作業の終わりに一回                                                                              | 前回分析したコミットか `main` との分岐点から HEAD までの Rust の差分の mutation                                  |
 | 分析         | `devenv shell -- pnpm mutation:full`    | 7200 秒 | 差分に限らない弱点を問うとき                                                                    | Rust の全体の mutation                                                                                           |
 
-受入を判定するのは、作業者の pre-push のフックが呼ぶ `verify:push` の一回である。
+受入を判定するのは、作業者の pre-push のフックが呼ぶ `verify-push` の一回である。
+`verify-push` は送る候補（HEAD のコミット）を `.devenv/state/accept/book-props` の専用の worktree に取り出し、候補自身の `pnpm verify:push` をその中で走らせる。作業木の未コミットの変更や追跡していないファイルは検証に混ざらない。
 このリポジトリは既定ブランチへ直接 push するので、push が統合にあたる。
 Nx の remote cache を持たないので CI は手元の判定を再利用できず、CI は push の後に走るので統合の前に判定できない。
 [CI](.github/workflows/ci.yml) は、push と PR の後に同じ入口を新しい環境で走らせる再現の確認であり、統合を待たせず、作業者は結果を待たない。
@@ -76,9 +77,9 @@ git --attr-source="$base" diff --name-status "$base" -- ':(attr:judge)' tests/ c
 
 ### push の前の検証
 
-追跡している [`.githooks/pre-push`](.githooks/pre-push) が、push の前に受入の入口 `devenv shell -- pnpm verify:push` を呼び、合格したときだけ push を通す。検証した内容と送る内容を一致させるため、未コミットの変更や追跡していないファイルがある場合と、送るコミットが HEAD と異なる場合は、検証せずに止まる。送るコミットがすべて送り先の追跡ブランチにある場合（push 済みのコミットに付けたタグなど）は、検証を省く。
+追跡している [`.githooks/pre-push`](.githooks/pre-push) が、push の前に受入の入口 `devenv shell -- verify-push` を呼び、合格したときだけ push を通す。検証した内容と送る内容を一致させるため、送るコミットが HEAD と異なる場合は、検証せずに止まる。送るコミットがすべて送り先の追跡ブランチにある場合（push 済みのコミットに付けたタグなど）は、検証を省く。
 
-dotfiles の global のフックを使う環境では、リポジトリを信頼したときだけ `.githooks/` のフックが動く。リポジトリの所有者は、フックの内容を確かめてから一度だけ次を設定する。設定するまでは、push の前に `devenv shell -- pnpm verify:push` を手で実行する。
+dotfiles の global のフックを使う環境では、リポジトリを信頼したときだけ `.githooks/` のフックが動く。リポジトリの所有者は、フックの内容を確かめてから一度だけ次を設定する。設定するまでは、push の前に `devenv shell -- verify-push` を手で実行する。
 
 ```sh
 git config dotfiles.hooks.trusted true

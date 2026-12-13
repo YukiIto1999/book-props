@@ -326,24 +326,12 @@ impl fmt::Display for ShelfError {
 
 impl std::error::Error for ShelfError {}
 
-/// Kinds of a field the user added, one bit each.
-const fn kind_bit(field: &CustomField) -> u8 {
+/// The range a value of a field the user added is entered as, when it has one.
+const fn custom_range(field: &CustomField) -> Option<RangeKind> {
     match field {
-        CustomField::Text { .. } => 1,
-        CustomField::Date { .. } => 2,
-        CustomField::Number { .. } => 4,
-        CustomField::Boolean { .. } => 8,
-        CustomField::Choice { .. } => 16,
-    }
-}
-
-/// A field the user added takes a range only when every current book stores it as the same date
-/// or number kind.
-const fn custom_range(kinds: u8) -> Option<RangeKind> {
-    match kinds {
-        2 => Some(RangeKind::Date),
-        4 => Some(RangeKind::Number),
-        _ => None,
+        CustomField::Date { .. } => Some(RangeKind::Date),
+        CustomField::Number { .. } => Some(RangeKind::Number),
+        CustomField::Text { .. } | CustomField::Boolean { .. } | CustomField::Choice { .. } => None,
     }
 }
 
@@ -466,13 +454,17 @@ impl ShelfIndex {
         })
     }
 
+    /// A field the user added takes a range only when every current book stores it as the same
+    /// date or number kind.
     fn fields(&self) -> Vec<ShelfField> {
-        let mut custom: Vec<(&str, u8)> = Vec::new();
+        let mut custom: Vec<(&str, Option<RangeKind>)> = Vec::new();
         for value in self.current().flat_map(|book| &book.record.custom_fields) {
             let name = value.field.name();
+            let range = custom_range(&value.field);
             match custom.iter_mut().find(|(known, _)| *known == name) {
-                Some((_, kinds)) => *kinds |= kind_bit(&value.field),
-                None => custom.push((name, kind_bit(&value.field))),
+                Some((_, kept)) if *kept != range => *kept = None,
+                Some(_) => {}
+                None => custom.push((name, range)),
             }
         }
         let standard = STANDARD.iter().map(|(key, field)| ShelfField {
@@ -480,10 +472,10 @@ impl ShelfIndex {
             name: None,
             range: field.range(),
         });
-        let added = custom.into_iter().map(|(name, kinds)| ShelfField {
+        let added = custom.into_iter().map(|(name, range)| ShelfField {
             key: format!("custom:{name}"),
             name: Some(name.to_owned()),
-            range: custom_range(kinds),
+            range,
         });
         standard.chain(added).collect()
     }

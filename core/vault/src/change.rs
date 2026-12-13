@@ -8,6 +8,7 @@ use crate::model::{
     EditionWrite, NewBook, Outcome, Product, ReceiptWrite, SeriesEntry, WritePlan,
 };
 use crate::receipt::{Replay, replay};
+use crate::text::trim;
 
 /// Decides what one read of the catalog leads to.
 ///
@@ -282,7 +283,7 @@ fn new_book(
 ) -> NewBook {
     NewBook {
         id: id.to_owned(),
-        title: product.title.trim_matches(is_js_whitespace).to_owned(),
+        title: trim(&product.title).to_owned(),
         authors: product.authors.clone(),
         wanted,
         editions: edition.into_iter().collect(),
@@ -290,12 +291,6 @@ fn new_book(
         author_roles: product.roles.clone(),
         classification: product.classification.clone(),
     }
-}
-
-/// The characters JavaScript's `String.prototype.trim` removes: Unicode white space except U+0085,
-/// and the byte order mark.
-fn is_js_whitespace(character: char) -> bool {
-    character == '\u{feff}' || (character.is_whitespace() && character != '\u{85}')
 }
 
 /// The stored edition with the new ownership and only the values the product fills in.

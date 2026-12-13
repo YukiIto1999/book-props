@@ -158,14 +158,14 @@ fn mark_at(characters: &[char], index: usize, opened: Option<char>) -> Option<Ma
     match character {
         WIDE_COLON => Some(Mark::Separator(1)),
         ':' if previous == Some(' ') || next == Some(' ') => Some(Mark::Separator(1)),
-        dash if is_dash(dash) && index > 0 && !at_end => {
+        dash if is_dash(dash) && !at_end => {
             let run = characters[index..]
                 .iter()
                 .take_while(|next| is_dash(**next))
                 .count();
             Some(Mark::Separator(run))
         }
-        '〜' if previous == Some(' ') && index > 1 && !at_end => Some(Mark::Separator(1)),
+        '〜' if previous == Some(' ') && !at_end => Some(Mark::Separator(1)),
         _ => None,
     }
 }
@@ -175,7 +175,6 @@ fn mark_at(characters: &[char], index: usize, opened: Option<char>) -> Option<Ma
 fn wave_pair(characters: &[char], index: usize) -> bool {
     let end = body_end(characters);
     characters[index] == '〜'
-        && index > 0
         && end > index + 2
         && characters[end - 1] == '〜'
         && !characters[index + 1..end - 1].contains(&'〜')

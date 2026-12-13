@@ -523,6 +523,14 @@ mod tests {
             "マイケル・ポランニー"
         );
         assert_eq!(catalogue_name("岩波書店辞典編集部"), "岩波書店辞典編集部");
+        assert_eq!(
+            catalogue_name("Polanyi, Michael, 1891-1976"),
+            "Michael Polanyi"
+        );
+        assert_eq!(catalogue_name("Smith, John, 3rd"), "John Smith 3rd");
+        assert_eq!(catalogue_name("Smith, John, ?"), "John Smith ?");
+        assert_eq!(catalogue_name("山田, Taro"), "山田 Taro");
+        assert_eq!(catalogue_name("スミス, 太郎"), "スミス 太郎");
     }
 
     #[test]
@@ -581,6 +589,13 @@ mod tests {
         assert_eq!(
             record_people(&list(&["橋爪, 大三郎, 1948-"]), None),
             [person("橋爪 大三郎", None)]
+        );
+        assert_eq!(
+            record_people(
+                &list(&["島田, 浩二", "Ford, Neal"]),
+                Some("Neal Ford 著,島田浩二 訳")
+            ),
+            [person("島田 浩二", Some("訳")), person("Neal Ford", None)]
         );
     }
 }

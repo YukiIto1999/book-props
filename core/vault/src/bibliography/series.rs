@@ -49,7 +49,25 @@ pub(crate) fn without_series<'t>(title: &'t str, series: &[&str]) -> &'t str {
 
 #[cfg(test)]
 mod tests {
-    use super::without_series;
+    use super::{trailing_parenthesis, without_series};
+
+    #[test]
+    fn finds_the_parenthesis_a_title_ends_with_past_nested_ones() {
+        assert_eq!(
+            trailing_parenthesis("本 (シリーズ (第2期))"),
+            Some(("本", "シリーズ (第2期)"))
+        );
+        assert_eq!(
+            trailing_parenthesis("本 (上) (シリーズ)"),
+            Some(("本 (上)", "シリーズ"))
+        );
+        assert_eq!(trailing_parenthesis("本 (上"), None);
+        assert_eq!(trailing_parenthesis("本 上)"), None);
+        assert_eq!(
+            without_series("本 (シリーズ (第2期))", &["シリーズ (第2期)"]),
+            "本"
+        );
+    }
 
     #[test]
     fn takes_off_a_trailing_series_a_source_states() {

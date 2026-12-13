@@ -313,3 +313,60 @@ fn a_review_proposes_the_stored_spelling_and_the_library_record() {
     assert_eq!(proposed["authors"], json!(["橋爪 大三郎"]));
     assert_eq!(proposed["authorRoles"], json!([]));
 }
+
+fn readable_code(title: &str, edition: Value) -> Value {
+    json!({
+        "id": "book", "title": title, "authors": ["角 征典"], "wanted": false,
+        "authorRoles": [{"name": "角 征典", "role": "訳"}],
+        "editions": [edition], "appliedPurchases": []
+    })
+}
+
+#[test]
+fn a_review_proposes_nothing_for_a_book_already_in_the_stored_spelling() {
+    let book = readable_code(
+        "リーダブルコード",
+        json!({"id": "first", "owned": true, "isbns": [ISBN], "label": "初版",
+            "details": {"publisher": "オライリー・ジャパン"}}),
+    );
+    assert_eq!(review(&book, json!([])), json!({"editions": []}));
+    let record = json!({"title": "リーダブルコード", "creators": ["角, 征典"],
+        "statement": "角征典 訳", "publishers": ["オライリー・ジャパン"], "edition": "第2版"});
+    assert_eq!(
+        review(&book, json!([{"isbn": ISBN, "record": record}])),
+        json!({"editions": []})
+    );
+}
+
+#[test]
+fn a_review_takes_the_record_title_and_fills_the_edition_text() {
+    let book = readable_code(
+        "リーダブルコード",
+        json!({"id": "first", "owned": true, "isbns": [ISBN],
+            "details": {"publisher": "オライリージャパン"}}),
+    );
+    let record = json!({"title": "リーダブルコード : より良いコード", "creators": ["角, 征典"],
+        "statement": "角征典 訳", "publishers": ["オライリー・ジャパン"], "edition": "第2版"});
+    assert_eq!(
+        review(&book, json!([{"isbn": ISBN, "record": record}])),
+        json!({
+            "title": "リーダブルコード : より良いコード",
+            "editions": [{"id": "first", "publisher": "オライリー・ジャパン", "label": "第2版"}]
+        })
+    );
+}
+
+#[test]
+fn a_record_without_a_title_leaves_the_stored_title_to_its_series() {
+    let book = readable_code(
+        "リーダブルコード (Theory in practice)",
+        json!({"id": "first", "owned": true, "isbns": [ISBN],
+            "details": {"publisher": "オライリー・ジャパン"},
+            "series": [{"isbn": ISBN, "name": "Theory in practice"}]}),
+    );
+    let record = json!({"title": "", "creators": ["角, 征典"], "statement": "角征典 訳"});
+    assert_eq!(
+        review(&book, json!([{"isbn": ISBN, "record": record}])),
+        json!({"title": "リーダブルコード", "editions": []})
+    );
+}

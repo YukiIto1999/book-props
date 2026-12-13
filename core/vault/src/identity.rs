@@ -276,6 +276,11 @@ mod tests {
         assert_eq!(isbn13("97802620338480"), None);
         // 977 is the ISSN prefix: the check digit fits, but the number names a periodical.
         assert_eq!(isbn13("9770000000003"), None);
+        assert_eq!(
+            isbn13("978X262033848"),
+            None,
+            "X stands only for a check digit of ten"
+        );
     }
 
     #[test]

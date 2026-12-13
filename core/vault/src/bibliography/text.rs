@@ -242,6 +242,7 @@ mod tests {
     fn folds_widths_and_spaces_but_not_other_compatibility_characters() {
         assert_eq!(tidy("　Ｃ言語　入門　"), "C言語 入門");
         assert_eq!(tidy("ｶﾞｲﾄﾞﾌﾞｯｸ"), "ガイドブック");
+        assert_eq!(tidy("ｶﾞｲﾄﾞ本ｶﾞｲﾄﾞ"), "ガイド本ガイド");
         assert_eq!(
             tidy("ビジュアル情報処理［改訂新版］"),
             "ビジュアル情報処理[改訂新版]"

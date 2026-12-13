@@ -7,3 +7,8 @@ cognitive_complexity = "deny"
 
 [workspace.lints.rust]
 unsafe_code = "deny"
+
+# mutation の分析の build。debug 情報を作らず、mutant ごとの build の時間と、作業の複製ごとの build 先の容量を減らす
+[profile.mutants]
+inherits = "dev"
+debug = false

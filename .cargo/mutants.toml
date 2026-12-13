@@ -1,0 +1,2 @@
+# cargo-mutants の設定。mutant の build は Cargo.toml の mutants の profile で行う
+profile = "mutants"

@@ -278,6 +278,40 @@ fn sorting_puts_books_without_a_value_last_and_breaks_ties_by_title_then_path() 
 }
 
 #[test]
+fn edition_texts_and_added_dates_sort_and_bound_books() {
+    let books = [
+        book(
+            "a",
+            &json!({"editions": [edition("1",
+                &json!({"label": "下", "cover": "https://b", "publishedOn": "2024-04-30",
+                    "purchasedFrom": "y"}))],
+                "customFields": [{"field": {"kind": "date", "name": "読了", "value": "2024/4/30"},
+                    "text": "-"}]}),
+        ),
+        book(
+            "b",
+            &json!({"editions": [edition("2",
+                &json!({"label": "上", "cover": "https://a", "publishedOn": "2024/5/1",
+                    "purchasedFrom": "x"}))],
+                "customFields": [{"field": {"kind": "date", "name": "読了", "value": "2024/5/1"},
+                    "text": "-"}]}),
+        ),
+    ];
+    assert_eq!(titles(&books, &json!({"sort": "label"})), ["b", "a"]);
+    assert_eq!(titles(&books, &json!({"sort": "cover"})), ["b", "a"]);
+    assert_eq!(
+        titles(&books, &json!({"sort": "purchasedFrom"})),
+        ["b", "a"]
+    );
+    let since = |key: &str| {
+        json!({"range": {"key": key, "from": bound("2024-05-01", None),
+            "through": bound("", None)}})
+    };
+    assert_eq!(titles(&books, &since("publishedOn")), ["b"]);
+    assert_eq!(titles(&books, &since("custom:読了")), ["b"]);
+}
+
+#[test]
 fn numbers_sort_before_texts_and_descending_reverses_values_only() {
     let value = |title: &str, field: Value, text: &str| {
         book(

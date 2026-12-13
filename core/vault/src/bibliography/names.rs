@@ -593,9 +593,12 @@ mod tests {
         assert_eq!(
             record_people(
                 &list(&["島田, 浩二", "Ford, Neal"]),
-                Some("Neal Ford 著,島田浩二 訳")
+                Some("Neal Ford 編,島田浩二 訳")
             ),
-            [person("島田 浩二", Some("訳")), person("Neal Ford", None)]
+            [
+                person("島田 浩二", Some("訳")),
+                person("Neal Ford", Some("編"))
+            ]
         );
     }
 }

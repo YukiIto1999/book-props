@@ -319,6 +319,7 @@ mod tests {
             "具体と抽象 : 往復する (新書)"
         );
         assert_eq!(tidy_title("具体と抽象〜往復〜"), "具体と抽象 : 往復");
+        assert_eq!(tidy_title("Python入門："), "Python入門");
         assert_eq!(
             tidy_title("Python入門：基礎から応用まで： (新書)"),
             "Python入門 : 基礎から応用まで (新書)"

@@ -362,3 +362,116 @@ pub fn plan_import_request(request: &str) -> Result<Ts<ImportPlan>, JsError> {
     let request: ImportRequest = serde_json::from_str(request)?;
     Ok(plan_import(&request).into_ts()?)
 }
+
+/// The boundary passes each answer of the core through unchanged. These tests take only the paths
+/// that return: an error becomes a JavaScript `Error`, which exists only on the Wasm target.
+#[cfg(test)]
+mod tests {
+    use super::{
+        admits_request, allows_step_request, calendar_date_value, canonical_isbn_values,
+        encode_portable_library_request, ndc_class_names, ndc_classes, ndc_section_value,
+        ndc_subsection_value, open_shelf,
+    };
+    use crate::ShelfQuery;
+    use serde_json::{Value, json};
+
+    fn texts(values: &[&str]) -> Vec<String> {
+        values.iter().map(|value| (*value).to_owned()).collect()
+    }
+
+    #[test]
+    fn answers_about_isbns_and_admissions_cross_unchanged() {
+        assert!(canonical_isbn_values(texts(&["9780306406157"])));
+        assert!(!canonical_isbn_values(texts(&[
+            "9780306406157",
+            "9780306406157"
+        ])));
+        let key = json!({"clientId": "38605c33-2b34-44ae-8e19-83b319e93a61",
+            "requestId": "037516ec-8d03-4db4-a13b-1062fbaad566", "issuedAt": 1_764_115_200_000_i64});
+        let admission = |purchase: Option<&Value>| {
+            let mut request = json!({"action": "purchase", "now": 1_764_115_200_000_i64});
+            if let Some(purchase) = purchase {
+                request["purchase"] = purchase.clone();
+            }
+            admits_request(&request.to_string()).ok()
+        };
+        assert_eq!(admission(Some(&key)), Some(true));
+        assert_eq!(admission(None), Some(false));
+    }
+
+    #[test]
+    fn whether_a_step_applies_crosses_unchanged() {
+        let book = |archived_at: Option<&str>| {
+            let mut edition = json!({"id": "first", "owned": true, "isbns": ["9780306406157"],
+                "details": {}});
+            if let Some(archived_at) = archived_at {
+                edition["archivedAt"] = json!(archived_at);
+            }
+            json!({"id": "source", "title": "source", "authors": [], "wanted": false,
+                "editions": [edition], "appliedPurchases": []})
+        };
+        let step = json!({"kind": "setArchivedAt", "editionId": "first",
+            "before": "2026-01-01T00:00:00Z"});
+        let allows = |latest: Value| {
+            allows_step_request(&json!({"latest": latest, "step": step}).to_string()).ok()
+        };
+        assert_eq!(allows(book(Some("2026-01-01T00:00:00Z"))), Some(true));
+        assert_eq!(allows(book(None)), Some(false));
+    }
+
+    #[test]
+    fn dates_and_classes_cross_unchanged() {
+        assert_eq!(
+            calendar_date_value("2024/3/5").as_deref(),
+            Some("2024-03-05")
+        );
+        assert_eq!(calendar_date_value("2023-02-29"), None);
+        assert_eq!(ndc_section_value("007.64").as_deref(), Some("007 情報科学"));
+        assert_eq!(ndc_section_value("not a number"), None);
+        assert_eq!(
+            ndc_subsection_value("798.4").as_deref(),
+            Some("798 室内娯楽")
+        );
+        assert_eq!(ndc_subsection_value("not a number"), None);
+        let classes = ndc_class_names();
+        assert_eq!(classes.first().map(String::as_str), Some("0 総記"));
+        assert_eq!(classes, ndc_classes());
+    }
+
+    #[test]
+    fn a_library_crosses_as_its_json_text() {
+        let request = json!({"notes": [{"bookId": "a", "markdown": "A"}]});
+        assert_eq!(
+            encode_portable_library_request(&request.to_string())
+                .ok()
+                .as_deref(),
+            Some(
+                "{\n  \"format\": \"book-props-vault\",\n  \"version\": 1,\n  \"notes\": [\n    \
+                 {\n      \"bookId\": \"a\",\n      \"markdown\": \"A\"\n    }\n  ]\n}\n"
+            )
+        );
+    }
+
+    #[test]
+    fn an_open_shelf_orders_its_books_by_the_ranks_the_runtime_gives() {
+        let book = |title: &str| {
+            json!({"path": format!("Books/{title}.md"), "title": title, "authors": [],
+                "wanted": false, "editions": []})
+        };
+        let request = json!({"books": [book("い"), book("あ")]});
+        let Ok(mut shelf) = open_shelf(&request.to_string()) else {
+            panic!("open shelf");
+        };
+        assert_eq!(shelf.collation_texts("title"), texts(&["い", "あ"]));
+        let query: ShelfQuery = serde_json::from_value(json!({"text": "", "ownership": "any",
+            "wish": "any", "reading": "any", "tags": [], "sort": "title", "descending": false}))
+        .expect("shelf query");
+        let mut order = |ranks: &[u32]| {
+            assert!(shelf.collate("title", ranks).is_ok(), "collated");
+            let selection = shelf.index.select(&query).expect("selection");
+            serde_json::to_value(selection).expect("selection json")["books"].clone()
+        };
+        assert_eq!(order(&[0, 1]), json!([0, 1]));
+        assert_eq!(order(&[1, 0]), json!([1, 0]));
+    }
+}

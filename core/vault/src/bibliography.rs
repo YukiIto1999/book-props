@@ -168,6 +168,13 @@ mod tests {
             publisher(&texts(&["KADOKAWA (発売)"])).as_deref(),
             Some("KADOKAWA")
         );
+        for distributor in ["オーム社 (発売)", "日販 (発売元)", "オーム社 発売"] {
+            assert_eq!(
+                publisher(&texts(&[distributor, "オライリー・ジャパン"])).as_deref(),
+                Some("オライリー・ジャパン"),
+                "{distributor} is the distributor even when listed first"
+            );
+        }
         assert_eq!(publisher(&[]), None);
     }
 

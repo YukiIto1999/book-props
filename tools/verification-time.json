@@ -20,9 +20,9 @@
     "basis": "暫定。変異1件のテストの上限の30倍を分析全体に割り当てる。上限に達した場合は limit-exceeded と記録し、次の比較元を進めない"
   },
   "mutation-full": {
-    "limit_seconds": 7200,
-    "measured": "未計測",
-    "basis": "暫定。差分に限定しない明示実行のため、差分の分析の2倍を割り当てる"
+    "limit_seconds": 18000,
+    "measured": "2026-12-14 の local（他の agent の build と同時で、load average が高い状態）で、mutant 1234 件を CARGO_MUTANTS_JOBS=3 で分析し、983 件を 6780 秒で終えた時点で外部の停止により中断した。1件あたり約6.9秒で、全量の見積もりは約8500秒",
+    "basis": "全量の見積もり約8500秒の約2倍。手元で他の build と CPU とメモリを分け合う場合を見込む"
   },
   "mutant": {
     "limit_seconds": 120,

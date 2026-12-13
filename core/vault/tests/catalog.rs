@@ -10,14 +10,20 @@ fn catalog() -> Value {
     }])
 }
 
-fn request(action: &str, evidence: Value, mut books: Value) -> Value {
+fn request(action: &str, evidence: Value, books: Value) -> Value {
+    decide(action, evidence, books, None)
+}
+
+fn decide(action: &str, evidence: Value, mut books: Value, selection: Option<Value>) -> Value {
     // Matching ignores purchase receipts and pending moves; the stored books carry none here.
     for book in books.as_array_mut().expect("books") {
         book["appliedPurchases"] = json!([]);
     }
-    let input: CatalogRequest =
-        serde_json::from_value(json!({ "action": action, "product": evidence, "books": books }))
-            .expect("decode catalog request");
+    let mut input = json!({ "action": action, "product": evidence, "books": books });
+    if let Some(selection) = selection {
+        input["selection"] = selection;
+    }
+    let input: CatalogRequest = serde_json::from_value(input).expect("decode catalog request");
     serde_json::to_value(inspect(&input)).expect("encode outcome")
 }
 
@@ -382,5 +388,131 @@ fn choosing_an_edition_lists_the_unarchived_editions_and_a_new_one_unless_owners
     assert_eq!(
         request("cancelOwnership", product, books)["decision"],
         json!({"kind": "chooseEdition", "editionIds": ["first", "second"], "newEdition": false})
+    );
+}
+
+#[test]
+fn a_chosen_book_takes_the_product_unless_an_isbn_names_another_book() {
+    let mut books = catalog();
+    books.as_array_mut().expect("books").push(
+        json!({"id": "other", "title": "別の本", "authors": ["誰か"], "wanted": false, "editions": []}),
+    );
+    let pick = |book: &str, evidence: &Value| {
+        decide(
+            "purchase",
+            evidence.clone(),
+            books.clone(),
+            Some(json!({"bookId": book})),
+        )
+    };
+    let named = json!({"title": "設計入門", "authors": ["山田 太郎"]});
+    let chosen = pick("book", &named);
+    assert_eq!(chosen["bookId"], "book");
+    assert_eq!(
+        chosen["decision"],
+        json!({"kind": "chooseEdition", "editionIds": ["first", "second"], "newEdition": true})
+    );
+    assert_eq!(pick("other", &named)["bookId"], "other");
+    let isbn = json!({"isbns": ["9780306406157"]});
+    assert_eq!(pick("book", &isbn)["editionId"], "first");
+    assert_eq!(
+        pick("other", &isbn)["decision"]["kind"],
+        "conflictingEvidence"
+    );
+    assert_eq!(
+        pick("new", &named)["decision"],
+        json!({"kind": "createBook", "wanted": false, "recordEdition": true})
+    );
+    assert_eq!(
+        pick("gone", &named)["decision"]["kind"],
+        "conflictingEvidence"
+    );
+}
+
+#[test]
+fn a_product_without_a_title_does_not_create_a_book() {
+    assert_eq!(
+        request("purchase", json!({"isbns": ["9780262033848"]}), catalog())["decision"],
+        json!({"kind": "insufficientEvidence", "bookIds": ["book"], "newBook": true})
+    );
+}
+
+#[test]
+fn a_chosen_edition_takes_the_product_unless_an_isbn_names_another_edition() {
+    let pick = |action: &str, edition: &str, evidence: &Value, books: Value| {
+        decide(
+            action,
+            evidence.clone(),
+            books,
+            Some(json!({"bookId": "book", "editionId": edition})),
+        )
+    };
+    let named = json!({"title": "設計入門", "authors": ["山田 太郎"]});
+    let first = pick("purchase", "first", &named, catalog());
+    assert_eq!(first["editionId"], "first");
+    assert_eq!(first["ownership"], "sameEdition");
+    assert_eq!(first["decision"]["kind"], "update");
+    assert_eq!(
+        pick("purchase", "second", &named, catalog())["editionId"],
+        "second"
+    );
+    let misnamed = pick(
+        "purchase",
+        "first",
+        &json!({"isbns": ["9780201633610"]}),
+        catalog(),
+    );
+    assert_eq!(misnamed["decision"]["kind"], "conflictingEvidence");
+    assert_eq!(misnamed["bookId"], "book");
+    assert_eq!(misnamed["wanted"], true);
+    let mut archived = catalog();
+    archived[0]["editions"][0]["archivedAt"] = json!("2025-01-01T00:00:00Z");
+    assert_eq!(
+        pick("purchase", "first", &named, archived)["decision"]["kind"],
+        "conflictingEvidence"
+    );
+    assert_eq!(
+        pick("purchase", "new", &named, catalog())["decision"],
+        json!({"kind": "addEdition", "wantedBefore": true, "wantedAfter": false})
+    );
+    assert_eq!(
+        pick("recordOwnership", "new", &named, catalog())["decision"],
+        json!({"kind": "addEdition", "wantedBefore": true, "wantedAfter": true})
+    );
+    assert_eq!(
+        pick(
+            "purchase",
+            "new",
+            &json!({"isbns": ["9780306406157"]}),
+            catalog()
+        )["decision"]["kind"],
+        "conflictingEvidence"
+    );
+}
+
+#[test]
+fn a_first_edition_label_is_not_a_new_edition_beside_an_unlabelled_one() {
+    let books = json!([{"id": "book", "title": "設計入門", "authors": ["山田 太郎"], "wanted": false,
+        "editions": [{"id": "first", "owned": true, "isbns": ["9780306406157"]}]}]);
+    let product = json!({"title": "設計入門", "authors": ["山田 太郎"], "isbns": ["9780262033848"],
+        "label": "初版"});
+    assert_eq!(
+        request("inspect", product.clone(), books.clone())["ownership"],
+        "unknownEdition"
+    );
+    assert_eq!(
+        request("purchase", product, books)["decision"],
+        json!({"kind": "chooseEdition", "editionIds": ["first"], "newEdition": true})
+    );
+}
+
+#[test]
+fn a_purchase_adds_the_series_only_to_its_isbns_without_one() {
+    let mut books = catalog();
+    books[0]["editions"][0]["series"] = json!([{"isbn": "9780131103627", "name": "叢書"}]);
+    let product = json!({"isbns": ["9780306406157", "9780131103627"], "series": "叢書"});
+    assert_eq!(
+        request("purchase", product, books)["decision"]["editionPatch"],
+        json!({"series": [{"isbn": "9780306406157", "name": "叢書"}]})
     );
 }

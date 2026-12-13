@@ -177,6 +177,7 @@ fn states_and_facets_read_current_editions_only() {
         titles(&books, &json!({"reading": "unset", "wish": "unwanted"})),
         ["著者"]
     );
+    assert_eq!(titles(&books, &json!({"reading": "unread"})), ["所有"]);
     assert_eq!(titles(&books, &json!({"publisher": "新潮社"})), ["所有"]);
     assert_eq!(titles(&books, &json!({"author": "夏目　漱石"})), ["著者"]);
 }
@@ -260,6 +261,20 @@ fn sorting_puts_books_without_a_value_last_and_breaks_ties_by_title_then_path() 
         [1, 0],
         "books with the same title go by path"
     );
+    let mut first = book(
+        "x",
+        &json!({"editions": [edition("5", &json!({"publisher": "m"}))]}),
+    );
+    first["path"] = json!("Books/z.md");
+    let second = book(
+        "y",
+        &json!({"editions": [edition("6", &json!({"publisher": "m"}))]}),
+    );
+    assert_eq!(
+        selected(&[second, first], &json!({"sort": "publisher"})),
+        [1, 0],
+        "books with the same value go by title before path"
+    );
 }
 
 #[test]
@@ -305,12 +320,15 @@ fn the_shelf_offers_standard_fields_then_added_fields_with_their_ranges() {
         book(
             "a",
             &json!({"customFields": [field("number", "評価", json!(3)),
-                field("date", "読了", json!("2024-01-01")), field("text", "混在", json!("x"))],
+                field("date", "読了", json!("2024-01-01")), field("text", "混在", json!("x")),
+                field("number", "逆順", json!(1))],
                 "tags": ["#技術", " Rust "]}),
         ),
         book(
             "b",
-            &json!({"customFields": [field("number", "混在", json!(1))], "tags": ["技術", "#"]}),
+            &json!({"customFields": [field("number", "混在", json!(1)),
+                field("number", "評価", json!(4)), field("text", "逆順", json!("x"))],
+                "tags": ["技術", "#"]}),
         ),
         book(
             "c",
@@ -344,6 +362,7 @@ fn the_shelf_offers_standard_fields_then_added_fields_with_their_ranges() {
         ("custom:評価", json!("number")),
         ("custom:読了", json!("date")),
         ("custom:混在", Value::Null),
+        ("custom:逆順", Value::Null),
     ]
     .map(|(key, range)| (key.to_owned(), range));
     assert_eq!(fields, expected);
@@ -372,6 +391,14 @@ fn queries_need_the_sort_field_and_the_title_ranked() {
     assert_eq!(
         shelf.select(&query(&json!({"sort": "publisher"}))).err(),
         Some(ShelfError::NotCollated)
+    );
+    assert_eq!(
+        ShelfError::NotCollated.to_string(),
+        "the sort field and the title must be collated first"
+    );
+    assert_eq!(
+        ShelfError::Ranks.to_string(),
+        "the ranks must follow the collation texts one for one"
     );
 }
 

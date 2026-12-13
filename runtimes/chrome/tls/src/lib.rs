@@ -98,7 +98,7 @@ impl Channel {
 /// century.
 #[cfg(test)]
 mod tests {
-    use super::{BUFFER_LIMIT, Channel, VaultTrust};
+    use super::{Channel, VaultTrust};
     use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
     use rustls::{ServerConfig, ServerConnection};
     use std::io::{Read, Write};
@@ -194,14 +194,17 @@ mod tests {
         assert!(VaultTrust::new(b"not a certificate".to_vec(), "vault.test".to_owned()).is_err());
     }
 
+    /// One receive holds at most 64 KiB of plaintext, the limit the runtime's reads are sized for.
+    const LIMIT: usize = 65_536;
+
     #[test]
     fn one_receive_reads_up_to_the_limit_and_refuses_more() {
         let (mut channel, mut vault) = connected();
-        let full = vec![7; BUFFER_LIMIT];
+        let full = vec![7; LIMIT];
         assert_eq!(channel.receive(&reply(&mut vault, &full)), Ok(full));
         let (mut channel, mut vault) = connected();
         assert_eq!(
-            channel.receive(&reply(&mut vault, &[7; BUFFER_LIMIT + 1])),
+            channel.receive(&reply(&mut vault, &[7; LIMIT + 1])),
             Err("TLS plaintext limit exceeded".to_owned())
         );
     }

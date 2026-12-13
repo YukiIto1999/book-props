@@ -195,12 +195,12 @@ fn standalone(text: &str) -> bool {
 }
 
 /// Splits names written together with `/` or `&` when every part is a name of its own, as in
-/// `菊池 たけし/F.E.A.R.` or `元宮秀介&ワンナップ`; `Simon & Schuster` stays one name.
+/// `菊池 たけし/F.E.A.R.` or `元宮秀介&ワンナップ`; `Simon & Schuster` stays one name. Text without
+/// either mark is its one part, as it is already tidied.
 fn combined(text: &str) -> Vec<&str> {
     let parts: Vec<&str> = text.split(['/', '&']).map(str::trim).collect();
     let japanese = parts.iter().any(|part| part.chars().any(is_japanese));
-    let names = parts.len() > 1
-        && parts.iter().all(|part| !part.is_empty())
+    let names = parts.iter().all(|part| !part.is_empty())
         && (japanese || parts.iter().all(|part| standalone(part)));
     if names { parts } else { vec![text] }
 }
@@ -425,11 +425,33 @@ mod tests {
             people(&list(&["赤川 朗 イラスト"])),
             [person("赤川 朗", Some("イラスト"))]
         );
+        assert_eq!(
+            people(&list(&["山田太郎ほか 解説"])),
+            [person("山田太郎", Some("解説"))]
+        );
+        for written in ["山田太郎[解説]", "山田太郎【解説】", "山田太郎〔解説〕"]
+        {
+            assert_eq!(
+                people(&list(&[written])),
+                [person("山田太郎", Some("解説"))]
+            );
+        }
+        assert_eq!(people(&list(&["山田訳"])), [person("山田", Some("訳"))]);
+        assert_eq!(people(&list(&["協力：Ozy"])), [person("Ozy", Some("協力"))]);
+        assert_eq!(
+            people(&list(&["監修: 山田 太郎 (訳)"])),
+            [person("山田 太郎", Some("訳"))]
+        );
     }
 
     #[test]
     fn keeps_names_that_only_end_like_a_role() {
         assert_eq!(people(&list(&["山田 健作"])), [person("山田 健作", None)]);
+        assert_eq!(people(&list(&["角訳"])), [person("角訳", None)]);
+        assert_eq!(
+            people(&list(&["Jane Editor"])),
+            [person("Jane Editor", None)]
+        );
         assert_eq!(people(&list(&["佐藤理絵"])), [person("佐藤理絵", None)]);
         assert_eq!(
             people(&list(&["岩波書店辞典編集部"])),

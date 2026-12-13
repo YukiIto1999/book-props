@@ -129,6 +129,7 @@ fn the_library_record_replaces_only_what_the_write_left() {
     let mut edited = book.clone();
     edited["title"] = json!("リーダブルコード");
     edited["editions"][0]["details"]["publisher"] = json!("自分で直した出版社");
+    edited["editions"][0]["series"] = json!([{"isbn": "9780306406157", "name": "別の版"}]);
     let kept = enrich(&edited, json!([{"isbn": ISBN, "record": record()}]));
     let revision = &kept["revision"];
     assert!(revision.get("title").is_none());
@@ -138,7 +139,56 @@ fn the_library_record_replaces_only_what_the_write_left() {
     );
     assert_eq!(
         revision["editions"],
-        json!([{"id": "new-edition", "series": [{"isbn": ISBN, "name": "THEORY/IN/PRACTICE"}]}])
+        json!([{"id": "new-edition", "series": [{"isbn": "9780306406157", "name": "別の版"},
+            {"isbn": ISBN, "name": "THEORY/IN/PRACTICE"}]}])
+    );
+
+    let mut renamed = book;
+    renamed["authors"] = json!(["自分で直した著者"]);
+    let kept = enrich(&renamed, json!([{"isbn": ISBN, "record": record()}]));
+    assert!(kept["revision"].get("authors").is_none());
+    assert!(kept["revision"].get("authorRoles").is_none());
+}
+
+#[test]
+fn a_write_to_a_stored_edition_waits_for_the_blank_fields_it_left() {
+    let other = "9780306406157";
+    let earlier = json!([
+        {"isbn": ISBN, "editionId": "first", "written": [{"field": "title", "value": "古い"}]},
+        {"isbn": ISBN, "editionId": "other", "written": []},
+        {"isbn": other, "editionId": "first", "written": []}
+    ]);
+    let mut book = json!({
+        "id": "book", "title": "リーダブルコード", "authors": ["角征典"], "wanted": true,
+        "editions": [{"id": "first", "owned": false, "isbns": [ISBN],
+            "details": {"publisher": "自分で書いた出版社"},
+            "series": [{"isbn": other, "name": "別の版"}]}],
+        "appliedPurchases": [], "pendingLookup": earlier.to_string()
+    });
+    let planned = plan("recordOwnership", store_product(), json!([book]), true);
+    let pending: Value = serde_json::from_str(planned["pendingLookup"].as_str().expect("lookup"))
+        .expect("lookup json");
+    assert_eq!(
+        pending,
+        json!([
+            {"isbn": ISBN, "editionId": "other", "written": []},
+            {"isbn": other, "editionId": "first", "written": []},
+            {"isbn": ISBN, "editionId": "first", "written": [{"field": "label"}, {"field": "series"}]}
+        ])
+    );
+
+    book["pendingLookup"] = planned["pendingLookup"].clone();
+    let mut found = record();
+    found["edition"] = json!("初版");
+    let written = enrich(
+        &book,
+        json!([{"isbn": ISBN, "record": found}, {"isbn": other}]),
+    );
+    assert!(written["revision"].get("title").is_none());
+    assert_eq!(
+        written["revision"]["editions"],
+        json!([{"id": "first", "label": "初版", "series": [{"isbn": other, "name": "別の版"},
+            {"isbn": ISBN, "name": "THEORY/IN/PRACTICE"}]}])
     );
 }
 

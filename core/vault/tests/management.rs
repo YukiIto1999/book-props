@@ -74,6 +74,8 @@ fn commands_wait_for_unsettled_moves_and_conflict_on_missing_books() {
     assert_eq!(plan(archive, &books), json!({"kind": "pending"}));
     let recover = json!({"action": "recoverMove", "bookId": "source"});
     assert_eq!(plan(recover.clone(), &shelf()), conflict());
+    let elsewhere = [shelf()[0].clone(), moving(book("other", json!([])), None)];
+    assert_eq!(plan(recover.clone(), &elsewhere), conflict());
     let books = [moving(shelf()[0].clone(), None), shelf()[1].clone()];
     assert_eq!(
         plan(recover, &books),
@@ -165,6 +167,7 @@ fn an_added_or_edited_edition_never_shares_an_isbn_with_another_edition() {
     let mut unarchived = renamed;
     unarchived["archivedAt"] = json!(STAMP);
     assert_eq!(edit(unarchived), conflict());
+    assert_eq!(edit(edition("second", "9780262033848")), conflict());
     let mut shared = books.clone();
     shared[1]["editions"] = json!([edition("other", "9780262033848")]);
     let clash = plan(
@@ -449,6 +452,14 @@ fn a_saved_copy_returns_only_to_a_book_of_its_move_while_nothing_holds_it() {
         conflict()
     );
     assert!(!allows(&held[1], &restored["step"]));
+    let mut archived_copy = copy("source");
+    archived_copy["edition"]["archivedAt"] = json!(STAMP);
+    assert_eq!(
+        plan_with(command.clone(), &books, Some(archived_copy)),
+        conflict()
+    );
+    let other = json!({"action": "restoreMoveCopy", "bookId": "source", "editionId": "second"});
+    assert_eq!(plan_with(other, &books, Some(copy("source"))), conflict());
     let mut archived = books;
     archived[0]["archivedAt"] = json!(STAMP);
     assert_eq!(
@@ -470,6 +481,11 @@ fn the_shelf_shows_each_moving_edition_once() {
     assert_eq!(
         settle(vec![moving(shelf()[0].clone(), None), copied.clone()]),
         json!({"moving": true, "books": [{"id": "destination", "hidden": ["first"], "backup": false}]})
+    );
+    let kept = moving(shelf()[0].clone(), Some(edition("first", "9780306406157")));
+    assert_eq!(
+        settle(vec![kept, copied.clone()])["books"],
+        json!([{"id": "destination", "hidden": ["first"], "backup": false}])
     );
     let mut released = moving(shelf()[0].clone(), Some(edition("first", "9780306406157")));
     released["editions"] = json!([]);

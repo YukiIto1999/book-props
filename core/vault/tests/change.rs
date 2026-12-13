@@ -84,6 +84,8 @@ fn a_purchase_key_is_accepted_only_when_well_formed_and_issued_within_the_last_d
     assert!(!admitted("purchase", Some(uppercase)));
     let version_zero = json!({ "clientId": CLIENT, "requestId": "037516ec-8d03-0db4-a13b-1062fbaad566", "issuedAt": NOW });
     assert!(!admitted("purchase", Some(version_zero)));
+    let other_variant = json!({ "clientId": CLIENT, "requestId": "037516ec-8d03-4db4-c13b-1062fbaad566", "issuedAt": NOW });
+    assert!(!admitted("purchase", Some(other_variant)));
     assert!(admitted("setWish", None));
     assert!(admitted("inspect", Some(key(Value::Null))));
 }
@@ -136,6 +138,12 @@ fn a_retried_purchase_replays_its_receipt_and_different_contents_conflict() {
     );
     assert_eq!(
         reconciled(json!([book(json!([]), false)])),
+        json!({"kind": "unknown"})
+    );
+    let mut other_request = receipt(HASH, "book");
+    other_request["requestId"] = json!("137516ec-8d03-4db4-a13b-1062fbaad566");
+    assert_eq!(
+        reconciled(json!([book(json!([other_request]), false)])),
         json!({"kind": "unknown"})
     );
 }

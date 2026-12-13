@@ -59,10 +59,11 @@ fn edition_word(word: &str) -> Option<&str> {
     (numbered || EDITION_WORDS.contains(&inner)).then_some(inner)
 }
 
-/// Where an edition word bracketed at the end of a longer word starts, and the edition it names.
+/// Where an edition word bracketed at the end of a word that is not itself one starts, and the
+/// edition it names.
 fn attached_edition(word: &str) -> Option<(usize, &str)> {
     BRACKETS.iter().find_map(|(open, _)| {
-        let start = word.rfind(*open).filter(|start| *start > 0)?;
+        let start = word.rfind(*open)?;
         edition_word(&word[start..]).map(|edition| (start, edition))
     })
 }
@@ -242,10 +243,63 @@ pub(crate) fn names_revision(label: &str) -> bool {
         )
 }
 
+/// Whether two labels surely name different editions: two different numbers, or the first
+/// edition and one after it. Two revisions without numbers, such as `新版` and `改訂版`, may be one.
 pub(crate) fn distinct_editions(left: &str, right: &str) -> bool {
     let first = edition_number(left);
     let second = edition_number(right);
     matches!((first, second), (Some(a), Some(b)) if a != b)
         || first == Some(1) && names_revision(right)
         || second == Some(1) && names_revision(left)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{distinct_editions, isbn13, names_revision, normalized, same_label, title_key};
+
+    #[test]
+    fn a_label_keeps_one_space_between_its_words() {
+        assert_eq!(normalized(" Ｓecond　  Edition "), "second edition");
+    }
+
+    #[test]
+    fn a_title_key_drops_dashes_and_edition_words_but_keeps_other_words_ending_in_ban() {
+        assert_eq!(title_key("―入門"), title_key("入門"));
+        assert_eq!(title_key("現代の 出版"), "現代の出版");
+        assert_eq!(title_key("現代の 第2版"), "現代の");
+    }
+
+    #[test]
+    fn only_ten_or_thirteen_digit_isbns_with_a_book_prefix_are_isbns() {
+        assert_eq!(isbn13("9780262033848").as_deref(), Some("9780262033848"));
+        assert_eq!(isbn13("978026203384"), None);
+        assert_eq!(isbn13("97802620338480"), None);
+        // 977 is the ISSN prefix: the check digit fits, but the number names a periodical.
+        assert_eq!(isbn13("9770000000003"), None);
+    }
+
+    #[test]
+    fn an_edition_numbered_zero_is_compared_as_written() {
+        assert!(!same_label("第0版", "第00版"));
+        assert!(same_label("第2版", "第02版"));
+    }
+
+    #[test]
+    fn a_revision_is_a_number_above_one_or_a_revision_word() {
+        assert!(names_revision("第2版"));
+        assert!(names_revision("第3版"));
+        assert!(names_revision("新版"));
+        assert!(!names_revision("第1版"));
+        assert!(!names_revision("初版"));
+    }
+
+    #[test]
+    fn editions_differ_by_number_or_as_the_first_and_a_revision() {
+        assert!(distinct_editions("第2版", "第3版"));
+        assert!(distinct_editions("初版", "新版"));
+        assert!(distinct_editions("改訂版", "第1版"));
+        assert!(!distinct_editions("第2版", "第02版"));
+        assert!(!distinct_editions("第2版", "新版"));
+        assert!(!distinct_editions("新版", "改訂版"));
+    }
 }

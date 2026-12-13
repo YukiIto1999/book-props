@@ -268,8 +268,7 @@ pub(crate) fn author_key(entry: &str) -> String {
 }
 
 fn is_life_dates(part: &str) -> bool {
-    !part.is_empty()
-        && part.chars().any(|character| character.is_ascii_digit())
+    part.chars().any(|character| character.is_ascii_digit())
         && part
             .chars()
             .all(|character| character.is_ascii_digit() || matches!(character, '-' | '?' | ' '))

@@ -318,6 +318,11 @@ mod tests {
             tidy_title("具体と抽象〜往復する〜 (新書)"),
             "具体と抽象 : 往復する (新書)"
         );
+        assert_eq!(tidy_title("具体と抽象〜往復〜"), "具体と抽象 : 往復");
+        assert_eq!(
+            tidy_title("Python入門：基礎から応用まで： (新書)"),
+            "Python入門 : 基礎から応用まで (新書)"
+        );
     }
 
     #[test]
@@ -329,6 +334,11 @@ mod tests {
         assert_eq!(tidy_title("1〜3巻セット"), "1〜3巻セット");
         assert_eq!(tidy_title("Tidy First？"), "Tidy First?");
         assert_eq!(tidy_title("―はじめに"), "―はじめに");
+        assert_eq!(tidy_title("：はじめに"), ":はじめに");
+        assert_eq!(tidy_title("10〜30巻セット"), "10〜30巻セット");
+        assert_eq!(tidy_title("まさか〜〜"), "まさか〜〜");
+        assert_eq!(tidy_title("ぼくらの夏――"), "ぼくらの夏――");
+        assert_eq!(tidy_title("(上)"), "(上)");
         assert_eq!(tidy_title("坊っちゃん (上)"), "坊っちゃん (上)");
     }
 }

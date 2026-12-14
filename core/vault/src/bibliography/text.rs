@@ -4,6 +4,8 @@
 //! Full NFKC is not applied to stored text: it would also rewrite characters a title means, such
 //! as circled numbers or `㈱`. Only the width variants that sites spell differently are folded.
 
+use std::num::NonZeroUsize;
+
 use unicode_normalization::UnicodeNormalization;
 
 use crate::text::is_space;
@@ -124,9 +126,10 @@ const fn is_dash(character: char) -> bool {
     matches!(character, '―' | '—' | '─' | '━')
 }
 
-/// Where a subtitle starts and how long its mark is, or where a closing mark ends the title.
+/// Where a subtitle starts and how long its mark is, or where a closing mark ends the title. A
+/// mark has at least one character, so reading past it always moves forward.
 enum Mark {
-    Separator(usize),
+    Separator(NonZeroUsize),
     Closing,
 }
 
@@ -156,16 +159,18 @@ fn mark_at(characters: &[char], index: usize, opened: Option<char>) -> Option<Ma
     let previous = index.checked_sub(1).map(|at| characters[at]);
     let next = characters.get(index + 1).copied();
     match character {
-        WIDE_COLON => Some(Mark::Separator(1)),
-        ':' if previous == Some(' ') || next == Some(' ') => Some(Mark::Separator(1)),
-        dash if is_dash(dash) && !at_end => {
-            let run = characters[index..]
+        WIDE_COLON => Some(Mark::Separator(NonZeroUsize::MIN)),
+        ':' if previous == Some(' ') || next == Some(' ') => {
+            Some(Mark::Separator(NonZeroUsize::MIN))
+        }
+        dash if is_dash(dash) && !at_end => NonZeroUsize::new(
+            characters[index..]
                 .iter()
                 .take_while(|next| is_dash(**next))
-                .count();
-            Some(Mark::Separator(run))
-        }
-        '〜' if previous == Some(' ') && !at_end => Some(Mark::Separator(1)),
+                .count(),
+        )
+        .map(Mark::Separator),
+        '〜' if previous == Some(' ') && !at_end => Some(Mark::Separator(NonZeroUsize::MIN)),
         _ => None,
     }
 }
@@ -198,11 +203,12 @@ pub(crate) fn tidy_title(text: &str) -> String {
     let characters: Vec<char> = tidy(&marked).chars().collect();
     let mut result = String::with_capacity(characters.len() + 4);
     let mut opened = None;
-    let mut index = 0;
-    while index < characters.len() {
-        let character = characters[index];
+    // The characters not read yet; the loop shortens the slice rather than counting a position.
+    let mut rest = characters.as_slice();
+    while let Some((&character, after)) = rest.split_first() {
+        let index = characters.len() - rest.len();
         let mark = if wave_pair(&characters, index) && opened.is_none() {
-            Some(Mark::Separator(1))
+            Some(Mark::Separator(NonZeroUsize::MIN))
         } else {
             mark_at(&characters, index, opened)
         };
@@ -213,10 +219,9 @@ pub(crate) fn tidy_title(text: &str) -> String {
                 result.truncate(kept);
                 result.push_str(SEPARATOR);
                 opened = Some(character);
-                index += length;
-                while characters.get(index) == Some(&' ') {
-                    index += 1;
-                }
+                let following = &rest[length.get()..];
+                let spaces = following.iter().take_while(|next| **next == ' ').count();
+                rest = &following[spaces..];
                 continue;
             }
             _ => result.push(if character == WIDE_COLON {
@@ -225,7 +230,7 @@ pub(crate) fn tidy_title(text: &str) -> String {
                 character
             }),
         }
-        index += 1;
+        rest = after;
     }
     if result.ends_with(SEPARATOR) {
         result.truncate(result.len() - SEPARATOR.len());

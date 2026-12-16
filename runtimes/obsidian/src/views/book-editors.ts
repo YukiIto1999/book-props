@@ -4,6 +4,7 @@ import type { Catalog, StoredBook } from "../catalog/catalog.ts";
 import { optionalField } from "../shared/optional-field.ts";
 import { actionMessage, validDate } from "./management-ui.ts";
 import { isOptionKey } from "./option-keys.ts";
+import { editionLabels, editionState } from "./shelf-fields.ts";
 
 const editionFields = [
   ["label", "版"],
@@ -42,6 +43,8 @@ function normalizeDates(
 }
 
 export class EditionEditor extends Modal {
+  private state: keyof typeof editionLabels;
+
   constructor(
     app: App,
     private readonly catalog: Catalog,
@@ -50,12 +53,12 @@ export class EditionEditor extends Modal {
     private readonly done: () => void,
   ) {
     super(app);
+    this.state = editionState(baseline);
   }
 
   override onOpen(): void {
     this.setTitle(this.baseline ? "版を編集" : "版を追加");
     let isbn = this.baseline?.isbns.join("、") ?? "";
-    let owned = this.baseline?.owned ?? false;
     const metadata: Partial<Record<EditionField, string>> = {};
     new Setting(this.contentEl).setName("ISBN").addText((field) => {
       field.inputEl.setAttribute("aria-label", "ISBN");
@@ -64,14 +67,7 @@ export class EditionEditor extends Modal {
       });
     });
     this.mountMetadata(metadata);
-    new Setting(this.contentEl).setName("所有").addToggle((field) =>
-      field
-        .setTooltip("この版の所有")
-        .setValue(owned)
-        .onChange((value) => {
-          owned = value;
-        }),
-    );
+    this.mountState();
     const status = this.contentEl.createEl("p", { attr: { role: "status" } });
     new Setting(this.contentEl).addButton((button) =>
       button
@@ -111,7 +107,8 @@ export class EditionEditor extends Modal {
             ...metadata,
             id: this.baseline?.id ?? crypto.randomUUID(),
             isbns: normalized.values,
-            owned,
+            owned: this.state === "owned",
+            ...optionalField("wanted", this.state === "wanted" ? true : undefined),
             ...optionalField("archivedAt", this.baseline?.archivedAt),
             ...optionalField("series", series?.length ? series : undefined),
             ...optionalField("predecessors", predecessors?.length ? predecessors : undefined),
@@ -131,6 +128,26 @@ export class EditionEditor extends Modal {
           }
         }),
     );
+  }
+
+  private mountState(): void {
+    const setting = new Setting(this.contentEl).setName("この版の状態");
+    const transfer = this.target.book.wanted && !this.baseline?.wanted;
+    setting.addDropdown((field) => {
+      field.selectEl.setAttribute("aria-label", "この版の状態");
+      field.addOptions(editionLabels);
+      if (this.baseline?.owned || transfer) {
+        field.selectEl.querySelector('option[value="wanted"]')?.setAttribute("disabled", "");
+        setting.setDesc(
+          this.baseline?.owned
+            ? "欲しい本に追加するには、先に「未所持」で保存してください。"
+            : "版未指定の購入希望を移すには「書籍の登録・編集」で「欲しい本に追加」を選んでください。",
+        );
+      }
+      field.setValue(this.state).onChange((value) => {
+        if (isOptionKey(editionLabels, value)) this.state = value;
+      });
+    });
   }
 
   private mountMetadata(metadata: Partial<Record<EditionField, string>>): void {

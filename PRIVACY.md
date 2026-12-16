@@ -12,7 +12,7 @@ On supported product pages (Amazon.co.jp, Rakuten Books, VALUE BOOKS, and BOOKOF
 
 ### Where the data goes
 
-The extension sends the book details only to the Book Props plugin of Obsidian on the same computer, over a local connection to `127.0.0.1` protected by TLS 1.3. The plugin compares them with the notes in your Obsidian vault to show whether you own or want the book and, when you choose to, records a purchase or a wish in that vault. With a purchase, the extension also sends the random identifier of this installation and an identifier of that purchase request. The plugin writes both into the purchase record of the book note, so that a purchase sent again after an interrupted connection is not recorded twice.
+The extension sends the book details only to the Book Props plugin of Obsidian on the same computer, over a local connection to `127.0.0.1` protected by TLS 1.3. The plugin compares them with the notes in your Obsidian vault to show which editions you own or want and, when you choose to, records a purchase or a wish in that vault. With a purchase, the extension also sends the random identifier of this installation and an identifier of that purchase request. The plugin writes both into the purchase record of the book note, so that a purchase sent again after an interrupted connection is not recorded twice.
 
 Book Props sends no data to the developer. The plugin's requests to other services are listed below. It has no analytics, telemetry, advertising, or accounts. Its use of the data the extension reads complies with the [Chrome Web Store User Data Policy](https://developer.chrome.com/docs/webstore/program-policies/policies#protecting_user_privacy), including the [Limited Use](https://developer.chrome.com/docs/webstore/program-policies/limited-use) requirements.
 
@@ -53,7 +53,7 @@ Report questions or concerns as an issue at <https://github.com/YukiIto1999/book
 
 ### データの送り先
 
-読み取った書誌は、同じ端末の Obsidian の Book Props プラグインにだけ、`127.0.0.1` への TLS 1.3 で保護した接続で送る。プラグインは Vault のノートと照らし合わせて、その本を持っているか、欲しい本に登録してあるかを示し、利用者が選んだときに購入や購入希望をその Vault に記録する。購入を記録するときは、この拡張を見分ける無作為な識別子と、その購入の要求の識別子も送る。プラグインはこの二つを本のノートの購入の記録に書き、接続が途切れて送り直した購入を二重に記録しないために使う。
+読み取った書誌は、同じ端末の Obsidian の Book Props プラグインにだけ、`127.0.0.1` への TLS 1.3 で保護した接続で送る。プラグインは Vault のノートと照らし合わせて、どの版を持っているか、どの版が欲しいかを示し、利用者が選んだときに購入や購入希望をその Vault に記録する。購入を記録するときは、この拡張を見分ける無作為な識別子と、その購入の要求の識別子も送る。プラグインはこの二つを本のノートの購入の記録に書き、接続が途切れて送り直した購入を二重に記録しないために使う。
 
 Book Props は開発者にデータを送らない。プラグインが他のサービスに送る内容は後述する。利用状況の分析や送信、広告、アカウントの登録はない。拡張が読み取ったデータの扱いは、[Chrome Web Store のユーザーデータに関するポリシー](https://developer.chrome.com/docs/webstore/program-policies/policies#protecting_user_privacy)と、その [Limited Use](https://developer.chrome.com/docs/webstore/program-policies/limited-use) の要件に従う。
 

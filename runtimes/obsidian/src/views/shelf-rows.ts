@@ -2,7 +2,12 @@ import type { BookRecord, EditionRecord } from "../adapters/note-format/book-rec
 import { customValue, type ShelfEntry, type ShelfRow } from "../catalog/shelf-query.ts";
 import type { FieldKey, ReadingStatus, ShelfTag } from "../core/catalog-core.ts";
 import { chosenStatus } from "./reading-draft.ts";
-import { readingChoices } from "./shelf-fields.ts";
+import {
+  editionLabels,
+  editionState,
+  readingChoices,
+  unspecifiedWishLabel,
+} from "./shelf-fields.ts";
 import type { ShopSearch } from "./shop-searches.ts";
 
 type RowActions = Readonly<{
@@ -20,7 +25,7 @@ type RowActions = Readonly<{
 }>;
 
 /**
- * 所有と購入希望の状態に続けて、本の読書状態を選ぶ欄と、読了なのに読了日がない本の読了日を入れる
+ * 所持と購入希望の状態に続けて、本の読書状態を選ぶ欄と、読了なのに読了日がない本の読了日を入れる
  * 操作を一行に置く。読書状態はその場で保存し、読了日は変えない。
  */
 function drawStates(
@@ -31,9 +36,17 @@ function drawStates(
 ): void {
   const { book } = entry;
   const line = row.createDiv();
-  const owned = editions.filter((edition) => edition.owned).length;
-  const states = [owned ? `所有 ${owned}版` : "所有なし", book.wanted ? "欲しい本" : undefined];
-  line.appendText(`${states.filter(Boolean).join("／")} `);
+  let owned = 0;
+  let wanted = 0;
+  for (const edition of editions) {
+    if (edition.owned) owned++;
+    if (edition.wanted) wanted++;
+  }
+  const states: string[] = [];
+  if (owned) states.push(`所持 ${owned}版`);
+  if (wanted) states.push(`欲しい ${wanted}版`);
+  if (book.wanted) states.push(unspecifiedWishLabel);
+  line.appendText(`${states.join("／") || "未所持"} `);
   const select = line.createEl("select", {
     cls: "dropdown",
     attr: { "aria-label": `「${book.title}」の読書状態` },
@@ -99,10 +112,14 @@ function drawAuthors(row: HTMLElement, book: BookRecord, actions: RowActions): v
   }
 }
 
-function editionSummary(edition: EditionRecord, columns: ReadonlySet<FieldKey>): string {
+function editionSummary(
+  edition: EditionRecord,
+  index: number,
+  columns: ReadonlySet<FieldKey>,
+): string {
   return [
-    columns.has("label") ? (edition.label ?? "版の表記なし") : undefined,
-    edition.owned ? "所有" : "未所有",
+    columns.has("label") ? (edition.label ?? `版 ${index + 1}`) : undefined,
+    editionLabels[editionState(edition)],
     columns.has("isbn") && edition.isbns.length ? `ISBN ${edition.isbns.join("、")}` : undefined,
     columns.has("publishedOn") && edition.publishedOn && `出版日 ${edition.publishedOn}`,
     columns.has("purchasedOn") && edition.purchasedOn && `購入日 ${edition.purchasedOn}`,
@@ -115,9 +132,10 @@ function editionSummary(edition: EditionRecord, columns: ReadonlySet<FieldKey>):
 function drawEdition(
   item: HTMLElement,
   edition: EditionRecord,
+  index: number,
   { columns, showPublisher }: RowActions,
 ): void {
-  item.appendText(editionSummary(edition, columns));
+  item.appendText(editionSummary(edition, index, columns));
   if (columns.has("cover") && edition.cover) item.appendText(` · 表紙: ${edition.cover}`);
   const publisher = edition.publisher;
   if (!columns.has("publisher") || publisher === undefined) return;
@@ -137,7 +155,8 @@ function drawEditions(
 ): void {
   if (!editions.length) return;
   const items = row.createEl("ul");
-  for (const edition of editions) drawEdition(items.createEl("li"), edition, actions);
+  for (const [index, edition] of editions.entries())
+    drawEdition(items.createEl("li"), edition, index, actions);
 }
 
 function drawTags(

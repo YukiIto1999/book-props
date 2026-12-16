@@ -146,10 +146,15 @@ function readEdition(node: unknown, rules: NoteRules): EditionRecord {
   if (!rules.isCanonicalIsbnList(isbns)) {
     return unreadable("版のISBNは、重複しないISBN-13の文字列で指定してください。");
   }
+  const owned = flag(edition.get("owned", true), "版の所持");
+  const wish = edition.get("wanted", true);
+  const wanted = wish !== undefined && flag(wish, "版の購入希望");
+  if (owned && wanted) return unreadable("同じ版の所持と購入希望を両方trueにはできません。");
   const series = readSeries(edition);
   return {
     id: readId(edition.get("id", true), "版"),
-    owned: flag(edition.get("owned", true), "版の所持"),
+    owned,
+    ...optionalField("wanted", wanted || undefined),
     isbns,
     ...optionalField("label", optionalText(edition, "label")),
     ...optionalField("publisher", optionalText(edition, "publisher")),

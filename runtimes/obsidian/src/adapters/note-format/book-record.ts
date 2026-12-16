@@ -11,6 +11,8 @@ export type AuthorRole = Readonly<{ name: string; role: string }>;
 export type EditionRecord = Readonly<{
   id: string;
   owned: boolean;
+  /** この版の購入希望。項目がなければ希望なし。所持とは両立しない。 */
+  wanted?: boolean;
   isbns: readonly string[];
   label?: string;
   publisher?: string;
@@ -56,6 +58,7 @@ export type BookRecord = Readonly<{
   authors: readonly string[];
   authorRoles?: readonly AuthorRole[];
   tags?: readonly string[];
+  /** 版を指定していない従来の購入希望。各版の希望は含めない。 */
   wanted: boolean;
   readingStatus?: ReadingStatus;
   finishedOn?: string;
@@ -77,6 +80,8 @@ export type BookRecord = Readonly<{
 export type BookUpdate = Readonly<{
   wanted: boolean;
   edition?: EditionRecord;
+  /** 購入と同じ書き込みで希望を解除する、他の版のID。 */
+  clearedWishes?: readonly string[];
   receipt?: AppliedPurchase;
   pendingLookup?: string;
   classification?: string;

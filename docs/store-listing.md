@@ -74,9 +74,9 @@ Obsidian のコミュニティディレクトリと Chrome Web Store に申請�
 長い説明：
 
 ```text
-Book Props keeps one Markdown note per book in your vault, with its editions, the copies you own, whether you want it, and your reading status. Look up bibliographic data by ISBN or title in the National Diet Library Search of Japan, or from a supported bookstore product page. Browse and filter your shelf, align titles, authors, and publishers with the National Diet Library records, and create an Obsidian Bases file that lists your books by cover, author, publisher, wish, and reading status.
+Book Props keeps one Markdown note per book in your vault, with the editions you own or want and your reading status. Look up bibliographic data by ISBN or title in the National Diet Library Search of Japan, or from a supported bookstore product page. Browse and filter your shelf, align titles, authors, and publishers with the National Diet Library records, and create an Obsidian Bases file that lists your books by cover, author, publisher, wish, and reading status.
 
-The companion extension for Chrome and other Chromium-based browsers shows on Amazon.co.jp, Rakuten Books, VALUE BOOKS, and BOOKOFF Online product pages whether you already own the book or want it, and records purchases and wishes in your vault.
+On Amazon.co.jp, Rakuten Books, VALUE BOOKS, and BOOKOFF Online, the companion extension for Chrome and other Chromium-based browsers shows whether you own or want the edition on the page or another edition. You can record purchases and wishes in your vault from the extension.
 
 Desktop only (Windows and Linux). The interface is in Japanese.
 ```
@@ -116,7 +116,7 @@ Release の `book-props-chrome-<版>.zip` をアップロードする。直下�
 説明文：
 
 ```text
-Obsidian で管理している蔵書と照らして、書店の商品ページで「この版を所持」「別版を所持」などを表示します。購入希望は「欲しい本に登録済み（版指定なし）」と別の行に表示します。
+書店の商品ページで、Obsidian の蔵書と照らして、持っている版と欲しい版を確認できます。例えば、初版を持っていて第2版が欲しいとき、第2版のページには「欲しい」と「別版所持」が別々の行に出ます。
 
 ・対応サイト：Amazon.co.jp、楽天ブックス、バリューブックス、BOOKOFF オンライン
 ・ポップアップから、購入や購入希望を Obsidian の Vault に記録できます
@@ -129,7 +129,7 @@ Obsidian で管理している蔵書と照らして、書店の商品ページ�
 ・読み取るページ：上の四つのサイトの商品ページだけです。ほかのページ、閲覧履歴、フォームの入力、サイトのアカウント情報は読み取りません。
 ・読み取る内容：ページのアドレスと、本の書名、著者、ISBN、版の表記、出版社、発行日、表紙画像のアドレスです。ページのアドレスは、対応する商品ページかを見分けるために拡張の中だけで使います。
 ・送り先：書誌は、同じパソコンで動く Obsidian の Book Props プラグインにだけ、パソコンの中で完結する接続で送ります。購入を記録するときは、二重に記録しないための識別子も一緒に送ります。登録後、プラグインは書誌を補うため ISBN を国立国会図書館サーチに、旧版の照会を有効にした場合は版元ドットコムにも送ります。照合だけではどちらにも送りません。開発者への送信や広告はありません。
-・使い道：その本を持っているか、欲しい本に登録してあるかを表示するためと、ポップアップで選んだときに購入や購入希望を Vault に記録するためです。
+・使い道：どの版を持っているか、どの版が欲しいかを表示するためと、ポップアップで選んだときに購入や購入希望を Vault に記録するためです。
 ・同意：拡張を入れると設定画面が開き、この内容を示します。「同意して使い始める」を押すまで、拡張は商品ページを読み取らず、Obsidian にも接続しません。同意は設定画面の「同意を取り消す」でいつでも取り消せます。
 
 Book Props は、Obsidian や各書店が提供・承認したものではありません。
@@ -143,7 +143,7 @@ Book Props は、Obsidian や各書店が提供・承認したものではあり
 
 | 項目                     | 入力                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 単一用途の説明           | 対応する書店の商品ページで、利用者の Obsidian Vault にある蔵書の記録と照らして、その本の所持と購入希望を表示し、利用者が選んだときに記録する。                                                                                                                                                                                                                                                                                               |
+| 単一用途の説明           | 対応する書店の商品ページで、利用者の Obsidian Vault にある蔵書の記録と照らして、版ごとの所持と購入希望を表示し、利用者が選んだときに記録する。 |
 | `storage` の理由         | データの扱いへの利用者の同意の記録（同意した説明の版と日時）、選んだ接続用フォルダの情報、結果をまだ確認できていない購入の記録、Obsidian との期限付きセッション、この拡張の識別子を、拡張専用の保存領域に置くため。                                                                                                                                                                                                                          |
 | `contextMenus` の理由    | 商品ページの右クリックメニューから、所持と購入希望を確かめ直すため。                                                                                                                                                                                                                                                                                                                                                                         |
 | ホストへのアクセスの理由 | 利用者が拡張の設定画面で同意した後に、対応する四つの書店の商品ページから、ページのアドレスと、書名、著者、ISBN などの書誌を読み取るため。Amazon.co.jp とバリューブックスは商品ページのアドレスの形が一つに決まらず、Amazon はページを読み込み直さずに別の商品へ移るため、サイト全体で読み込み、アドレスが商品ページの形のときだけ読み取る。ほかのサイトでは動かない。                                                                        |
@@ -167,7 +167,7 @@ Needs the Book Props plugin in desktop Obsidian 1.13.7+ on the same PC.
 1. From github.com/YukiIto1999/book-props/releases/latest get book-props-<version>.zip; copy obsidian/main.js and manifest.json to <vault>/.obsidian/plugins/book-props/, enable it.
 2. Settings > Book Props: enter a folder in 書籍フォルダ, press 適用, then 接続を始める.
 3. In the extension settings press 同意して使い始める, then 接続用フォルダを選ぶ, pick <home>/Book Props/<vault>.
-4. Open books.rakuten.co.jp/rb/11753651/; popup shows 未所有. UI is Japanese.
+4. Open books.rakuten.co.jp/rb/11753651/; popup shows 未所持. UI is Japanese.
 ```
 
 ## Microsoft Edge アドオン

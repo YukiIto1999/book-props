@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { observed } from "./page-stubs.mjs";
 import { install, vaultClient } from "./vault-storage.mjs";
 
 const origin = "https://bp-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.localhost:4242";
@@ -69,10 +70,10 @@ void test("a remembered Vault issues a fresh session after expiration without re
   const { sent, send } = plugin((body) =>
     body.action === "pair"
       ? { kind: "paired", token: secondToken, expiresAt: Date.now() + 60_000, scope }
-      : { kind: "observed", ownership: "unowned", wanted: false },
+      : observed("unowned", false),
   );
   const inspect = { action: "inspect", product: { title: "別の本" } };
-  assert.deepEqual(await send(inspect), { kind: "observed", ownership: "unowned", wanted: false });
+  assert.deepEqual(await send(inspect), observed("unowned", false));
   assert.deepEqual(sent, [
     { origin, anchor, body: { action: "pair", code }, token: undefined },
     { origin, anchor, body: inspect, token: secondToken },

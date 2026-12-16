@@ -7,7 +7,16 @@ globalThis.window ??= globalThis;
 
 export const productUrl = "https://www.amazon.co.jp/dp/4000000000";
 export const book = { title: "吾輩は猫である", authors: ["夏目漱石"], isbns: ["9784101010014"] };
-export const observed = (ownership, wanted) => ({ kind: "observed", ownership, wanted });
+export const observed = (ownership, wanted, extra = {}) => ({
+  kind: "observed",
+  ownership,
+  wanted,
+  unknownWish: false,
+  unspecifiedWish: false,
+  otherOwned: ownership === "otherEdition",
+  otherWanted: false,
+  ...extra,
+});
 export const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 /** Waits until `ready` holds; the worker's digests finish outside the microtask queue. */
@@ -53,9 +62,9 @@ export function stubWorker({
       return answer.promise;
     },
     hasPending: async () => false,
-    changeBook: () => {
+    changeBook: (action) => {
       const save = Promise.withResolvers();
-      saves.push(save);
+      saves.push({ ...save, action });
       if (reply) save.resolve(changed);
       return save.promise;
     },

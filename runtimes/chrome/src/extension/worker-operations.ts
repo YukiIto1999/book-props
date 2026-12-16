@@ -60,6 +60,22 @@ const refusedReply: Reply = consentRequired;
 const refusedPage: PageState = { supported: false, pending: false, reply: consentRequired };
 const refusedStatus: ConnectionStatus = { configured: undefined, state: "consentRequired" };
 
+// Of the book, the popup gets only the title and authors the page gave.
+async function popupState(active: ActivePage, pending: boolean, reply: Reply): Promise<PageState> {
+  const { title, authors } = active.product ?? {};
+  const book = active.product && {
+    ...(title ? { title } : {}),
+    ...(authors ? { authors } : {}),
+  };
+  return {
+    supported: Boolean(active.url),
+    ...(book ? { book } : {}),
+    page: await pageKey(active),
+    pending,
+    reply,
+  };
+}
+
 /** The worker's operations; until the user consents, none of them asks a tab or the Vault. */
 export function workerOperations({
   client,
@@ -93,19 +109,7 @@ export function workerOperations({
         const active = await tabs.active();
         const pending = await client.hasPending();
         const reply = await inspectTab(active.tabId, active.product);
-        // Of the book, the popup gets only the title and authors the page gave.
-        const { title, authors } = active.product ?? {};
-        const book = active.product && {
-          ...(title ? { title } : {}),
-          ...(authors ? { authors } : {}),
-        };
-        return {
-          supported: Boolean(active.url),
-          ...(book ? { book } : {}),
-          page: await pageKey(active),
-          pending,
-          reply,
-        };
+        return popupState(active, pending, reply);
       }, refusedPage),
     open: (page) =>
       agreed(async () => {
@@ -124,8 +128,15 @@ export function workerOperations({
         const claim = active.tabId === undefined ? undefined : badges.claim(active.tabId);
         const outcome = await client.changeBook(kind, active.product);
         const saved = outcome.kind === "saved" || outcome.kind === "replayed";
-        if (saved && claim && (await consent.given()) && claim.current())
-          await inspectFor(claim, active.product).catch(() => undefined);
+        if (
+          claim &&
+          (saved || outcome.kind === "observed") &&
+          (await consent.given()) &&
+          claim.current()
+        ) {
+          if (outcome.kind === "observed") await claim.mark(outcome);
+          else await inspectFor(claim, active.product).catch(() => undefined);
+        }
         return outcome;
       }, refusedReply),
     reconcile: () => agreed(client.reconcilePending, refusedReply),
@@ -138,7 +149,9 @@ export function workerOperations({
       if (!(await consent.given())) return disclose();
       const page = await tabs.inTab(tabId);
       if (page.url !== url) return;
-      await tabs.show(tabId, url, await inspectTab(tabId, page.product));
+      const claim = badges.claim(tabId);
+      const reply = await inspectFor(claim, page.product);
+      if (claim.current()) await tabs.show(tabId, url, reply);
     },
     unmark: badges.clear,
     async consentChanged() {

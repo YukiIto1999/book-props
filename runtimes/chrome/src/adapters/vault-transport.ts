@@ -1,5 +1,6 @@
 import {
   connectionOrigin,
+  encodeEnvelope,
   endpoint,
   maxReplyBytes,
   maxRequestBytes,
@@ -103,7 +104,7 @@ export const exchange: Exchange = async (peer, request, token, signal) => {
   const { host, hostname } = new URL(origin);
   await (wasm ??= initialize({ module_or_path: chrome.runtime.getURL("vault_tls_bg.wasm") }));
   signal?.throwIfAborted();
-  const plaintext = encoder.encode(`${JSON.stringify({ request, token })}\n`);
+  const plaintext = encoder.encode(`${JSON.stringify(encodeEnvelope(request, token))}\n`);
   const events = new AbortController();
   let socket: WebSocket | undefined;
   let channel: ReturnType<VaultTrust["connect"]> | undefined;

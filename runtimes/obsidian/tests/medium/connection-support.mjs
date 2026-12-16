@@ -6,6 +6,7 @@ import { connect as openTls } from "node:tls";
 import {
   connectionFile,
   decodeConnectionCard,
+  encodeEnvelope,
   endpoint,
   pairingChallenge,
   pairingProofFile,
@@ -42,7 +43,7 @@ export async function post(connection, anchor, input, options = {}) {
       tls.once("error", reject);
       transport.once("error", reject);
       tls.once("secureConnect", () => {
-        tls.write(`${JSON.stringify({ request: input, token: options.token })}\n`);
+        tls.write(`${JSON.stringify(encodeEnvelope(input, options.token))}\n`);
       });
       let reply = "";
       tls.setEncoding("utf8");

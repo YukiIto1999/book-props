@@ -202,8 +202,11 @@ fn a_new_purchase_creates_a_book_with_its_edition_and_receipt() {
         "title": "\u{feff} 新しい本\u{3000}", "authors": ["著者"], "isbns": ["978-0-262-03384-8"],
         "label": "", "details": {"publisher": "出版社", "cover": ""}
     });
-    let planned = purchase(product, json!([]), None);
-    let edition = json!({"id": "new-edition", "owned": true, "isbns": ["9780262033848"],
+    let mut planned = purchase(product.clone(), json!([]), None);
+    let revision = planned["revision"].as_str().expect("revision");
+    assert_eq!(purchase(product, json!([]), Some(revision)), planned);
+    planned.as_object_mut().expect("write").remove("revision");
+    let edition = json!({"id": "new-edition", "owned": true, "wanted":false, "isbns": ["9780262033848"],
         "publisher": "出版社"});
     let applied = json!({"requestId": REQUEST, "clientId": CLIENT, "inputHash": HASH,
         "appliedAtMs": NOW, "bookId": "new-book", "editionId": "new-edition"});
@@ -211,7 +214,6 @@ fn a_new_purchase_creates_a_book_with_its_edition_and_receipt() {
         planned,
         json!({
             "kind": "write",
-            "revision": r#"["createBook",null,null,false,null]"#,
             "bookId": "new-book",
             "editionId": "new-edition",
             "change": {"wanted": false, "edition": edition, "receipt": applied},
@@ -226,9 +228,14 @@ fn a_new_purchase_creates_a_book_with_its_edition_and_receipt() {
         None,
         None,
     );
-    assert_eq!(wish["change"], json!({"wanted": true}));
-    assert_eq!(wish["newBook"]["editions"], json!([]));
-    assert!(wish.get("editionId").is_none());
+    assert_eq!(wish["newBook"]["wanted"], false);
+    assert_eq!(
+        wish["newBook"]["editions"],
+        json!([{
+            "id":"new-edition","owned":false,"wanted":true,"isbns":[]
+        }])
+    );
+    assert_eq!(wish["editionId"], "new-edition");
 }
 
 #[test]
@@ -236,14 +243,14 @@ fn a_wish_keeps_the_isbn_of_its_page_as_an_unowned_edition_without_a_purchase() 
     let product = json!({"title": "欲しい本", "authors": ["誰か"], "isbns": ["978-0-262-03384-8"],
         "details": {"publisher": "出版社", "purchasedOn": "2025-11-25", "purchasedFrom": "書店"}});
     let wish = change("setWish", product.clone(), json!([]), None, None);
-    let edition = json!({"id": "new-edition", "owned": false, "isbns": ["9780262033848"],
+    let edition = json!({"id": "new-edition", "owned": false, "wanted":true, "isbns": ["9780262033848"],
         "publisher": "出版社"});
     assert_eq!(wish["editionId"], "new-edition");
-    assert_eq!(wish["change"], json!({"wanted": true, "edition": edition}));
+    assert_eq!(wish["change"], json!({"wanted": false, "edition": edition}));
     assert_eq!(wish["newBook"]["editions"], json!([edition]));
 
-    let stored = json!([{"id": "book", "title": "別の書名", "authors": ["別の名"], "wanted": true,
-        "editions": [{"id": "new-edition", "owned": false, "isbns": ["9780262033848"]}],
+    let stored = json!([{"id": "book", "title": "別の書名", "authors": ["別の名"], "wanted": false,
+        "editions": [{"id": "new-edition", "owned": false, "wanted":true, "isbns": ["9780262033848"]}],
         "appliedPurchases": []}]);
     let again = change("setWish", product.clone(), stored.clone(), None, None);
     assert_eq!(again["kind"], "observed");
@@ -257,28 +264,138 @@ fn a_wish_keeps_the_isbn_of_its_page_as_an_unowned_edition_without_a_purchase() 
 }
 
 #[test]
-fn a_wish_change_that_leaves_the_book_as_stored_writes_nothing() {
-    let wanted = json!([book(json!([]), false)]);
-    let named = json!({"title": "設計入門", "authors": ["山田 太郎"]});
-    let again = change("setWish", named.clone(), wanted.clone(), None, None);
-    assert_eq!(again["kind"], "observed");
-    assert_eq!(again["outcome"]["wanted"], true);
-
-    let mut unwanted = wanted.clone();
-    unwanted[0]["wanted"] = json!(false);
-    let cleared = change("clearWish", named.clone(), unwanted.clone(), None, None);
-    assert_eq!(cleared["kind"], "observed");
-    assert_eq!(cleared["outcome"]["wanted"], false);
+fn a_wish_change_that_leaves_the_edition_as_stored_writes_nothing() {
+    let mut books = json!([book(json!([]), false)]);
+    books[0]["wanted"] = json!(false);
+    let owned = json!({"isbns": ["9780306406157"]});
+    let page = json!({"isbns": ["9780201633610"]});
     assert_eq!(
-        change("setWish", named.clone(), unwanted, None, None)["change"],
-        json!({"wanted": true})
+        change("setWish", owned, books.clone(), None, None)["kind"],
+        "observed"
     );
-
-    let mut classified = named;
+    assert_eq!(
+        change("clearWish", page.clone(), books.clone(), None, None)["kind"],
+        "observed"
+    );
+    let added = change("setWish", page.clone(), books.clone(), None, None);
+    assert_eq!(added["change"]["edition"]["wanted"], true);
+    assert_eq!(added["change"]["edition"]["owned"], false);
+    books[0]["editions"][1]["wanted"] = json!(true);
+    for action in ["setWish", "cancelOwnership"] {
+        let same = change(action, page.clone(), books.clone(), None, None);
+        assert_eq!(same["kind"], "observed");
+        assert_eq!(same["outcome"]["wanted"], true);
+    }
+    let mut classified = page;
     classified["classification"] = json!("007.64");
-    let filled = change("setWish", classified, wanted, None, None);
-    assert_eq!(filled["kind"], "write");
+    let filled = change("setWish", classified, books, None, None);
     assert_eq!(filled["change"]["classification"], "007.64");
+    assert_eq!(filled["change"]["edition"]["wanted"], true);
+}
+
+#[test]
+fn unassigned_wishes_are_not_implicitly_attributed_to_an_edition() {
+    let books = json!([book(json!([]), false)]);
+    let page = json!({"isbns":["9780201633610"]});
+    let run = |action| change(action, page.clone(), books.clone(), None, None);
+    assert_eq!(run("clearWish")["kind"], "observed");
+    assert_eq!(
+        run("clearUnspecifiedWish")["change"],
+        json!({"wanted":false})
+    );
+    let assigned = run("setWish");
+    assert_eq!(assigned["change"]["wanted"], false);
+    assert_eq!(assigned["change"]["edition"]["wanted"], true);
+    assert_eq!(run("recordOwnership")["change"]["wanted"], true);
+    assert_eq!(purchase(page, books, None)["change"]["wanted"], false);
+}
+
+fn wished_pair() -> Value {
+    let mut books = json!([book(json!([]), false)]);
+    books[0]["wanted"] = json!(false);
+    let pair = &mut books[0]["editions"];
+    pair[0]["owned"] = json!(false);
+    pair[0]["wanted"] = json!(true);
+    pair[1]["wanted"] = json!(true);
+    pair[1]["label"] = json!("第２版");
+    books
+}
+
+#[test]
+fn only_buying_a_wanted_newer_edition_satisfies_an_older_wish() {
+    let books = wished_pair();
+    for index in [0, 1] {
+        let page = json!({"isbns":books[0]["editions"][index]["isbns"]});
+        for action in ["purchase", "recordOwnership", "clearWish"] {
+            let plan = change(action, page.clone(), books.clone(), None, None);
+            let applied = &plan["change"];
+            assert_eq!(applied["edition"]["wanted"], false);
+            assert_eq!(applied["edition"]["owned"], action != "clearWish");
+            if action == "purchase" && index == 1 {
+                assert_eq!(applied["clearedWishes"], json!(["first"]));
+            } else {
+                assert!(applied.get("clearedWishes").is_none());
+            }
+        }
+    }
+    let page = json!({"isbns":["9780201633610"]});
+    let mut not_requested = books.clone();
+    not_requested[0]["editions"][1]["wanted"] = json!(false);
+    assert!(
+        purchase(page.clone(), not_requested, None)["change"]
+            .get("clearedWishes")
+            .is_none()
+    );
+    let mut archived = books;
+    archived[0]["editions"][0]["archivedAt"] = json!("2026-01-02");
+    assert!(
+        purchase(page, archived, None)["change"]
+            .get("clearedWishes")
+            .is_none()
+    );
+}
+
+#[test]
+fn dates_do_not_establish_order_and_conflicting_evidence_preserves_wishes() {
+    let mut books = wished_pair();
+    let page = json!({"isbns":["9780201633610"]});
+    let clears = |books: &Value| {
+        let bought = purchase(page.clone(), books.clone(), None);
+        assert_eq!(bought["change"]["edition"]["owned"], true);
+        bought["change"]["clearedWishes"].clone()
+    };
+    books[0]["editions"][0]["details"]["publishedOn"] = json!("2022-01-01");
+    books[0]["editions"][1]["details"] = json!({"publishedOn":"2025-06-01"});
+    books[0]["editions"][1]["label"] = json!("新版");
+    assert_eq!(clears(&books), Value::Null);
+    books[0]["editions"][1]["predecessors"] =
+        json!([{"isbn":"9780201633610","previous":"9780306406157"}]);
+    assert_eq!(clears(&books), json!(["first"]));
+    books[0]["editions"][0]["label"] = json!("第三版");
+    books[0]["editions"][1]["label"] = json!("第2版");
+    assert_eq!(clears(&books), Value::Null);
+    books[0]["editions"][0]["label"] = json!("初版");
+    books[0]["editions"][0]["predecessors"] =
+        json!([{"isbn":"9780306406157","previous":"9780201633610"}]);
+    assert_eq!(clears(&books), Value::Null);
+}
+
+#[test]
+fn a_change_in_which_wishes_would_be_removed_conflicts_before_writing() {
+    let mut books = wished_pair();
+    let page = json!({"isbns":["9780201633610"]});
+    let original = purchase(page.clone(), books.clone(), None);
+    let expected = original["revision"].as_str().expect("revision");
+    for index in [0, 1] {
+        books[0]["editions"][index]["wanted"] = json!(false);
+        assert_eq!(
+            purchase(page.clone(), books.clone(), Some(expected))["kind"],
+            "conflict"
+        );
+        books[0]["editions"][index]["wanted"] = json!(true);
+    }
+    books[0]["editions"][1]["label"] = json!("増補版");
+    assert_eq!(purchase(page, books, Some(expected))["kind"], "conflict");
 }
 
 #[test]
@@ -294,7 +411,7 @@ fn an_edition_word_in_a_store_title_labels_the_edition_it_records() {
     assert_eq!(wish["bookId"], "book");
     assert_eq!(
         wish["change"],
-        json!({"wanted": true, "edition": {"id": "new-edition", "owned": false,
+        json!({"wanted": false, "edition": {"id": "new-edition", "owned": false, "wanted":true,
             "isbns": ["9784815631338"], "label": "第3版"}})
     );
 
@@ -321,12 +438,11 @@ fn buying_a_stored_edition_fills_only_blank_values_and_records_the_receipt() {
     let books = json!([book(json!([]), false)]);
     let first = purchase(product.clone(), books.clone(), None);
     let revision = first["revision"].as_str().expect("revision").to_owned();
-    assert_eq!(revision, r#"["update","book","second",true,false]"#);
     let fresh = purchase(product.clone(), books, Some(&revision));
     assert_eq!(first, fresh);
     assert_eq!(
         fresh["change"]["edition"],
-        json!({"id": "second", "owned": true, "isbns": ["9780201633610", "9780131103627"],
+        json!({"id": "second", "owned": true, "wanted":false, "isbns": ["9780201633610", "9780131103627"],
             "publisher": "別の社", "purchasedOn": "2025-11-25"})
     );
     assert_eq!(fresh["change"]["wanted"], false);

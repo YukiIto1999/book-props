@@ -50,13 +50,22 @@ void test("an unrelated body edit is kept, and a lost response is resolved witho
   assert.deepEqual(await catalog.execute(operation), { kind: "unknown" });
   assert.ok(notes.get(row).endsWith("保存直前の追記\n"));
   files.process = process;
-  assert.equal((await catalog.execute({ action: "setWish", product })).kind, "saved");
+  const newer = { ...product, label: "第3版", isbns: ["9784873115658"] };
+  assert.equal((await catalog.execute({ action: "setWish", product: newer })).kind, "saved");
   const before = notes.get(row);
   assert.equal((await catalog.reconcile(operation)).kind, "replayed");
   assert.equal((await catalog.execute(operation)).kind, "replayed");
   assert.equal(notes.get(row), before);
-  assert.equal(readBookNote(before).book.wanted, true);
-  assert.equal(readBookNote(before).book.editions.length, 2);
+  const { book } = readBookNote(before);
+  assert.equal(book.wanted, false);
+  assert.deepEqual(
+    book.editions.map(({ label, wanted }) => [label, wanted ?? false]),
+    [
+      ["初版", false],
+      ["第2版", false],
+      ["第3版", true],
+    ],
+  );
   assert.deepEqual(await catalog.reconcile({ ...operation, product: first }), { kind: "conflict" });
 });
 
@@ -237,7 +246,8 @@ void test("archive and restore affect lookup without overwriting the record or l
   const inspect = () => catalog.execute({ action: "inspect", product: first });
   const hiddenEdition = await inspect();
   assert.equal(hiddenEdition.outcome.ownership, "unowned");
-  assert.equal(hiddenEdition.outcome.wanted, true);
+  assert.equal(hiddenEdition.outcome.wanted, false);
+  assert.equal(hiddenEdition.outcome.unspecifiedWish, true);
   const before = notes.get(row);
   assert.equal(
     (await catalog.execute({ action: "purchase", product: first, purchase: key() })).kind,
@@ -254,6 +264,7 @@ void test("archive and restore affect lookup without overwriting the record or l
   const hiddenBook = await inspect();
   assert.equal(hiddenBook.outcome.ownership, "unowned");
   assert.equal(hiddenBook.outcome.wanted, false);
+  assert.equal(hiddenBook.outcome.unspecifiedWish, false);
   assert.equal(await catalog.manage({ action: "restore", bookId: book.id }), "saved");
-  assert.equal((await inspect()).outcome.wanted, true);
+  assert.equal((await inspect()).outcome.unspecifiedWish, true);
 });

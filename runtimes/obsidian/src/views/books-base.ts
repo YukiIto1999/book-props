@@ -20,6 +20,13 @@ const publishers = `${editions}.filter(value.publisher && ${current}).map(value.
 const readingStatus = 'note["book-reading-status"]';
 const section = 'note["book-ndc-section"]';
 
+/** 先に現役の版に絞り、名前もISBNもない版には状態を問わず同じ通し番号を使う。 */
+function editionNames(state: "owned" | "wanted"): string {
+  const name =
+    'if(value.label, value.label, if(value.isbns.length > 0, value.isbns[0], "版 " + (index + 1).toString()))';
+  return `${editions}.filter(${current}).map(if(value.${state}, ${name}, "")).filter(value != "").join("、")`;
+}
+
 /** 読書状態の値を本棚と同じ表示名に変える。未設定や知らない値は「未設定」にする。 */
 const readingFormula = Object.entries(readingLabels).reduceRight(
   (otherwise, [value, label]) =>
@@ -68,7 +75,7 @@ function table({ classification, byNumber = false }: Columns): string {
       - formula.reading
       - book-finished-on
       - formula.owned
-      - book-wanted
+      - formula.wanted
       - tags
     sort:
 ${sort}
@@ -134,8 +141,7 @@ ${table(bySection)}
     name: 欲しい本
     filters:
       and:
-        - note["book-wanted"]
-        - ${quoted("!formula.owned")}
+        - formula.wanted.isTruthy()
 ${table(bySection)}
   - type: table
     name: 読書状態別
@@ -172,7 +178,8 @@ formulas:
   cover: if(${withCover}.length > 0, ${withCover}[0].cover, "#c8c2b4")
   publishers: if(${publishers}.length > 0, ${publishers}.join("・"), "出版社なし")
   first_author: if(note["book-authors"], note["book-authors"][0], "著者なし")
-  owned: ${editions}.filter(value.owned && ${current}).length > 0
+  owned: ${editionNames("owned")}
+  wanted: ${quoted(`[${editionNames("wanted")}, if(note["book-wanted"], "版未指定", "")].filter(value != "").join("、")`)}
   reading: ${readingFormula}
   ndc_section: ${quoted(named(section))}
   ndc_subsection: ${quoted(named('note["book-ndc-subsection"]'))}
@@ -199,8 +206,8 @@ properties:
   note.book-finished-on:
     displayName: 読了日
   formula.owned:
-    displayName: 所有
-  note.book-wanted:
+    displayName: 所持
+  formula.wanted:
     displayName: 欲しい
   note.tags:
     displayName: タグ

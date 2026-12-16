@@ -2,8 +2,8 @@
 
 use crate::bibliography::before_known_series;
 use crate::identity::{
-    canonical_isbns, distinct_editions, names_revision, normalized, same_authors, same_label,
-    title_key,
+    canonical_isbns, distinct_editions, edition_number, names_revision, normalized, same_authors,
+    same_label, title_key,
 };
 use crate::model::{
     Action, Book, CatalogRequest, Decision, Edition, EditionPatch, Outcome, Ownership, Product,
@@ -167,11 +167,6 @@ const fn creates_book(action: Action) -> bool {
     )
 }
 
-/// Whether the action may record the product as an edition its book does not hold yet.
-const fn creates_edition(action: Action) -> bool {
-    matches!(action, Action::Purchase | Action::RecordOwnership)
-}
-
 /// The ids of the books the user may pick: an archived book takes no product.
 fn unarchived_ids<'a>(books: impl IntoIterator<Item = &'a Book>) -> Vec<String> {
     books
@@ -190,22 +185,13 @@ fn insufficient_evidence(books: &[Book], action: Action) -> Decision {
     }
 }
 
-/// The outcome when no stored book is the product. A wish records the product as an unowned
-/// edition when it has an ISBN, so the book stays identifiable by that ISBN after its title and
-/// authors change.
+/// A new book starts with the edition the user wants or owns, even without an ISBN.
 fn unknown_book(request: &CatalogRequest, product: &Product, isbns: Vec<String>) -> Outcome {
     let action = request.action;
     let decision = match action {
         _ if !creates_book(action) => Decision::None,
         _ if product.title.trim().is_empty() => insufficient_evidence(&request.books, action),
-        Action::SetWish => Decision::CreateBook {
-            wanted: true,
-            record_edition: !isbns.is_empty(),
-        },
-        _ => Decision::CreateBook {
-            wanted: false,
-            record_edition: true,
-        },
+        _ => Decision::CreateBook,
     };
     Outcome {
         ownership: Ownership::Unowned,
@@ -231,15 +217,16 @@ impl<'a> Evidence<'a> {
     fn outcome(self) -> Outcome {
         let book = self.book;
         let action = self.request.action;
-        let wish_action = matches!(action, Action::SetWish | Action::ClearWish);
         let selected = self
             .request
             .selection
             .as_ref()
-            .filter(|_| !wish_action)
             .and_then(|selection| selection.edition_id.as_deref());
         let Ok(edition) = self.edition(selected) else {
-            return self.undetermined(wish_action);
+            return Outcome {
+                book_id: Some(book.id.clone()),
+                ..Outcome::undetermined(Decision::ConflictingEvidence)
+            };
         };
         let active: Vec<_> = book
             .editions
@@ -255,16 +242,33 @@ impl<'a> Evidence<'a> {
             }
             None => EditionMatch::Uncertain,
         };
-        let ownership = matched.ownership(&active);
-        let decision = decision(action, self.product, book, matched, &active, &self.isbns);
-        Outcome {
-            ownership,
-            wanted: book.wanted,
+        let mut outcome = Outcome {
+            ownership: matched.ownership(&active),
+            wanted: edition.is_some_and(|item| item.wanted),
+            unspecified_wish: book.wanted,
             book_id: Some(book.id.clone()),
-            edition_id: edition.map(|edition| edition.id.clone()),
-            decision,
+            edition_id: edition.map(|item| item.id.clone()),
+            decision: decision(action, self.product, book, &matched, &active, &self.isbns),
             isbns: self.isbns,
+            ..Outcome::undetermined(Decision::None)
+        };
+        if matches!(matched, EditionMatch::Uncertain) {
+            outcome.unknown_wish = active.iter().any(|item| item.wanted);
+        } else {
+            for (index, item) in active.iter().enumerate() {
+                if edition.is_some_and(|current| current.id == item.id) {
+                    continue;
+                }
+                if item.owned {
+                    outcome.other_owned.push(edition_name(item, index, &active));
+                } else if item.wanted {
+                    outcome
+                        .other_wanted
+                        .push(edition_name(item, index, &active));
+                }
+            }
         }
+        outcome
     }
 
     fn visible(&self, edition: &Edition) -> bool {
@@ -341,19 +345,23 @@ impl<'a> Evidence<'a> {
             })
             .ok_or(Ambiguous)
     }
+}
 
-    fn undetermined(&self, wish_action: bool) -> Outcome {
-        let plan = if wish_action {
-            wish_change(self.book, self.request.action == Action::SetWish)
-        } else {
-            Decision::ConflictingEvidence
-        };
-        Outcome {
-            wanted: self.book.wanted,
-            book_id: Some(self.book.id.clone()),
-            ..Outcome::undetermined(plan)
-        }
+/// Two editions may carry the same label. Prefer an ISBN over an ambiguous display name.
+fn edition_name(edition: &Edition, index: usize, active: &[&Edition]) -> String {
+    if let Some(label) = edition.label.as_deref().map(str::trim)
+        && !label.is_empty()
+        && !active.iter().any(|other| {
+            other.id != edition.id && other.label.as_deref().map(str::trim) == Some(label)
+        })
+    {
+        return label.to_owned();
     }
+    edition
+        .isbns
+        .first()
+        .cloned()
+        .unwrap_or_else(|| format!("版 {}", index + 1))
 }
 
 /// Failing to find a recorded edition is not proof that the product is a new one.
@@ -378,58 +386,84 @@ fn decision(
     action: Action,
     product: &Product,
     book: &Book,
-    matched: EditionMatch<'_>,
+    matched: &EditionMatch<'_>,
     editions: &[&Edition],
     isbns: &[String],
 ) -> Decision {
-    let after = match action {
-        Action::Inspect => return Decision::None,
-        Action::Purchase | Action::ClearWish => false,
-        Action::SetWish => true,
-        Action::RecordOwnership | Action::CancelOwnership => book.wanted,
-    };
-    // A wish names no edition, but its ISBN is what identifies the book once the library rewrites
-    // its title and authors, and its label tells a later edition from those the book holds: the
-    // product is kept as an unowned edition wherever a purchase would add it without asking.
-    if matches!(matched, EditionMatch::New)
-        && (creates_edition(action) || action == Action::SetWish && !isbns.is_empty())
-    {
-        return Decision::AddEdition {
-            wanted_before: book.wanted,
-            wanted_after: after,
-        };
-    }
-    if matches!(action, Action::SetWish | Action::ClearWish) {
-        return wish_change(book, after);
-    }
-    if let EditionMatch::Recorded(edition) = matched {
-        return Decision::Update {
-            wanted_before: book.wanted,
-            wanted_after: after,
-            owned_before: Some(edition.owned),
-            owned_after: Some(action != Action::CancelOwnership),
-            edition_patch: if matches!(action, Action::Purchase | Action::RecordOwnership) {
-                edition_patch(edition, product, isbns)
-            } else {
-                None
+    match action {
+        Action::Inspect => Decision::None,
+        Action::ClearUnspecifiedWish if book.wanted => Decision::ClearUnspecifiedWish,
+        Action::ClearUnspecifiedWish => Decision::None,
+        _ => match matched {
+            EditionMatch::New if creates_book(action) => Decision::AddEdition,
+            EditionMatch::New => Decision::None,
+            EditionMatch::Uncertain => Decision::ChooseEdition {
+                edition_ids: editions.iter().map(|edition| edition.id.clone()).collect(),
+                new_edition: creates_book(action),
             },
-        };
-    }
-    Decision::ChooseEdition {
-        edition_ids: editions.iter().map(|edition| edition.id.clone()).collect(),
-        new_edition: creates_edition(action),
+            EditionMatch::Recorded(edition) => update(action, product, book, edition, isbns),
+        },
     }
 }
 
-/// A change of the book's wish alone.
-const fn wish_change(book: &Book, wanted_after: bool) -> Decision {
-    Decision::Update {
-        wanted_before: book.wanted,
-        wanted_after,
-        owned_before: None,
-        owned_after: None,
-        edition_patch: None,
+fn update(
+    action: Action,
+    product: &Product,
+    book: &Book,
+    edition: &Edition,
+    isbns: &[String],
+) -> Decision {
+    let takes_ownership = matches!(action, Action::Purchase | Action::RecordOwnership);
+    let wants = action == Action::SetWish;
+    let adds_classification = product.classification.is_some() && book.unclassified();
+    if wants && (edition.owned || edition.wanted && !book.wanted && !adds_classification)
+        || action == Action::ClearWish && !edition.wanted
+        || action == Action::CancelOwnership && !edition.owned
+    {
+        return Decision::None;
     }
+    let patch = if takes_ownership || wants {
+        edition_patch(edition, product, isbns, takes_ownership)
+    } else {
+        None
+    };
+    let cleared_wishes = if action == Action::Purchase && edition.wanted {
+        older_wishes(book, edition, product, isbns)
+    } else {
+        Vec::new()
+    };
+    Decision::Update {
+        owned_after: takes_ownership,
+        wanted_after: wants,
+        cleared_wishes,
+        edition_patch: patch,
+    }
+}
+
+/// A different edition is not necessarily older. Only a direct citation or two comparable
+/// numbers establish order. A contrary citation or number vetoes removal of a wish.
+fn older_wishes(book: &Book, bought: &Edition, product: &Product, isbns: &[String]) -> Vec<String> {
+    let number = |label: &str| edition_number(&normalized(label));
+    let stored = bought.label.as_deref().and_then(number);
+    let stated = product.label.as_deref().and_then(number);
+    if matches!((stored, stated), (Some(a), Some(b)) if a != b) {
+        return Vec::new();
+    }
+    let purchased = stored.or(stated);
+    book.editions
+        .iter()
+        .filter(|other| other.wanted && other.archived_at.is_none() && other.id != bought.id)
+        .filter(|other| {
+            if cites(other, &bought.isbns) || cites(other, isbns) {
+                return false;
+            }
+            match (purchased, other.label.as_deref().and_then(number)) {
+                (Some(new), Some(old)) => old < new,
+                _ => cites(bought, &other.isbns),
+            }
+        })
+        .map(|edition| edition.id.clone())
+        .collect()
 }
 
 /// The source value, trimmed, when the stored value is blank.
@@ -443,7 +477,12 @@ fn fill(old: Option<&str>, source: Option<&str>) -> Option<String> {
         .map(str::to_owned)
 }
 
-fn edition_patch(old: &Edition, source: &Product, isbns: &[String]) -> Option<Box<EditionPatch>> {
+fn edition_patch(
+    old: &Edition,
+    source: &Product,
+    isbns: &[String],
+    takes_ownership: bool,
+) -> Option<Box<EditionPatch>> {
     let (stored, found) = (&old.details, &source.details);
     let patch = EditionPatch {
         isbns: isbns
@@ -460,11 +499,11 @@ fn edition_patch(old: &Edition, source: &Product, isbns: &[String]) -> Option<Bo
         cover: fill(stored.cover.as_deref(), found.cover.as_deref()),
         purchased_on: fill(
             stored.purchased_on.as_deref(),
-            found.purchased_on.as_deref(),
+            found.purchased_on.as_deref().filter(|_| takes_ownership),
         ),
         purchased_from: fill(
             stored.purchased_from.as_deref(),
-            found.purchased_from.as_deref(),
+            found.purchased_from.as_deref().filter(|_| takes_ownership),
         ),
         series: product_series(&old.series, source, isbns),
     };

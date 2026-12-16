@@ -56,6 +56,9 @@ export interface Book {
     id: string;
     title: string;
     authors: string[];
+    /**
+     * Only a wish stored before wishes named editions. Never infer its target.
+     */
     wanted: boolean;
     archivedAt?: string;
     editions: Edition[];
@@ -257,6 +260,7 @@ export interface Edition {
     id: string;
     label?: string;
     owned: boolean;
+    wanted?: boolean;
     isbns: string[];
     archivedAt?: string;
     details?: Details;
@@ -285,6 +289,7 @@ export interface MoveCopy {
 export interface EditionWrite {
     id: string;
     owned: boolean;
+    wanted: boolean;
     isbns: string[];
     label?: string;
     publisher?: string;
@@ -647,7 +652,20 @@ export interface BooksRequest {
  */
 export interface Outcome {
     ownership: Ownership;
+    /**
+     * Whether the edition identified by the product is wanted.
+     */
     wanted: boolean;
+    /**
+     * Some edition is wanted but the product's edition is uncertain.
+     */
+    unknownWish: boolean;
+    unspecifiedWish: boolean;
+    /**
+     * Display names of other active editions, only when the relationship is known.
+     */
+    otherOwned: string[];
+    otherWanted: string[];
     bookId: string | null;
     editionId: string | null;
     decision: Decision;
@@ -777,6 +795,10 @@ export interface ShelfRange {
  */
 export interface BookWrite {
     wanted: boolean;
+    /**
+     * Edition ids to clear atomically with the purchased edition.
+     */
+    clearedWishes?: string[];
     edition?: EditionWrite;
     receipt?: ReceiptWrite;
     /**
@@ -837,7 +859,7 @@ export interface EditionOptions {
 /**
  * What the caller intends to do with the product it observed.
  */
-export type Action = "inspect" | "purchase" | "recordOwnership" | "setWish" | "clearWish" | "cancelOwnership";
+export type Action = "inspect" | "purchase" | "recordOwnership" | "setWish" | "clearWish" | "clearUnspecifiedWish" | "cancelOwnership";
 
 /**
  * What the catalog records about a purchase request.
@@ -885,7 +907,7 @@ export interface ShelfOverview {
  * A decision that asks the user to pick a book or an edition lists the picks the action allows:
  * the runtime only renders them.
  */
-export type Decision = { kind: "none" } | { kind: "invalidIsbn"; input: string } | { kind: "insufficientEvidence"; bookIds: string[]; newBook: boolean } | { kind: "conflictingEvidence" } | { kind: "chooseBook"; bookIds: string[]; newBook: boolean } | { kind: "chooseEdition"; editionIds: string[]; newEdition: boolean } | { kind: "createBook"; wanted: boolean; recordEdition: boolean } | { kind: "addEdition"; wantedBefore: boolean; wantedAfter: boolean } | { kind: "update"; wantedBefore: boolean; wantedAfter: boolean; ownedBefore?: boolean; ownedAfter?: boolean; editionPatch?: EditionPatch };
+export type Decision = { kind: "none" } | { kind: "invalidIsbn"; input: string } | { kind: "insufficientEvidence"; bookIds: string[]; newBook: boolean } | { kind: "conflictingEvidence" } | { kind: "chooseBook"; bookIds: string[]; newBook: boolean } | { kind: "chooseEdition"; editionIds: string[]; newEdition: boolean } | { kind: "createBook" } | { kind: "addEdition" } | { kind: "clearUnspecifiedWish" } | { kind: "update"; ownedAfter: boolean; wantedAfter: boolean; clearedWishes?: string[]; editionPatch?: EditionPatch };
 
 /**
  * When each stored receipt was applied, to check against the retention period.

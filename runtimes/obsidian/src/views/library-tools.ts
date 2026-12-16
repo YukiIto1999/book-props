@@ -7,6 +7,7 @@ import type { EditionOptions } from "../core/catalog-core.ts";
 import { EditionEditor, FieldEditor, customKinds } from "./book-editors.ts";
 import { actionMessage, downloadText } from "./management-ui.ts";
 import { renderMoveCopies } from "./move-recovery-view.ts";
+import { editionLabels, editionState, unspecifiedWishLabel } from "./shelf-fields.ts";
 
 type EditionRow = Readonly<{ index: number; edition: EditionRecord; options: EditionOptions }>;
 
@@ -50,7 +51,7 @@ export class LibraryTools extends Modal {
     try {
       entries = await this.catalog.entries();
     } catch {
-      status.setText("書籍フォルダを確認できません。");
+      status.setText("確認不可。書籍フォルダと記録を確認してください。");
       return;
     }
     entries.sort((left, right) => left.book.title.localeCompare(right.book.title, "ja"));
@@ -157,7 +158,7 @@ export class LibraryTools extends Modal {
     const archived = options.kind === "archived";
     new Setting(content)
       .setName(book.title)
-      .setDesc(archived ? "アーカイブ済み" : "")
+      .setDesc(archived ? "アーカイブ済み" : book.wanted ? unspecifiedWishLabel : "")
       .addButton((button) =>
         button.setButtonText("本ページを開く").onClick(() => {
           void this.app.workspace.openLinkText(path, "", false);
@@ -235,7 +236,10 @@ export class LibraryTools extends Modal {
     const row = new Setting(content)
       .setName(edition.label || `版 ${index + 1}`)
       .setDesc(
-        [edition.isbns.join("、"), archived ? "アーカイブ済み" : edition.owned ? "所有" : "未所有"]
+        [
+          edition.isbns.join("、"),
+          archived ? "アーカイブ済み" : editionLabels[editionState(edition)],
+        ]
           .filter(Boolean)
           .join("／"),
       );

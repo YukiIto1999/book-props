@@ -29,7 +29,9 @@ function toneOf(reply: Reply): BadgeTone | undefined {
     case "unknownEdition":
       return "ownedUnconfirmed";
     case "unowned":
-      return reply.wanted ? "wanted" : undefined;
+      return reply.wanted || reply.otherWanted || reply.unknownWish || reply.unspecifiedWish
+        ? "wanted"
+        : undefined;
     case "undetermined":
       return "unchecked";
   }

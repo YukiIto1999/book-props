@@ -17,7 +17,7 @@ void test("a saved change marks its tab from a check afterwards, unless the tab 
   await until(() => kept.saves.length);
   kept.saves[0].resolve({ kind: "saved" });
   await until(() => kept.answers.length);
-  kept.answers[0].resolve(observed("sameEdition", true));
+  kept.answers[0].resolve(observed("sameEdition", false, { otherWanted: true }));
   assert.deepEqual(await purchase, { kind: "saved" });
   assert.equal(kept.tones.get(1), "owned");
 
@@ -59,24 +59,34 @@ void test("a saved change marks its tab from a check afterwards, unless the tab 
 
 void test("the dot says ownership before a wish, and nothing for a book neither owned nor wanted", () => {
   const cases = [
-    [observed("sameEdition", false), "owned"],
-    [observed("sameEdition", true), "owned"],
-    [observed("otherEdition", false), "ownedUnconfirmed"],
-    [observed("otherEdition", true), "ownedUnconfirmed"],
-    [observed("unknownEdition", true), "ownedUnconfirmed"],
-    [observed("unowned", true), "wanted"],
+    [observed("sameEdition", false), "owned", "所持"],
+    [observed("sameEdition", false, { otherWanted: true }), "owned", "所持\n別版が欲しい"],
+    [observed("otherEdition", false), "ownedUnconfirmed", "別版所持"],
+    [observed("otherEdition", true), "ownedUnconfirmed", "欲しい\n別版所持"],
+    [
+      observed("unknownEdition", false, { unknownWish: true }),
+      "ownedUnconfirmed",
+      "所持（版不明）\n欲しい（版不明）",
+    ],
+    [observed("unowned", true), "wanted", "欲しい"],
+    [observed("unowned", false, { unknownWish: true }), "wanted", "欲しい（版不明）"],
+    [observed("unowned", false, { unspecifiedWish: true }), "wanted", "欲しい（版未指定）"],
+    [observed("unowned", false, { otherWanted: true }), "wanted", "別版が欲しい"],
     [observed("unowned", false), undefined],
-    [observed("undetermined", false), "unchecked"],
-    [observed("undetermined", true), "unchecked"],
+    [observed("undetermined", false), "unchecked", "判定不能"],
     [{ kind: "unreadable" }, "unchecked"],
     [{ kind: "unavailable" }, "unchecked"],
     [{ kind: "unauthorized" }, "unchecked"],
     [{ kind: "needsInput" }, "unchecked"],
     [consentRequired, undefined],
   ];
-  for (const [reply, tone] of cases) {
-    assert.equal(badgeFor(reply)?.tone, tone, JSON.stringify(reply));
-    if (tone) assert.equal(badgeFor(reply).title, `Book Props：${statusLabel(reply, true)}`);
+  for (const [reply, tone, label] of cases) {
+    const badge = badgeFor(reply);
+    assert.equal(badge?.tone, tone, JSON.stringify(reply));
+    if (tone) {
+      const text = typeof label === "string" ? label : statusLabel(reply, true);
+      assert.equal(badge.title, `Book Props：${text}`);
+    }
   }
 });
 

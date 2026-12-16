@@ -16,9 +16,8 @@ import { isOptionKey } from "./option-keys.ts";
 import {
   actionLabels,
   changedDraft,
-  choiceDecisions,
   confirmSave,
-  ownershipLabels,
+  previewMessage,
   resultMessage,
   unreadableChoices,
   type LocalAction,
@@ -30,6 +29,7 @@ import {
   productInputs,
   type ProductInput,
 } from "./registration-draft.ts";
+import { editionLabels, editionState, unspecifiedWishLabel } from "./shelf-fields.ts";
 
 type Decision = Outcome["decision"];
 /** 登録画面が使う、目録・書誌の取得先・この端末の要求元ID。 */
@@ -56,7 +56,11 @@ class RegistrationForm {
   private shown: number | undefined;
   private readonly values: Record<ProductInput, string>;
   private readonly inputs: Partial<Record<ProductInput, TextComponent>> = {};
-  private readonly choices: HTMLElement;
+  private readonly bookChoice: HTMLElement;
+  private readonly editionChoice: HTMLElement;
+  private saveButton?: ButtonComponent;
+  /** A pending or unconfirmed save must not be unlocked by another preview. */
+  private saveLocked = false;
   private readonly status: HTMLElement;
 
   constructor(
@@ -68,7 +72,8 @@ class RegistrationForm {
     this.details = initial;
     this.action = intent;
     this.values = inputValues(initial);
-    this.choices = parent.doc.createElement("div");
+    this.bookChoice = parent.doc.createElement("div");
+    this.editionChoice = parent.doc.createElement("div");
     this.status = parent.doc.createElement("p");
     this.status.setAttribute("role", "status");
   }
@@ -93,16 +98,16 @@ class RegistrationForm {
           this.change();
         });
     });
-    this.parent.append(this.choices, this.status);
+    this.parent.append(this.bookChoice, this.editionChoice, this.status);
     new Setting(this.parent).addButton((button) =>
       button.setButtonText("照合").onClick(() => this.preview()),
     );
-    new Setting(this.parent).addButton((button) =>
-      button
+    new Setting(this.parent).addButton((button) => {
+      this.saveButton = button
         .setButtonText("保存")
         .setCta()
-        .onClick(() => this.save(button)),
-    );
+        .onClick(() => this.save(button));
+    });
     if (this.initial.title || this.initial.isbns?.length) void this.preview();
   }
 
@@ -122,7 +127,9 @@ class RegistrationForm {
     this.draft += 1;
     this.shown = undefined;
     this.selection = undefined;
-    this.choices.empty();
+    this.bookChoice.empty();
+    this.editionChoice.empty();
+    this.saveButton?.setDisabled(this.saveLocked);
     this.status.setText(changedDraft);
   }
 
@@ -158,16 +165,17 @@ class RegistrationForm {
     target: BookRecord,
     { editionIds, newEdition }: Extract<Decision, { kind: "chooseEdition" }>,
   ): void {
-    new Setting(this.choices).setName("対象の版").addDropdown((field) => {
+    this.editionChoice.empty();
+    new Setting(this.editionChoice).setName("対象の版").addDropdown((field) => {
       field.selectEl.setAttribute("aria-label", "対象の版");
       field.addOption("", "選択してください");
       if (newEdition) field.addOption("new", "別の版を追加");
-      for (const edition of target.editions.filter(({ id }) => editionIds.includes(id))) {
-        field.addOption(
-          edition.id,
-          [edition.label, ...edition.isbns].filter(Boolean).join(" / ") ||
-            `版 ${target.editions.indexOf(edition) + 1}`,
-        );
+      for (const [index, id] of editionIds.entries()) {
+        const edition = target.editions.find((item) => item.id === id);
+        if (!edition || edition.archivedAt) continue;
+        const name =
+          [edition.label, ...edition.isbns].filter(Boolean).join(" / ") || `版 ${index + 1}`;
+        field.addOption(id, `${name}：${editionLabels[editionState(edition)]}`);
       }
       field.onChange((editionId) => {
         this.select(editionId ? { bookId: target.id, editionId } : { bookId: target.id });
@@ -180,19 +188,25 @@ class RegistrationForm {
     entries: readonly StoredBook[],
     { bookIds, newBook }: Extract<Decision, { kind: "chooseBook" | "insufficientEvidence" }>,
   ): void {
-    new Setting(this.choices).setName("対象の本").addDropdown((field) => {
+    this.bookChoice.empty();
+    this.editionChoice.empty();
+    new Setting(this.bookChoice).setName("対象の本").addDropdown((field) => {
       field.selectEl.setAttribute("aria-label", "対象の本");
       field.addOption("", "選択してください");
       if (newBook) field.addOption("new", "別の本として登録");
-      for (const { book } of entries.filter((entry) => bookIds.includes(entry.book.id))) {
+      const candidates = new Set(bookIds);
+      for (const { book } of entries) {
+        if (book.archivedAt || !candidates.has(book.id)) continue;
+        const isbn = book.editions.find((item) => !item.archivedAt && item.isbns.length)?.isbns[0];
         field.addOption(
           book.id,
-          [book.title, ...book.authors, book.editions.find(({ isbns }) => isbns.length)?.isbns[0]]
+          [book.title, ...book.authors, isbn, book.wanted && unspecifiedWishLabel]
             .filter(Boolean)
             .join(" / "),
         );
       }
       field.onChange((bookId) => {
+        this.editionChoice.empty();
         this.select(bookId ? { bookId } : undefined);
       });
     });
@@ -207,46 +221,55 @@ class RegistrationForm {
       this.status.setText(unreadableChoices);
       return;
     }
-    this.choices.empty();
-    const target = entries.find(({ book }) => book.id === outcome.bookId)?.book;
-    if (decision.kind === "chooseEdition" && target) this.chooseEdition(target, decision);
-    else if (decision.kind === "chooseBook" || decision.kind === "insufficientEvidence")
+    if (decision.kind === "chooseEdition") {
+      const target = entries.find(({ book }) => book.id === outcome.bookId)?.book;
+      if (target && !target.archivedAt) this.chooseEdition(target, decision);
+      else this.status.setText(unreadableChoices);
+    } else if (decision.kind === "chooseBook" || decision.kind === "insufficientEvidence")
       this.chooseBook(entries, decision);
   }
 
   private async preview(): Promise<void> {
     const current = this.claim();
     this.shown = undefined;
-    this.choices.empty();
+    this.saveButton?.setDisabled(true);
     this.status.setText("照合しています…");
     const observation = await this.context.catalog.preview(this.operation());
     if (!current()) return;
-    if (observation.kind !== "observed")
+    if (observation.kind !== "observed") {
       this.status.setText(resultMessage(observation, this.action));
-    else if (choiceDecisions.includes(observation.outcome.decision.kind)) {
-      this.status.setText(
-        resultMessage({ kind: "needsInput", outcome: observation.outcome }, this.action),
-      );
-      await this.showChoices(observation.outcome, current);
-    } else {
-      const { ownership, wanted } = observation.outcome;
-      const found = ownershipLabels[ownership];
-      this.status.setText(wanted ? `${found}／欲しいに登録済み` : found);
-      this.shown = this.draft;
+      return;
     }
+    const { lines, canSave, needsInput } = previewMessage(observation.outcome, this.action);
+    this.status.empty();
+    for (const line of lines) {
+      if (this.status.hasChildNodes()) this.status.createEl("br");
+      this.status.appendText(line);
+    }
+    if (canSave) {
+      this.shown = this.draft;
+      this.saveButton?.setDisabled(this.saveLocked);
+    }
+    if (needsInput) await this.showChoices(observation.outcome, current);
   }
 
   private async save(button: ButtonComponent): Promise<void> {
     if (this.shown !== this.draft) {
       await this.preview();
-      if (this.shown === this.draft) this.status.appendText(confirmSave);
+      if (this.shown === this.draft) {
+        this.status.createEl("br");
+        this.status.appendText(confirmSave);
+      }
       return;
     }
     const { catalog, clientId, signal } = this.context;
     const current = this.claim();
+    this.saveLocked = true;
     button.setDisabled(true);
-    const execution = await catalog.save(this.operation(), clientId, signal);
-    const message = resultMessage(execution, this.action);
+    const operation = this.operation();
+    const action = this.action;
+    const execution = await catalog.save(operation, clientId, signal);
+    const message = resultMessage(execution, action);
     if (execution.kind === "saved" || execution.kind === "replayed") {
       new Notice(message);
       this.context.close();
@@ -254,7 +277,8 @@ class RegistrationForm {
     }
     // The outcome of a save that ran is always shown, even when the entry changed meanwhile.
     this.status.setText(message);
-    button.setDisabled(execution.kind === "unknown");
+    this.saveLocked = execution.kind === "unknown";
+    button.setDisabled(this.saveLocked || (current() && execution.kind === "observed"));
     if (!current()) return;
     this.shown = undefined;
     if (execution.kind !== "needsInput") return;

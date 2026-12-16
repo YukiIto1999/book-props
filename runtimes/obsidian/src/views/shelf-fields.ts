@@ -1,3 +1,4 @@
+import type { EditionRecord } from "../adapters/note-format/book-record.ts";
 import type { FieldKey, RangeKind, ReadingStatus, ShelfField } from "../core/catalog-core.ts";
 
 type StandardKey = Exclude<FieldKey, `custom:${string}`>;
@@ -5,6 +6,13 @@ export type ShelfFields = Readonly<{
   labels: Readonly<Record<FieldKey, string>>;
   rangeKinds: ReadonlyMap<FieldKey, RangeKind>;
 }>;
+
+export const editionLabels = { neutral: "未所持", owned: "所持", wanted: "欲しい" } as const;
+export const unspecifiedWishLabel = "欲しい（版未指定）";
+
+export function editionState(edition?: EditionRecord): keyof typeof editionLabels {
+  return edition?.owned ? "owned" : edition?.wanted ? "wanted" : "neutral";
+}
 
 export const readingLabels: Record<ReadingStatus, string> = {
   unread: "未読",

@@ -4,7 +4,7 @@ import type { FieldKey, ShelfTag } from "../core/catalog-core.ts";
 import { isOptionKey } from "./option-keys.ts";
 import { readingChoices, type ShelfFields } from "./shelf-fields.ts";
 
-const ownershipLabels = { any: "すべて", owned: "所有あり", unowned: "所有なし" } as const;
+const ownershipLabels = { any: "すべて", owned: "所持", unowned: "未所持" } as const;
 const wishLabels = { any: "すべて", wanted: "欲しい本", unwanted: "購入希望なし" } as const;
 const readingFilterLabels = { any: "すべて", ...readingChoices } as const;
 const directionLabels = { asc: "昇順", desc: "降順" } as const;
@@ -50,7 +50,7 @@ function mountSearch(parent: HTMLElement, { filter, update }: FilterControls): v
 }
 
 function mountStateFilters(parent: HTMLElement, { filter, update }: FilterControls): void {
-  mountChoice(parent, "所有", ownershipLabels, filter.ownership, (ownership) =>
+  mountChoice(parent, "所持", ownershipLabels, filter.ownership, (ownership) =>
     update({ ownership }),
   );
   mountChoice(parent, "購入希望", wishLabels, filter.wish, (wish) => update({ wish }));

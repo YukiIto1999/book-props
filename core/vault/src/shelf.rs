@@ -52,6 +52,7 @@ struct Book {
     /// Positions of the editions the book holds that are not archived.
     editions: Vec<usize>,
     owned: bool,
+    wanted: bool,
     /// Folded texts a search word may be part of.
     words: Vec<String>,
     isbns: Vec<String>,
@@ -102,11 +103,13 @@ impl Book {
             .map(name_key)
             .collect();
         let owned = current.iter().any(|edition| edition.owned);
+        let wanted = record.wanted || current.iter().any(|edition| edition.wanted);
         let authors = author_keys(&record.authors);
         Self {
             archived: present(record.archived_at.as_deref()),
             editions,
             owned,
+            wanted,
             words,
             isbns,
             tags,
@@ -232,8 +235,8 @@ impl<'q> Criteria<'q> {
         };
         let wish = match self.query.wish {
             WishFilter::Any => true,
-            WishFilter::Wanted => book.record.wanted,
-            WishFilter::Unwanted => !book.record.wanted,
+            WishFilter::Wanted => book.wanted,
+            WishFilter::Unwanted => !book.wanted,
         };
         let status = book.record.reading_status.as_deref();
         let reading = match self.query.reading.as_str() {

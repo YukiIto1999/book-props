@@ -5,6 +5,12 @@ import { setTimeout as delay } from "node:timers/promises";
 import puppeteer from "puppeteer-core";
 import { activatePlugin } from "./activate-obsidian.mjs";
 import { checkRestart, checkVaultIsolation } from "./check-pairing.mjs";
+import {
+  checkOwnedPopup,
+  checkRegistrationStatus,
+  checkWishPopup,
+  checkWishedNote,
+} from "./check-registration.mjs";
 import { installChrome, reloadExtension, waitForInstalledChrome } from "./install-chrome.mjs";
 import { pairLegacy } from "./legacy-pairing.mjs";
 import { ObsidianFixture, selectFolder } from "./obsidian.mjs";
@@ -36,6 +42,7 @@ const plugin = join(vault, ".obsidian", "plugins", "book-props");
 const extensionDirectory = join(active, "chrome");
 const title = "Book Props acceptance fixture";
 const isbn = "9784873115658";
+const wantedLabel = "欲しい";
 const productUrl = "https://books.rakuten.co.jp/rb/11753651/";
 const profile = join(root, "chrome-profile");
 const obsidian = new ObsidianFixture({ root, vault, bundle: join(active, "obsidian") });
@@ -184,35 +191,27 @@ try {
 
   let page = await productPage();
   const wish = await popup(page);
-  await text(wish, "#status", "未所有");
-  await wish.locator("#wish").click();
-  await text(wish, "#status", "Vaultに保存しました。");
+  await checkWishPopup(wish, migration);
   const names = await notes(books);
   assert.equal(names.length, 1);
   if (!migration) assert.match(names[0], /^Book Props acceptance fixture \([0-9a-f]{8}\)\.md$/);
   const file = join(books, names[0]);
-  const wished = await readFile(file, "utf8");
-  assert.match(wished, /^book-wanted: true$/m);
-  // A wish keeps the page's ISBN as an unowned edition; the legacy plugin kept none.
-  if (migration) assert.match(wished, /^  editions: \[\]$/m);
-  else {
-    assert.match(wished, /^\s+owned: false$/m);
-    assert(wished.includes(isbn));
-  }
+  checkWishedNote(await readFile(file, "utf8"), isbn, migration);
   await wish.close();
   await page.reload();
   const purchase = await popup(page);
-  await text(purchase, "#status", "欲しいに登録済み");
+  await text(purchase, "#status", migration ? "欲しいに登録済み" : wantedLabel);
   const lost = legacyOrigin ? await dropPurchaseReply(legacyOrigin) : undefined;
   await purchase.locator("#purchase").click();
   const originalPurchaseId = await lost?.receipt();
-  if (!migration) await text(purchase, "#status", "Vaultに保存しました。");
+  if (!migration) await text(purchase, "#status", "Vaultに保存しました。\n所持");
   const saved = await until("one purchased edition on disk", async () => {
     const markdown = await readFile(file, "utf8");
     return /^\s+owned: true$/m.test(markdown) ? markdown : false;
   });
   assert.deepEqual(await notes(books), names);
   assert.match(saved, /^book-wanted: false$/m);
+  assert.doesNotMatch(saved, /^\s+wanted: true$/m);
   assert(saved.includes(isbn));
   if (migration) {
     assert.equal(typeof originalPurchaseId, "string");
@@ -262,7 +261,7 @@ try {
     process.stdout.write("Paired the updated extension with the original book folder\n");
     const recheck = await popup(page);
     await recheck.locator("#reconcile").click();
-    await text(recheck, "#status", "Vaultへの保存を確認しました。");
+    await text(recheck, "#status", "Vaultへの保存を確認しました。\n所持");
     await recheck.screenshot({ path: join(evidence, "03-upgraded-purchase-confirmed.png") });
     await recheck.close();
     assert.equal(await readFile(file, "utf8"), saved);
@@ -285,11 +284,8 @@ try {
     assert.equal(await readFile(file, "utf8"), saved);
   }
   if (migration) await page.reload();
-  const owned = await popup(page);
-  await text(owned, "#status", "この版を所持");
-  await owned.screenshot({ path: join(evidence, "03-owned-reopened.png") });
-  await owned.close();
-  if (!migration)
+  await checkOwnedPopup(await popup(page), evidence);
+  if (!migration) {
     await checkVaultIsolation({
       root,
       bundle: join(bundle, "obsidian"),
@@ -302,6 +298,8 @@ try {
       evidence,
       restartChrome,
     });
+    await checkRegistrationStatus(obsidian, isbn, wantedLabel);
+  }
   process.stdout.write(
     "The actual popup saved the wish and purchase in one Vault note and reopened with the owned edition\n",
   );

@@ -16,23 +16,21 @@ function supplement(stored: string | undefined, requested: string | undefined): 
   return stored === undefined ? requested : undefined;
 }
 
-/** 登録済みの版は所持だけを変え、ISBNの追加と空欄の補完をする。利用者が書いた値は上書きしない。 */
+/** 登録済みの版は所持と購入希望を変え、ISBNの追加と空欄の補完をする。利用者が書いた書誌は上書きしない。 */
 function editionEdits({ header, editions, book }: ParsedNote, requested: EditionRecord): Edit[] {
   const index = book.editions.findIndex(({ id }) => id === requested.id);
   const target = book.editions[index];
   if (!target) return [appendRows(header, editions, "editions", [storeEdition(requested)])];
   const node = map(editions.items[index], "版");
-  editableRange(node);
-  const edits: Edit[] = [];
-  if (requested.owned !== target.owned) {
-    edits.push(replace(node.get("owned", true), String(requested.owned)));
-  }
+  const wanted = requested.wanted ?? false;
   const additions = requested.isbns.filter((isbn) => !target.isbns.includes(isbn));
   const stated = target.series ?? [];
   const series = (requested.series ?? []).filter(
     ({ isbn }) => !stated.some((entry) => entry.isbn === isbn),
   );
   const fields = {
+    owned: requested.owned !== target.owned ? requested.owned : undefined,
+    wanted: wanted !== (target.wanted ?? false) ? wanted : undefined,
     isbns: additions.length ? additions : undefined,
     label: supplement(target.label, requested.label),
     publisher: supplement(target.publisher, requested.publisher),
@@ -44,8 +42,7 @@ function editionEdits({ header, editions, book }: ParsedNote, requested: Edition
       ? [...stated, ...series].map(({ isbn, name }) => ({ isbn, name }))
       : undefined,
   };
-  edits.push(...fieldEdits(header, node, fields, { appendIsbnAliases: true }));
-  return edits;
+  return fieldEdits(header, node, fields, { appendIsbnAliases: true });
 }
 
 function receiptEdit({ header, purchases, book }: ParsedNote, receipt: AppliedPurchase): Edit {
@@ -66,6 +63,13 @@ export function updateEdits(note: ParsedNote, input: BookUpdate, rules: SectionR
     edits.push(replace(root.get("book-wanted", true), String(input.wanted)));
   }
   if (input.edition) edits.push(...editionEdits(note, input.edition));
+  if (input.clearedWishes?.length) {
+    const cleared = new Set(input.clearedWishes);
+    for (const [index, edition] of book.editions.entries()) {
+      if (!edition.wanted || edition.archivedAt || !cleared.has(edition.id)) continue;
+      edits.push(...fieldEdits(header, map(editions.items[index], "版"), { wanted: false }));
+    }
+  }
   if (input.receipt) edits.push(receiptEdit(note, input.receipt));
   if (input.pendingLookup !== undefined && input.pendingLookup !== book.pendingLookup) {
     edits.push(...fieldEdits(header, managed, { "pending-lookup": input.pendingLookup }));
@@ -76,28 +80,34 @@ export function updateEdits(note: ParsedNote, input: BookUpdate, rules: SectionR
   return edits;
 }
 
-/** 書き換えた後の本に、指定した購入希望、版の所持とISBN、購入の記録、分類の番号があるかを確かめる。 */
+/** 指定した版の所持、購入希望、ISBNが保存されたか。 */
+export function confirmsEdition(saved: EditionRecord, edition: EditionRecord): boolean {
+  return (
+    saved.id === edition.id &&
+    saved.owned === edition.owned &&
+    (saved.wanted ?? false) === (edition.wanted ?? false) &&
+    edition.isbns.every((isbn) => saved.isbns.includes(isbn))
+  );
+}
+
+/** 版未指定の希望、対象の版と他の版の希望の解除、購入の記録、分類の番号を確かめる。 */
 export function confirmsUpdate(
   saved: BookRecord,
-  { wanted, edition, receipt, pendingLookup, classification }: BookUpdate,
+  { wanted, edition, clearedWishes, receipt, pendingLookup, classification }: BookUpdate,
 ): boolean {
   if (saved.wanted !== wanted) return false;
   if (pendingLookup !== undefined && saved.pendingLookup !== pendingLookup) return false;
   if (classification !== undefined && saved.classification === undefined) return false;
-  const editionSaved =
-    !edition ||
-    saved.editions.some(
-      ({ id, owned, isbns }) =>
-        id === edition.id &&
-        owned === edition.owned &&
-        edition.isbns.every((isbn) => isbns.includes(isbn)),
-    );
+  if (edition && !saved.editions.some((stored) => confirmsEdition(stored, edition))) return false;
+  if (clearedWishes?.length) {
+    const remaining = new Set(clearedWishes);
+    for (const stored of saved.editions) if (!stored.wanted) remaining.delete(stored.id);
+    if (remaining.size) return false;
+  }
   return (
-    editionSaved &&
-    (!receipt ||
-      saved.appliedPurchases.some(
-        ({ requestId, clientId }) =>
-          requestId === receipt.requestId && clientId === receipt.clientId,
-      ))
+    !receipt ||
+    saved.appliedPurchases.some(
+      ({ requestId, clientId }) => requestId === receipt.requestId && clientId === receipt.clientId,
+    )
   );
 }

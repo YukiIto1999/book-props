@@ -77,6 +77,25 @@ void test("saving a revised edition owns it, clears the wish, and preserves the 
   );
 });
 
+void test("a missing edition wish means false; unrelated edits do not add it to legacy notes", () => {
+  const { book } = readBookNote(note);
+  const revision = book.editions[1];
+  assert.equal(Object.hasOwn(revision, "wanted"), false);
+  const neutral = { ...revision, wanted: false };
+  assert.equal(writeBookUpdate(note, { wanted: true, edition: neutral }), note);
+  const wished = note.replace("owned: false", "owned: false\n      wanted: true # この版");
+  assert.equal(readBookNote(wished).book.editions[1].wanted, true);
+  assert.equal(
+    editEdition(wished, { ...revision, owned: true }),
+    wished
+      .replace("owned: false", "owned: true")
+      .replace("wanted: true # この版", "wanted: false # この版"),
+  );
+  const invalid = { name: "BookNoteError", code: "unreadable" };
+  assert.throws(() => readScopedNote(wished.replace("owned: false", "owned: true")), invalid);
+  assert.throws(() => readBookNote(wished.replace("true # この版", '"true"')), invalid);
+});
+
 void test("new notes can add a purchased edition and append another receipt without touching body or earlier rows", () => {
   let raw =
     createBookNote({

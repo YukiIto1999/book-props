@@ -64,6 +64,22 @@ void test("購入希望と読書状態で絞ると、両方を満たす本だけ
   assert.deepEqual(titles(entries, { reading: "unset" }), ["D 欲しい未設定"]);
 });
 
+void test("別版を所持していても欲しい版を探せる。アーカイブした希望は数えない", () => {
+  const archivedAt = "2026-11-01T00:00:00Z";
+  const wanted = { owned: false, wanted: true };
+  const entries = [
+    entry("A 初版を所持", { editions: [edition(), edition(wanted)] }),
+    entry("B 希望の版をアーカイブ", { editions: [edition(), edition({ ...wanted, archivedAt })] }),
+    entry("C 所持の版をアーカイブ", { editions: [edition({ archivedAt }), edition(wanted)] }),
+    entry("D 本をアーカイブ", { editions: [edition(wanted)], archivedAt }),
+  ];
+  assert.deepEqual(titles(entries, { wish: "wanted", ownership: "owned" }), ["A 初版を所持"]);
+  assert.deepEqual(titles(entries, { wish: "wanted", ownership: "unowned" }), [
+    "C 所持の版をアーカイブ",
+  ]);
+  assert.deepEqual(titles(entries, { wish: "unwanted" }), ["B 希望の版をアーカイブ"]);
+});
+
 void test("複数のタグは、すべてが付いた本だけに絞り、#と大文字小文字と全角を区別しない", () => {
   const entries = [
     entry("技術だけ", { tags: ["技術"] }),

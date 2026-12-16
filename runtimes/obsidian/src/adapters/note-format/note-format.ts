@@ -260,7 +260,9 @@ export class NoteFormat {
     const fields: Record<string, Plain> = {};
     for (const [key, value] of Object.entries(storeEdition(input))) {
       if (key === "id" || key === "archived-at") continue;
-      if (JSON.stringify(previous[key]) !== JSON.stringify(value)) fields[key] = value ?? null;
+      if (JSON.stringify(previous[key]) !== JSON.stringify(value)) {
+        fields[key] = value ?? (key === "wanted" ? false : null);
+      }
     }
     const saved = spliceNote(
       raw,

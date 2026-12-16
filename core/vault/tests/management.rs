@@ -126,6 +126,30 @@ fn archiving_keeps_an_earlier_time_and_restoring_clears_it() {
 }
 
 #[test]
+fn edition_edits_cannot_make_an_owned_edition_wanted() {
+    let books = shelf();
+    let mut new = edition("new", "9780262033848");
+    new["wanted"] = json!(true);
+    assert_eq!(
+        plan(
+            json!({"action":"addEdition","bookId":"destination","value":new}),
+            &books
+        ),
+        conflict()
+    );
+    let current = &books[0]["editions"][0];
+    let mut value = current.clone();
+    value["wanted"] = json!(true);
+    assert_eq!(
+        plan(
+            json!({"action":"editEdition","bookId":"source","baseline":current,"value":value}),
+            &books
+        ),
+        conflict()
+    );
+}
+
+#[test]
 fn an_added_or_edited_edition_never_shares_an_isbn_with_another_edition() {
     let books = shelf();
     let add = |value: Value| {

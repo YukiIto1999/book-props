@@ -31,6 +31,13 @@ const fullBook = {
       purchasedFrom: "書店",
       archivedAt: "2026-11-21T10:00:00Z",
     },
+    {
+      id: "2c9b777b-e109-4afe-b2ad-86f614cfc2d5",
+      label: "第2版",
+      isbns: [],
+      owned: false,
+      wanted: true,
+    },
   ],
   appliedPurchases: [],
 };
@@ -42,7 +49,7 @@ const writtenKeys = () => {
   return {
     note: new Set(Object.keys(root)),
     managed: new Set(Object.keys(managed)),
-    edition: new Set(Object.keys(managed.editions[0])),
+    edition: new Set(managed.editions.flatMap(Object.keys)),
   };
 };
 

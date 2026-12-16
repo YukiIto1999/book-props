@@ -4,9 +4,16 @@ import { Options } from "../src/extension/options.ts";
 import { PageWatch } from "../src/extension/page-watch.ts";
 import { Popup } from "../src/extension/popup.ts";
 import { statusLabel } from "../src/extension/status.ts";
-import { agreed, optionsView } from "./page-stubs.mjs";
+import {
+  agreed,
+  book,
+  observed as observation,
+  optionsView,
+  productUrl,
+  settle,
+} from "./page-stubs.mjs";
 
-const observed = { kind: "observed", ownership: "sameEdition", wanted: false };
+const observed = observation("sameEdition", false);
 
 void test("a purchase whose reply is lost stays unknown and blocks another purchase", async () => {
   const said = [];
@@ -52,6 +59,71 @@ void test("a product page shows an answer only while it still shows the page tha
   assert.deepEqual(shown, []);
   watch.showRecheck(page.href, observed);
   assert.deepEqual(shown, [statusLabel(observed, true)]);
+});
+
+void test("automatic and manual page checks show the wish on a separate line from ownership", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const page = { href: productUrl, url: () => page.href, product: () => book };
+  let reply = { ...observed, ownership: "unowned" };
+  const shown = [];
+  const watch = new PageWatch(
+    page,
+    { consented: async () => true, check: async () => reply, unmark: async () => {} },
+    { show: (text, duration) => shown.push([text, duration]), clear: () => {} },
+    () => () => {},
+  );
+  await watch.refresh();
+  t.mock.timers.tick(375);
+  await settle();
+  assert.deepEqual(shown, []);
+
+  watch.showRecheck(page.href, reply);
+  assert.deepEqual(shown.splice(0), [["未所持", 6500]]);
+  for (const [answer, expected] of [
+    [observation("sameEdition", false, { otherWanted: true }), "所持\n別版が欲しい"],
+    [observation("otherEdition", true), "欲しい\n別版所持"],
+    [
+      observation("unknownEdition", false, { unknownWish: true }),
+      "所持（版不明）\n欲しい（版不明）",
+    ],
+    [
+      observation("otherEdition", false, { otherOwned: ["初版"], otherWanted: ["第2版"] }),
+      "初版：所持\n第2版：欲しい",
+    ],
+  ]) {
+    page.href = `${productUrl}?edition=${encodeURIComponent(expected)}`;
+    reply = answer;
+    watch.schedule();
+    t.mock.timers.tick(375);
+    await settle();
+    watch.showRecheck(page.href, reply);
+    assert.deepEqual(
+      shown.splice(0),
+      [
+        [expected, 4500],
+        [expected, 6500],
+      ],
+      expected,
+    );
+  }
+});
+
+void test("a late automatic check cannot replace the user's newer recheck", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const answer = Promise.withResolvers();
+  const shown = [];
+  const watch = new PageWatch(
+    { url: () => productUrl, product: () => book },
+    { consented: async () => true, check: () => answer.promise, unmark: async () => {} },
+    { show: (text) => shown.push(text), clear: () => {} },
+    () => () => {},
+  );
+  await watch.refresh();
+  t.mock.timers.tick(375);
+  watch.showRecheck(productUrl, observed);
+  answer.resolve(observation("unowned", true));
+  await settle();
+  assert.deepEqual(shown, ["所持"]);
 });
 
 void test("the opening status check does not overwrite a pairing the user started", async () => {

@@ -96,6 +96,7 @@ const fn open(book: &Book) -> bool {
 /// A new edition needs an unarchived book, and no book may hold it or one of its ISBNs.
 fn add_edition(books: &[Book], source: &Book, value: &Edition) -> Option<BookStep> {
     let refused = source.archived_at.is_some()
+        || value.wanted && (value.owned || source.wanted)
         || value.archived_at.is_some()
         || books.iter().any(|book| clashes(book, value));
     (!refused).then(|| BookStep::AddEdition {
@@ -111,6 +112,7 @@ fn edit_edition(
     value: &Edition,
 ) -> Option<BookStep> {
     let refused = source.archived_at.is_some()
+        || value.wanted && (value.owned || baseline.owned || source.wanted && !baseline.wanted)
         || baseline.id != value.id
         || baseline.archived_at != value.archived_at
         || books.iter().any(|book| collides(book, value));
@@ -242,9 +244,13 @@ pub fn allows_step(request: &StepRequest) -> bool {
         BookStep::SetArchivedAt {
             edition_id, before, ..
         } => !book.moving() && archive_unchanged(book, edition_id.as_deref(), before.as_ref()),
-        BookStep::AddEdition { edition } => open(book) && !clashes(book, edition),
+        BookStep::AddEdition { edition } => {
+            open(book) && !(edition.wanted && book.wanted) && !clashes(book, edition)
+        }
         BookStep::EditEdition { baseline, edition } => {
-            open(book) && book.edition(&edition.id) == Some(&**baseline)
+            open(book)
+                && !(edition.wanted && !baseline.wanted && book.wanted)
+                && book.edition(&edition.id) == Some(&**baseline)
         }
         BookStep::UpdateCustomField { baseline, value } => {
             open(book) && fields_unchanged(&book.custom_fields, baseline.as_ref(), value.as_ref())

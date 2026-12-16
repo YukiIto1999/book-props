@@ -8,12 +8,12 @@ import { PageWatch } from "../src/extension/page-watch.ts";
 import { Popup } from "../src/extension/popup.ts";
 import { statusLabel } from "../src/extension/status.ts";
 import { workerOperations } from "../src/extension/worker-operations.ts";
-import { optionsView } from "./page-stubs.mjs";
+import { observed as observation, optionsView } from "./page-stubs.mjs";
 import { install, storedConsent } from "./vault-storage.mjs";
 
 const productUrl = "https://www.amazon.co.jp/dp/4000000000";
 const book = { title: "本" };
-const observed = { kind: "observed", ownership: "unowned", wanted: true };
+const observed = observation("unowned", true);
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 // A product page that records every read, check, unmark, toast and page watch it is asked for.
@@ -199,15 +199,7 @@ void test("withdrawing consent stops reading open pages at once", async (t) => {
   await settle();
   t.mock.timers.tick(375);
   await settle();
-  assert.deepEqual(log, [
-    "watch",
-    "url",
-    "product",
-    "clear",
-    "check",
-    "url",
-    "show 欲しいに登録済み",
-  ]);
+  assert.deepEqual(log, ["watch", "url", "product", "clear", "check", "url", "show 欲しい"]);
 
   log.length = 0;
   await consent.withdraw();

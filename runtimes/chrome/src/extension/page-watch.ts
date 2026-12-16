@@ -32,6 +32,7 @@ export class PageWatch {
   private readonly toast: Toast;
   private readonly changes: PageChanges;
   private last = "";
+  private check = 0;
   // Whether the tab may carry a mark for a book this page checked.
   private marked = false;
   private scheduled = false;
@@ -72,6 +73,7 @@ export class PageWatch {
       return;
     }
     this.stopWatching();
+    this.check++;
     this.last = "";
     this.marked = false;
     this.toast.clear();
@@ -95,7 +97,9 @@ export class PageWatch {
 
   /** Shows a re-check the user asked for, unless the tab has moved on to another page. */
   showRecheck = (url: string, reply: Reply): void => {
-    if (this.reading && url === this.page.url()) this.show(reply, true);
+    if (!this.reading || url !== this.page.url()) return;
+    this.check++;
+    this.show(reply, true);
   };
 
   private show(reply: Reply, manual: boolean): void {
@@ -109,6 +113,7 @@ export class PageWatch {
     const key = book ? JSON.stringify([url, book]) : "";
     if (key === this.last) return;
     this.last = key;
+    const check = ++this.check;
     this.toast.clear();
     if (!book) {
       // The page moved within itself away from the book it checked, so its mark no longer applies.
@@ -118,6 +123,6 @@ export class PageWatch {
     }
     this.marked = true;
     const reply = await this.worker.check(book).catch((): Reply => unavailable);
-    if (this.last === key && this.page.url() === url) this.show(reply, false);
+    if (this.check === check && this.page.url() === url) this.show(reply, false);
   }
 }

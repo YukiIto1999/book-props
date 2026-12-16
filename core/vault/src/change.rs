@@ -30,26 +30,35 @@ pub fn plan_change(request: &ChangeRequest) -> ChangePlan {
         .map(replay_plan)
     };
     let pending = books.iter().any(Book::moving);
-    let Some(expected) = request.expected.as_deref() else {
-        if let Some(plan) = replayed() {
-            return plan;
-        }
-        if pending {
-            return ChangePlan::Unavailable;
-        }
-        return first_read(request, &product, evaluate(&request.catalog, &product));
-    };
+    if pending && request.expected.is_some() {
+        return ChangePlan::Unavailable;
+    }
+    if let Some(plan) = replayed() {
+        return plan;
+    }
     if pending {
         return ChangePlan::Unavailable;
     }
     let outcome = evaluate(&request.catalog, &product);
-    if let Some(plan) = replayed() {
-        return plan;
-    }
-    if revision(request.catalog.action, &outcome) != expected {
+    let Some(revision) = revision(request.catalog.action, &outcome) else {
+        return if request.expected.is_some() {
+            ChangePlan::Conflict
+        } else if request.catalog.action == Action::Inspect
+            || matches!(outcome.decision, Decision::None)
+        {
+            ChangePlan::Observed { outcome }
+        } else {
+            ChangePlan::NeedsInput { outcome }
+        };
+    };
+    if request
+        .expected
+        .as_ref()
+        .is_some_and(|expected| *expected != revision)
+    {
         return ChangePlan::Conflict;
     }
-    write_plan(request, &product, &outcome)
+    write_plan(request, &product, outcome, revision)
 }
 
 fn replay_plan(replay: Replay<'_>) -> ChangePlan {
@@ -62,77 +71,39 @@ fn replay_plan(replay: Replay<'_>) -> ChangePlan {
     }
 }
 
-fn first_read(request: &ChangeRequest, product: &Product, outcome: Outcome) -> ChangePlan {
-    if request.catalog.action == Action::Inspect || matches!(outcome.decision, Decision::None) {
-        return ChangePlan::Observed { outcome };
-    }
-    if !writes(&outcome.decision) {
-        return ChangePlan::NeedsInput { outcome };
-    }
-    match write_plan(request, product, &outcome) {
-        ChangePlan::Write(plan) if leaves_unchanged(&plan, &request.catalog.books) => {
-            ChangePlan::Observed { outcome }
-        }
-        plan => plan,
-    }
-}
-
-/// Whether the write would leave its book as stored: it writes only the wish, and the book already
-/// holds that wish, as when a book already wanted is wished again.
-fn leaves_unchanged(plan: &WritePlan, books: &[Book]) -> bool {
-    let change = &plan.change;
-    plan.new_book.is_none()
-        && plan.pending_lookup.is_none()
-        && change.edition.is_none()
-        && change.receipt.is_none()
-        && change.classification.is_none()
-        && books
-            .iter()
-            .any(|book| book.id == plan.book_id && book.wanted == change.wanted)
-}
-
-const fn writes(decision: &Decision) -> bool {
-    matches!(
-        decision,
-        Decision::CreateBook { .. } | Decision::AddEdition { .. } | Decision::Update { .. }
+/// A write must still target the same edition in the same state, and must remove exactly
+/// the wishes planned on the first read. Unrelated editions and bibliography can change.
+fn revision(action: Action, outcome: &Outcome) -> Option<String> {
+    let (kind, cleared) = match &outcome.decision {
+        Decision::CreateBook => ("createBook", &[][..]),
+        Decision::AddEdition => ("addEdition", &[][..]),
+        Decision::ClearUnspecifiedWish => ("clearUnspecifiedWish", &[][..]),
+        Decision::Update { cleared_wishes, .. } => ("update", cleared_wishes.as_slice()),
+        _ => return None,
+    };
+    let legacy = clears_unspecified(action).then_some(outcome.unspecified_wish);
+    let owned = matches!(outcome.ownership, crate::model::Ownership::SameEdition);
+    Some(
+        serde_json::json!([
+            kind,
+            outcome.book_id,
+            outcome.edition_id,
+            owned,
+            outcome.wanted,
+            legacy,
+            cleared
+        ])
+        .to_string(),
     )
 }
 
-const fn kind(decision: &Decision) -> &'static str {
-    match decision {
-        Decision::None => "none",
-        Decision::InvalidIsbn { .. } => "invalidIsbn",
-        Decision::InsufficientEvidence { .. } => "insufficientEvidence",
-        Decision::ConflictingEvidence => "conflictingEvidence",
-        Decision::ChooseBook { .. } => "chooseBook",
-        Decision::ChooseEdition { .. } => "chooseEdition",
-        Decision::CreateBook { .. } => "createBook",
-        Decision::AddEdition { .. } => "addEdition",
-        Decision::Update { .. } => "update",
-    }
-}
-
-/// What must not change between the decision the user confirmed and the write: the kind of change,
-/// the book, the edition unless only the wish changes, the wish the purchase or wish change
-/// replaces, and the edition's ownership before an update.
-fn revision(action: Action, outcome: &Outcome) -> String {
-    let wish_action = matches!(action, Action::SetWish | Action::ClearWish);
-    let edition = (!wish_action)
-        .then_some(outcome.edition_id.as_deref())
-        .flatten();
-    let wish = (wish_action || action == Action::Purchase).then_some(outcome.wanted);
-    let ownership = match outcome.decision {
-        Decision::Update { owned_before, .. } => owned_before,
-        _ => None,
-    };
-    serde_json::json!([
-        kind(&outcome.decision),
-        outcome.book_id,
-        edition,
-        wish,
-        ownership
-    ])
-    .to_string()
+/// A purchase satisfies an unspecified wish. Choosing a specific edition replaces it.
+/// Recording an existing possession or dropping a different wish does neither.
+const fn clears_unspecified(action: Action) -> bool {
+    matches!(
+        action,
+        Action::Purchase | Action::SetWish | Action::ClearUnspecifiedWish
+    )
 }
 
 /// Whether the action records a product: its NDC number fills a stored book that has none, and the
@@ -145,45 +116,57 @@ const fn records_product(action: Action) -> bool {
 }
 
 /// The book to create or the change to apply, planned against the books in the request.
-fn write_plan(request: &ChangeRequest, product: &Product, outcome: &Outcome) -> ChangePlan {
+fn write_plan(
+    request: &ChangeRequest,
+    product: &Product,
+    outcome: Outcome,
+    revision: String,
+) -> ChangePlan {
+    let action = request.catalog.action;
     let target = outcome
         .book_id
         .as_deref()
         .and_then(|id| request.catalog.books.iter().find(|book| book.id == id));
-    let added = || {
-        let owned = matches!(
-            request.catalog.action,
-            Action::Purchase | Action::RecordOwnership
-        );
-        new_edition(product, &outcome.isbns, &request.new_edition_id, owned)
-    };
-    let (wanted, edition, stored) = match &outcome.decision {
-        Decision::CreateBook {
-            wanted,
-            record_edition,
-        } => (*wanted, record_edition.then(added), None),
-        Decision::AddEdition { wanted_after, .. } => (*wanted_after, Some(added()), None),
+    let wanted = outcome.unspecified_wish && !clears_unspecified(action);
+    let (edition, stored, cleared_wishes) = match outcome.decision {
+        Decision::CreateBook | Decision::AddEdition => {
+            let edition = new_edition(
+                product,
+                &outcome.isbns,
+                &request.new_edition_id,
+                action != Action::SetWish,
+            );
+            (Some(edition), None, Vec::new())
+        }
         Decision::Update {
+            owned_after,
             wanted_after,
-            owned_after: Some(owned),
+            cleared_wishes,
             edition_patch,
-            ..
         } => {
-            let Some(stored) = stored_edition(target, outcome.edition_id.as_deref()) else {
+            let Some(stored) = target.and_then(|book| book.edition(outcome.edition_id.as_deref()?))
+            else {
                 return ChangePlan::Conflict;
             };
-            let patch = edition_patch.as_deref();
-            let edition = updated_edition(stored, *owned, patch);
-            (*wanted_after, Some(edition), Some(stored))
+            let edition =
+                updated_edition(stored, owned_after, wanted_after, edition_patch.as_deref());
+            (Some(edition), Some(stored), cleared_wishes)
         }
-        Decision::Update { wanted_after, .. } => (*wanted_after, None, None),
+        Decision::ClearUnspecifiedWish => (None, None, Vec::new()),
         _ => return ChangePlan::Conflict,
     };
-    let book_id = target.map_or_else(|| request.new_book_id.clone(), |book| book.id.clone());
+    let book_id = outcome
+        .book_id
+        .unwrap_or_else(|| request.new_book_id.clone());
     let edition_id = edition.as_ref().map(|edition| edition.id.clone());
     let receipt = receipt(request, &book_id, edition_id.as_deref());
-    let new_book = matches!(outcome.decision, Decision::CreateBook { .. })
-        .then(|| new_book(product, &book_id, wanted, edition.clone(), receipt.clone()));
+    let new_book = if target.is_none() {
+        edition
+            .as_ref()
+            .map(|item| new_book(product, &book_id, item.clone(), receipt.clone()))
+    } else {
+        None
+    };
     let pending_lookup = outcome
         .isbns
         .first()
@@ -201,11 +184,12 @@ fn write_plan(request: &ChangeRequest, product: &Product, outcome: &Outcome) -> 
         .filter(|book| book.unclassified() && records_product(request.catalog.action))
         .and(product.classification.clone());
     ChangePlan::Write(Box::new(WritePlan {
-        revision: revision(request.catalog.action, outcome),
+        revision,
         book_id,
         edition_id,
         change: BookWrite {
             wanted,
+            cleared_wishes,
             edition,
             receipt,
             classification,
@@ -213,14 +197,6 @@ fn write_plan(request: &ChangeRequest, product: &Product, outcome: &Outcome) -> 
         new_book,
         pending_lookup,
     }))
-}
-
-fn stored_edition<'a>(book: Option<&'a Book>, edition_id: Option<&str>) -> Option<&'a Edition> {
-    let edition_id = edition_id?;
-    book?
-        .editions
-        .iter()
-        .find(|edition| edition.id == edition_id)
 }
 
 /// The receipt for a purchase that settles on an edition.
@@ -263,6 +239,7 @@ fn new_edition(product: &Product, isbns: &[String], id: &str, owned: bool) -> Ed
     EditionWrite {
         id: id.to_owned(),
         owned,
+        wanted: !owned,
         isbns: isbns.to_vec(),
         label: value(product.label.as_ref()),
         publisher: value(details.publisher.as_ref()),
@@ -277,16 +254,15 @@ fn new_edition(product: &Product, isbns: &[String], id: &str, owned: bool) -> Ed
 fn new_book(
     product: &Product,
     id: &str,
-    wanted: bool,
-    edition: Option<EditionWrite>,
+    edition: EditionWrite,
     receipt: Option<ReceiptWrite>,
 ) -> NewBook {
     NewBook {
         id: id.to_owned(),
         title: trim(&product.title).to_owned(),
         authors: product.authors.clone(),
-        wanted,
-        editions: edition.into_iter().collect(),
+        wanted: false,
+        editions: vec![edition],
         applied_purchases: receipt.into_iter().collect(),
         author_roles: product.roles.clone(),
         classification: product.classification.clone(),
@@ -294,10 +270,16 @@ fn new_book(
 }
 
 /// The stored edition with the new ownership and only the values the product fills in.
-fn updated_edition(stored: &Edition, owned: bool, patch: Option<&EditionPatch>) -> EditionWrite {
+fn updated_edition(
+    stored: &Edition,
+    owned: bool,
+    wanted: bool,
+    patch: Option<&EditionPatch>,
+) -> EditionWrite {
     let mut edition = EditionWrite {
         id: stored.id.clone(),
         owned,
+        wanted,
         isbns: stored.isbns.clone(),
         label: None,
         publisher: None,

@@ -36,7 +36,9 @@ export class Shelf extends Modal {
       return;
     }
     if (!opened) {
-      loading.setText("本棚を読み取れませんでした。書籍フォルダと記録を確認してください。");
+      loading.setText(
+        "確認不可。本棚を読み取れませんでした。書籍フォルダと記録を確認してください。",
+      );
       return;
     }
     if (opened.moving)

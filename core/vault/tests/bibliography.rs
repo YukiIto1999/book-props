@@ -43,7 +43,7 @@ fn stored(plan: &Value) -> Value {
         "id": new_book["id"], "title": new_book["title"], "authors": new_book["authors"],
         "wanted": new_book["wanted"],
         "editions": [{
-            "id": edition["id"], "owned": edition["owned"], "isbns": edition["isbns"],
+            "id": edition["id"], "owned": edition["owned"], "wanted": edition["wanted"], "isbns": edition["isbns"],
             "details": {"publisher": edition["publisher"]}
         }],
         "appliedPurchases": [],
@@ -254,13 +254,14 @@ fn a_library_product_classifies_the_book_it_records() {
     assert!(created["change"].get("classification").is_none());
 
     let mut books = json!([{
-        "id": "book", "title": "リーダブルコード", "authors": ["角征典"], "wanted": true,
-        "editions": [{"id": "first", "owned": false, "isbns": [ISBN], "details": {}}],
+        "id": "book", "title": "リーダブルコード", "authors": ["角征典"], "wanted": false,
+        "editions": [{"id": "first", "owned": false, "wanted": true, "isbns": [ISBN], "details": {}}],
         "appliedPurchases": []
     }]);
     let recorded = plan("recordOwnership", product.clone(), books.clone(), false);
     assert_eq!(recorded["change"]["classification"], "007.64");
     let cleared = plan("clearWish", product.clone(), books.clone(), false);
+    assert_eq!(cleared["change"]["edition"]["wanted"], false);
     assert!(cleared["change"].get("classification").is_none());
     books[0]["classification"] = json!("913.6");
     let kept = plan("recordOwnership", product, books, false);
@@ -270,7 +271,7 @@ fn a_library_product_classifies_the_book_it_records() {
 fn a_wish_for_a_stored_book_waits_for_no_lookup() {
     let books = json!([{
         "id": "book", "title": "リーダブルコード", "authors": ["角征典"], "wanted": false,
-        "editions": [{"id": "first", "owned": true, "isbns": [ISBN], "label": "初版",
+        "editions": [{"id": "first", "owned": false, "isbns": [ISBN], "label": "初版",
             "details": {"publisher": "自分で書いた出版社"}, "series": [{"isbn": ISBN, "name": "既知"}]}],
         "appliedPurchases": []
     }]);

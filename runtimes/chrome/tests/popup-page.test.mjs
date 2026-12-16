@@ -54,12 +54,15 @@ void test("an action on a book the tab no longer shows writes nothing and shows 
 });
 
 void test("an action on the book the popup shows still runs", async () => {
-  const worker = stubWorker({ reply: observed("unowned", false) });
+  const reply = observed("unowned", true);
+  const worker = stubWorker({ reply });
   const { popup, shown } = popupOver(worker);
   await popup.refresh();
+  Object.assign(reply, observed("sameEdition", false));
   await popup.act("purchase");
   assert.equal(worker.saves.length, 1);
-  assert.equal(shown.said.at(-1), statusLabel({ kind: "saved" }, true));
+  assert.equal(shown.said.at(-1), "Vaultに保存しました。\n所持");
+  assert.equal(shown.controls.canWish, false);
 
   worker.sent.length = 0;
   await popup.act("open");
@@ -67,6 +70,44 @@ void test("an action on the book the popup shows still runs", async () => {
 });
 
 void test("a wish the Vault already holds is shown as wanted, not as saved", async () => {
+  const reply = observed("unowned", false);
+  const worker = stubWorker({ reply, changed: observed("unowned", true) });
+  const { popup, shown } = popupOver(worker);
+  await popup.refresh();
+  reply.wanted = true;
+  await popup.toggleWish();
+  assert.equal(worker.saves.length, 1);
+  assert.equal(shown.said.at(-1), "欲しい");
+  assert.equal(shown.controls.wishLabel, "購入希望を解除");
+});
+
+void test("the popup clears only a viewed wish, and never wishes for an owned edition", async () => {
+  for (const [reply, expected, action] of [
+    [observed("sameEdition", false, { otherOwned: true }), "所持\n別版も所持", undefined],
+    [observed("unowned", true, { otherWanted: true }), "欲しい\n別版も欲しい", "clearWish"],
+    [observed("otherEdition", true), "欲しい\n別版所持", "clearWish"],
+    [observed("unowned", false, { unspecifiedWish: true }), "欲しい（版未指定）", "setWish"],
+    [observed("unowned", false, { unknownWish: true }), "欲しい（版不明）", "setWish"],
+    [observed("unowned", false, { otherWanted: true }), "別版が欲しい", "setWish"],
+  ]) {
+    const worker = stubWorker({ reply });
+    const { popup, shown } = popupOver(worker);
+    await popup.refresh();
+    assert.equal(shown.said.at(-1), expected);
+    assert.equal(shown.controls.canWish, Boolean(action));
+    assert.equal(
+      shown.controls.wishLabel,
+      action === "clearWish" ? "購入希望を解除" : "欲しい本に追加",
+    );
+    await popup.toggleWish();
+    assert.deepEqual(
+      worker.saves.map((save) => save.action),
+      action ? [action] : [],
+    );
+  }
+});
+
+void test("a newer check replaces an obsolete wish reply in both the popup and its action", async () => {
   const worker = stubWorker({
     reply: observed("unowned", false),
     changed: observed("unowned", true),
@@ -74,8 +115,18 @@ void test("a wish the Vault already holds is shown as wanted, not as saved", asy
   const { popup, shown } = popupOver(worker);
   await popup.refresh();
   await popup.toggleWish();
-  assert.equal(worker.saves.length, 1);
-  assert.equal(shown.said.at(-1), "欲しいに登録済み");
+  assert.equal(shown.said.at(-1), "未所持");
+  assert.equal(shown.controls.wishLabel, "欲しい本に追加");
+});
+
+void test("an unreadable note offers repair rather than a new wish or an unowned verdict", async () => {
+  const { popup, shown } = popupOver(stubWorker({ reply: { kind: "unreadable" } }));
+  await popup.refresh();
+  assert.match(shown.said.at(-1), /^確認不可\n.*修正/u);
+  assert.equal(shown.controls.openLabel, "Obsidianで記録を確認");
+  assert.equal(shown.controls.canOpen, true);
+  assert.equal(shown.controls.canWish, false);
+  assert.equal(shown.controls.canPurchase, false);
 });
 
 void test("another active tab, or a page name that is missing or malformed, counts as a changed page", async () => {

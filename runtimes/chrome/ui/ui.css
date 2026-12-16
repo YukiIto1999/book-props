@@ -79,6 +79,8 @@ form {
 }
 #status {
   margin-block: 8px;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
 }
 .disclosure {
   border: 2px solid currentColor;

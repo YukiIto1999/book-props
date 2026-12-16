@@ -64,6 +64,7 @@ export type Commit = Stamp & Readonly<{ expected: string }>;
 export function catalogEdition({
   id,
   owned,
+  wanted,
   isbns,
   label,
   archivedAt,
@@ -74,6 +75,7 @@ export function catalogEdition({
   return {
     id,
     owned,
+    ...optionalField("wanted", wanted || undefined),
     isbns: [...isbns],
     ...optionalField("label", label),
     ...optionalField("archivedAt", archivedAt),
@@ -157,12 +159,13 @@ function appliedPurchase({ appliedAtMs, ...receipt }: ReceiptWrite): AppliedPurc
  * @param pendingLookup - 書き込みの後に本が待つ国立国会図書館サーチへの照会の記録
  */
 export function bookUpdate(
-  { wanted, edition, receipt, classification }: BookWrite,
+  { wanted, edition, clearedWishes, receipt, classification }: BookWrite,
   pendingLookup: string | undefined,
 ): BookUpdate {
   return {
     wanted,
     ...optionalField("edition", edition),
+    ...optionalField("clearedWishes", clearedWishes),
     ...optionalField("receipt", receipt && appliedPurchase(receipt)),
     ...optionalField("pendingLookup", pendingLookup),
     ...optionalField("classification", classification),

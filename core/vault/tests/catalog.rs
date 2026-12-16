@@ -49,14 +49,39 @@ fn another_isbn_for_the_owned_edition_does_not_make_a_second_edition() {
     let matched = request("inspect", json!({"isbns": ["0-13-110362-8"]}), catalog());
     assert_eq!(matched["ownership"], "sameEdition");
     assert_eq!(matched["editionId"], "first");
-    assert_eq!(matched["wanted"], true);
+    assert_eq!(matched["wanted"], false);
+    assert_eq!(matched["unspecifiedWish"], true);
 }
 
 #[test]
 fn revised_edition_can_be_wanted_even_when_first_edition_is_owned() {
-    let matched = request("inspect", json!({"isbns": ["9780201633610"]}), catalog());
+    let mut books = catalog();
+    books[0]["wanted"] = json!(false);
+    books[0]["editions"][1]["wanted"] = json!(true);
+    let matched = request(
+        "inspect",
+        json!({"isbns": ["9780201633610"]}),
+        books.clone(),
+    );
     assert_eq!(matched["ownership"], "otherEdition");
     assert_eq!(matched["wanted"], true);
+    assert_eq!(matched["otherOwned"], json!(["初版"]));
+    let first = request(
+        "inspect",
+        json!({"isbns": ["9780306406157"]}),
+        books.clone(),
+    );
+    assert_eq!(first["wanted"], false);
+    assert_eq!(first["otherWanted"], json!(["改訂新版"]));
+    let unclear = request(
+        "inspect",
+        json!({"title":"設計入門","authors":["山田 太郎"]}),
+        books,
+    );
+    assert_eq!(unclear["ownership"], "unknownEdition");
+    assert_eq!(unclear["unknownWish"], true);
+    assert_eq!(unclear["wanted"], false);
+    assert_eq!(unclear["otherWanted"], json!([]));
 }
 
 #[test]
@@ -189,18 +214,18 @@ fn a_unique_isbn_distinguishes_books_with_the_same_title_and_authors() {
 }
 
 #[test]
-fn purchase_and_preexisting_ownership_have_different_effects_on_the_wish() {
-    let product = json!({"isbns": ["9780201633610"]});
-    let purchase = request("purchase", product.clone(), catalog());
-    assert_eq!(
-        purchase["decision"],
-        json!({"kind":"update", "wantedBefore":true, "wantedAfter":false, "ownedBefore":false, "ownedAfter":true})
-    );
-    let historical = request("recordOwnership", product, catalog());
-    assert_eq!(
-        historical["decision"],
-        json!({"kind":"update", "wantedBefore":true, "wantedAfter":true, "ownedBefore":false, "ownedAfter":true})
-    );
+fn mixed_other_editions_are_distinguishable_even_when_the_current_one_is_owned() {
+    let mut books = catalog();
+    let items = books[0]["editions"].as_array_mut().expect("editions");
+    items[1]["wanted"] = json!(true);
+    items.push(json!({"id":"third","isbns":["9780262033848"],"owned":true}));
+    let page = json!({"isbns": ["9780306406157"]});
+    let first = request("inspect", page.clone(), books.clone());
+    assert_eq!(first["ownership"], "sameEdition");
+    assert_eq!(first["otherOwned"], json!(["9780262033848"]));
+    assert_eq!(first["otherWanted"], json!(["改訂新版"]));
+    books[0]["editions"][1]["archivedAt"] = json!("2026-01-01");
+    assert_eq!(request("inspect", page, books)["otherWanted"], json!([]));
 }
 
 #[test]
@@ -216,16 +241,24 @@ fn title_alone_does_not_establish_identity_and_invalid_isbn_is_called_out() {
 }
 
 #[test]
-fn setting_a_book_wish_does_not_require_choosing_its_edition() {
-    let result = request(
-        "clearWish",
-        json!({"title":"設計入門", "authors":["山田 太郎"]}),
-        catalog(),
-    );
-    assert_eq!(
-        result["decision"],
-        json!({"kind":"update", "wantedBefore":true, "wantedAfter":false})
-    );
+fn ambiguous_wishes_require_an_edition_and_honor_the_selection() {
+    let page = json!({"title":"設計入門", "authors":["山田 太郎"]});
+    for action in ["setWish", "clearWish"] {
+        let result = request(action, page.clone(), catalog());
+        assert_eq!(result["decision"]["kind"], "chooseEdition");
+        assert_eq!(result["decision"]["newEdition"], action == "setWish");
+        let mut books = catalog();
+        books[0]["editions"][1]["wanted"] = json!(action == "clearWish");
+        let chosen = decide(
+            action,
+            page.clone(),
+            books,
+            Some(json!({"bookId":"book","editionId":"second"})),
+        );
+        assert_eq!(chosen["editionId"], "second");
+        assert_eq!(chosen["decision"]["wantedAfter"], action == "setWish");
+        assert_eq!(chosen["decision"]["ownedAfter"], false);
+    }
 }
 
 #[test]
@@ -236,7 +269,7 @@ fn explicit_revised_edition_of_owned_first_edition_is_distinct() {
         json!([{"id":"book","title":"良いコード/悪いコードで学ぶ設計入門 -保守しやすい　成長し続けるコードの書き方","authors":["仙塲大也"],"wanted":true,"editions":[{"id":"first","label":"初版","owned":true,"isbns":["9784297127831"]}]}]),
     );
     assert_eq!(result["ownership"], "otherEdition");
-    assert_eq!(result["wanted"], true);
+    assert_eq!(result["unspecifiedWish"], true);
     assert_eq!(result["decision"]["kind"], "addEdition");
 }
 
@@ -399,49 +432,35 @@ fn a_revision_does_not_link_another_book_with_a_different_isbn() {
 }
 
 #[test]
-fn edition_ambiguity_does_not_block_a_wish_for_one_known_book() {
+fn conflicting_isbns_never_change_a_wish_even_on_one_book() {
     let both = json!({ "isbns": ["9780306406157", "9780201633610"] });
-    let result = request("clearWish", both.clone(), catalog());
-    assert_eq!(result["ownership"], "undetermined");
-    assert_eq!(result["bookId"], "book");
-    assert_eq!(
-        result["decision"],
-        json!({ "kind": "update", "wantedBefore": true, "wantedAfter": false })
-    );
-    let result = request("purchase", both, catalog());
-    assert_eq!(result["decision"]["kind"], "conflictingEvidence");
+    for action in ["clearWish", "setWish", "purchase"] {
+        let result = request(action, both.clone(), catalog());
+        assert_eq!(result["ownership"], "undetermined");
+        assert_eq!(result["bookId"], "book");
+        assert_eq!(result["decision"]["kind"], "conflictingEvidence");
+    }
 }
 
 #[test]
-fn a_wish_records_its_isbn_where_a_purchase_would_add_the_edition() {
+fn a_wish_names_an_edition_even_without_an_isbn() {
     let wished = json!([{"id": "wished", "title": "夜廻三", "authors": ["黒 史郎"], "wanted": true,
         "editions": []}]);
-    let named = json!({"title": "夜廻三", "authors": ["黒史郎"], "isbns": ["9784569857152"]});
+    let mut named = json!({"title": "夜廻三", "authors": ["黒史郎"]});
+    for isbns in [json!([]), json!(["9784569857152"])] {
+        named["isbns"] = isbns;
+        let reading = request("inspect", named.clone(), wished.clone());
+        assert_eq!(reading["unspecifiedWish"], true);
+        assert_eq!(reading["wanted"], false);
+        assert_eq!(
+            request("setWish", named.clone(), wished.clone())["decision"]["kind"],
+            "addEdition"
+        );
+    }
+    let unclear = json!({"isbns": ["9780262033848"], "title":"設計入門", "authors":["山田 太郎"]});
     assert_eq!(
-        request("setWish", named.clone(), wished.clone())["decision"],
-        json!({"kind": "addEdition", "wantedBefore": true, "wantedAfter": true})
-    );
-    let unnumbered = json!({"title": "夜廻三", "authors": ["黒史郎"]});
-    assert_eq!(
-        request("setWish", unnumbered.clone(), wished.clone())["decision"],
-        json!({"kind": "update", "wantedBefore": true, "wantedAfter": true})
-    );
-    assert_eq!(request("inspect", unnumbered, wished)["wanted"], true);
-
-    let revised = request(
-        "setWish",
-        json!({"isbns": ["9780262033848"], "title": "設計入門",
-        "authors": ["山田 太郎"]}),
-        catalog(),
-    );
-    assert_eq!(
-        revised["decision"],
-        json!({"kind": "update", "wantedBefore": true, "wantedAfter": true})
-    );
-    let both = json!({ "isbns": ["9780306406157", "9780201633610"] });
-    assert_eq!(
-        request("setWish", both, catalog())["decision"],
-        json!({"kind": "update", "wantedBefore": true, "wantedAfter": true})
+        request("setWish", unclear, catalog())["decision"]["kind"],
+        "chooseEdition"
     );
 }
 
@@ -462,8 +481,8 @@ fn a_store_title_with_spaces_and_an_edition_names_the_book_under_its_library_tit
     assert_eq!(inspected["bookId"], "book");
     assert_eq!(inspected["ownership"], "otherEdition");
     assert_eq!(
-        request("setWish", third, tokumaru())["decision"],
-        json!({"kind": "addEdition", "wantedBefore": false, "wantedAfter": true})
+        request("setWish", third, tokumaru())["decision"]["kind"],
+        "addEdition"
     );
     let second = json!({
         "title": "体系的に学ぶ 安全なWebアプリケーションの作り方 第2版 脆弱性が生まれる原理と対策の実践",
@@ -546,7 +565,8 @@ fn an_archived_edition_does_not_hide_an_active_book_or_count_as_another_owned_ed
     let result = request("inspect", product.clone(), books.clone());
     assert_eq!(result["ownership"], "unowned");
     assert_eq!(result["bookId"], "book");
-    assert_eq!(result["wanted"], true);
+    assert_eq!(result["unspecifiedWish"], true);
+    assert_eq!(result["wanted"], false);
     assert_eq!(result["editionId"], Value::Null);
     assert_eq!(
         request("purchase", product, books.clone())["decision"]["kind"],
@@ -634,10 +654,7 @@ fn a_chosen_book_takes_the_product_unless_an_isbn_names_another_book() {
         pick("other", &isbn)["decision"]["kind"],
         "conflictingEvidence"
     );
-    assert_eq!(
-        pick("new", &named)["decision"],
-        json!({"kind": "createBook", "wanted": false, "recordEdition": true})
-    );
+    assert_eq!(pick("new", &named)["decision"]["kind"], "createBook");
     assert_eq!(
         pick("gone", &named)["decision"]["kind"],
         "conflictingEvidence"
@@ -679,21 +696,19 @@ fn a_chosen_edition_takes_the_product_unless_an_isbn_names_another_edition() {
     );
     assert_eq!(misnamed["decision"]["kind"], "conflictingEvidence");
     assert_eq!(misnamed["bookId"], "book");
-    assert_eq!(misnamed["wanted"], true);
+    assert_eq!(misnamed["wanted"], false);
     let mut archived = catalog();
     archived[0]["editions"][0]["archivedAt"] = json!("2025-01-01T00:00:00Z");
     assert_eq!(
         pick("purchase", "first", &named, archived)["decision"]["kind"],
         "conflictingEvidence"
     );
-    assert_eq!(
-        pick("purchase", "new", &named, catalog())["decision"],
-        json!({"kind": "addEdition", "wantedBefore": true, "wantedAfter": false})
-    );
-    assert_eq!(
-        pick("recordOwnership", "new", &named, catalog())["decision"],
-        json!({"kind": "addEdition", "wantedBefore": true, "wantedAfter": true})
-    );
+    for action in ["purchase", "recordOwnership", "setWish"] {
+        assert_eq!(
+            pick(action, "new", &named, catalog())["decision"]["kind"],
+            "addEdition"
+        );
+    }
     assert_eq!(
         pick(
             "purchase",

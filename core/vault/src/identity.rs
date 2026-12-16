@@ -213,17 +213,31 @@ pub(crate) fn isbn13(text: &str) -> Option<String> {
     String::from_utf8(bytes.to_vec()).ok()
 }
 
-fn edition_number(label: &str) -> Option<u32> {
+pub(crate) fn edition_number(label: &str) -> Option<u32> {
     if matches!(label, "初版" | "first edition") {
         return Some(1);
     }
-    label
-        .strip_prefix('第')?
+    let number = label
+        .strip_prefix('第')
+        .unwrap_or(label)
         .strip_suffix('版')?
-        .trim()
-        .parse()
-        .ok()
-        .filter(|n| *n > 0)
+        .trim();
+    if number.bytes().all(|digit| digit.is_ascii_digit()) {
+        return number.parse().ok().filter(|n| *n > 0);
+    }
+    let digit = |s: &str| {
+        ["一", "二", "三", "四", "五", "六", "七", "八", "九"]
+            .iter()
+            .position(|&d| d == s)
+            .map(|n| n as u32 + 1)
+    };
+    if let Some((tens, ones)) = number.split_once('十') {
+        let tens = if tens.is_empty() { 1 } else { digit(tens)? };
+        let ones = if ones.is_empty() { 0 } else { digit(ones)? };
+        Some(tens * 10 + ones)
+    } else {
+        digit(number)
+    }
 }
 
 pub(crate) fn same_label(left: &str, right: &str) -> bool {

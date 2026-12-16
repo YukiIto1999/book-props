@@ -6,10 +6,10 @@ Keep your books in Obsidian, one note per book, and see on bookstore pages wheth
 
 ## Features
 
-- One Markdown note per book. A revised edition counts as a separate edition; print and digital copies with the same content count as one edition. A wish is recorded per book, separately from the editions you own.
+- One Markdown note per book. A revised edition counts as a separate edition; print and digital copies with the same content count as one edition. You can own the first edition and want the second, or want both.
 - Register and edit books, browse and filter your shelf, move editions between books, archive and restore records, and import or export JSON, all from Obsidian commands.
 - Look up bibliographic data by ISBN or title in the National Diet Library Search, or from a supported product page.
-- On supported product pages (Amazon.co.jp, Rakuten Books, VALUE BOOKS, BOOKOFF Online), the extension shows whether you own this edition, own another edition, or want the book. From its popup you can record a purchase or a wish, or open the note in Obsidian.
+- On supported product pages (Amazon.co.jp, Rakuten Books, VALUE BOOKS, BOOKOFF Online), the extension shows whether you own or want the edition on the page and lists other editions separately. From its popup you can record a purchase or a wish, or open the note in Obsidian.
 
 The interface is in Japanese.
 
@@ -29,13 +29,15 @@ To install a specific version by hand, download `book-props-<version>.zip` from 
 
 Each release also attaches `main.js` and `manifest.json` for Obsidian, and `book-props-chrome-<version>.zip` for the Chrome Web Store. They hold the same files as the ZIP.
 
+Update the plugin and extension together. If only one supports edition-specific wishes, pairing can still work, but the extension cannot check or change edition records.
+
 ## Usage
 
 1. In Obsidian, open **Settings → Book Props** and set the books folder of your vault.
 2. Under **Chromeとの接続**, select **接続を始める**. The plugin creates a connection folder named after your vault under `Book Props` in your home folder.
 3. When you install the extension, it opens its connection settings with a notice of the data it reads and where it sends it. Read it and select **同意して使い始める**. Until you agree, the extension reads no pages and does not connect to Obsidian. You can withdraw with **同意を取り消す** on the same page.
 4. In the extension's connection settings, select **接続用フォルダを選ぶ**, choose that folder, and allow the browser to edit it.
-5. Open a book on a supported store. The extension shows your ownership status, and its popup records purchases and wishes in your vault.
+5. Open a book on a supported store. Use the popup to check ownership and wishes, record a purchase, or add (**欲しい本に追加**) or remove (**購入希望を解除**) a wish for that edition.
 6. If the extension says that the folder permission has expired, which can happen after you close its settings or restart the browser, select **今後も自動で接続する** in its settings and allow access again. Choosing the option to allow on every visit keeps it connected from then on.
 
 Use the commands **書籍を登録・編集**, **本棚を開く**, and **本・版を管理** to work with your books in Obsidian. New book notes are named after the title with an eight-character code of the book ID, such as `リーダブルコード (7b91b5a8).md`. Books with the same title get different names in the same folder. Even when two devices register books with the same title before syncing, the names practically never match: both books would also need the same eight-character code, a chance of about one in four billion. You may rename notes freely. Notes created by 0.7.0 or earlier are named after the book ID, and notes whose title you normalised with **本の表記をそろえる** keep a name built from the older title; the command **ファイル名を書名に合わせる** lists each such note with its current and new name and renames the ones you choose. Links to them are updated only when **Automatically update internal links** is on under **Settings → Files and links**, so turn it on before running the command if other notes link to your book notes.
@@ -43,6 +45,12 @@ Use the commands **書籍を登録・編集**, **本棚を開く**, and **本・
 To record how far you have read a book (未読 unread, 読書中 reading, 再読中 rereading, 読了 finished, 参照用 reference), open its note and use the command **読書状態を変える**, or pick a status in the row of the book in **本棚を開く**. Both can also set it back to 未設定 (unset). A status picked in a shelf row is saved at once, and the focus moves to the next book's status. To set many books at once, set the shelf's reading-status filter to 未設定, tick the books or select **表示中の本をすべて選ぶ**, then choose a status under **選んだ本の読書状態** and select **選んだ本に付ける**. The shelf never changes the finish date (読了日). When **読書状態を変える** switches a book to 読了 and its finish date is empty, it fills in today's date, which you can change or clear before saving; a finish date already in the note changes only when you edit it. A finished book without a finish date shows **読了日を入れる** in its shelf row.
 
 The command **本の一覧を作る** creates `本の一覧.base` at the root of your vault and opens it. This Obsidian Bases file lists the books in your books folder in the views 表紙 (covers), すべての本 (all books), 出版社別 (by publisher), 著者別 (by author), 欲しい本 (wanted), and 読書状態別 (by reading status). If a file with that name already exists, the command opens it without changing it; to create it again, for example after changing the books folder, delete the file first. Grouping by a list would put each combination of authors or publishers in its own group, so the author view groups by the first author and the publisher view by the edition publishers joined with 「・」. To see the books that share an author with the book you are reading, embed `![[本の一覧.base#同じ著者の本]]` in its note, or move `本の一覧.base` to the right sidebar and choose the view 同じ著者の本.
+
+### Purchases and wishes
+
+An edition can be owned, wanted, or neither. If you want both the first and second editions, buying the first leaves the second on your list. Buying the second clears both wishes. Other wishes are cleared only when you buy an edition you wanted and a publisher's previous ISBN or comparable edition numbers identify an older edition. Recording a copy you already own (**所持を記録**) clears only that edition's wish. Undoing ownership never restores wishes.
+
+Wishes saved without an edition in earlier versions appear as **欲しい（版未指定）**. Use **欲しい本に追加** on a particular edition to move the wish there, or record a purchase to clear it. To remove just the unspecified wish, choose **書籍を登録・編集 → 版未指定の購入希望を解除** in Obsidian. If you use a previously generated `本の一覧.base`, rename the file and run **本の一覧を作る** again to include edition wishes in the **欲しい本** view.
 
 ## Network use, files outside the vault, and privacy
 

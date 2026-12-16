@@ -47,8 +47,8 @@ void test("a destination changed before source removal cannot erase the only cop
   assert.equal(readBookNote(notes.get(destinationPath)).book.editions[0].id, edition.id);
 });
 
-function interruptAfterSourceRemoval() {
-  const { files, notes, catalog } = scope(original);
+function interruptAfterSourceRemoval(initial = original) {
+  const { files, notes, catalog } = scope(initial);
   notes.set(destinationPath, destination);
   const process = files.process;
   files.process = async (path, render) => {
@@ -73,6 +73,27 @@ void test("a destination lost after source removal can be recovered by reopening
   );
   assert.deepEqual(readBookNote(reopened.notes.get(row)).book.editions, []);
   assert.deepEqual(readBookNote(reopened.notes.get(destinationPath)).book.editions, [edition]);
+});
+
+void test("recovering a moved edition carries its wish but leaves an unspecified wish at the source", async () => {
+  const wish = { ...edition, owned: false, wanted: true };
+  const initial = createBookNote({ ...source, editions: [wish] });
+  const { notes, catalog } = interruptAfterSourceRemoval(initial);
+  assert.equal(await catalog.manage(move), "pending");
+  const reopened = scope(notes.get(row));
+  reopened.notes.set(destinationPath, notes.get(destinationPath));
+  const pending = await reopened.catalog.shelf();
+  assert.deepEqual(pending.entries.find(({ path }) => path === row).book.editions, [wish]);
+  assert.equal(
+    await reopened.catalog.manage({ action: "recoverMove", bookId: source.id }),
+    "saved",
+  );
+  const origin = readBookNote(reopened.notes.get(row)).book;
+  assert.equal(origin.wanted, true);
+  assert.deepEqual(origin.editions, []);
+  const moved = readBookNote(reopened.notes.get(destinationPath)).book;
+  assert.deepEqual(moved.editions, [wish]);
+  assert.equal(moved.wanted, false);
 });
 
 void test("cancelling an interrupted move restores the source from its saved copy", async () => {

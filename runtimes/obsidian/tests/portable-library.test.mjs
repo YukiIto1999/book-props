@@ -44,6 +44,7 @@ book-props:
       isbns: ["9784000000024"]
       publisher: 手入力の出版社 # do not replace
       owned: false
+      wanted: true # この版
   applied-purchases: ${purchase}
 ---
 ${body}`);
@@ -93,6 +94,7 @@ void test("a JSON round trip restores every note byte for byte except the purcha
   );
   assert.ok(restored.endsWith(crlf(body)));
   assert.ok(!restored.replaceAll("\r\n", "").includes("\n"));
+  assert.equal(readBookNote(restored).book.editions[1].wanted, true);
   assert.deepEqual(readBookNote(restored).book, {
     ...readBookNote(purchased).book,
     appliedPurchases: [],

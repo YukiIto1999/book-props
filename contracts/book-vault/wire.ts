@@ -46,9 +46,89 @@ export const request = z.discriminatedUnion("action", [
     intent: z.enum(["purchase", "setWish", "clearWish"]).optional(),
   }),
 ]);
+// Keep the marker outside the stored purchase. Either older peer must reject a
+// write with different wish semantics, but a pending purchase can still be checked.
+function requiresEditionWishes(input: Request): boolean {
+  return (
+    input.action === "purchase" ||
+    input.action === "setWish" ||
+    input.action === "clearWish" ||
+    (input.action === "open" && input.intent !== undefined)
+  );
+}
+
 export const requestEnvelope = z
-  .strictObject({ request, token: token.optional() })
-  .refine((value) => (value.request.action === "pair") === (value.token === undefined));
+  .strictObject({ request, token: token.optional(), editionWishes: z.literal(true).optional() })
+  .refine((value) => (value.request.action === "pair") === (value.token === undefined))
+  .refine((value) => !requiresEditionWishes(value.request) || value.editionWishes === true);
+
+export function encodeEnvelope(request: Request, token?: string): z.input<typeof requestEnvelope> {
+  return { request, token, editionWishes: requiresEditionWishes(request) ? true : undefined };
+}
+
+// Only mixed states need names. Even at six escaped JSON bytes per UTF-16 unit,
+// both lists together take at most 1536 bytes of label text in a 2048-byte reply.
+const labelLimit = 32;
+const listLimit = 4;
+const otherEditions = z.union([
+  z.boolean(),
+  z.array(z.string().min(1).max(labelLimit)).min(1).max(listLimit),
+]);
+const observation = z
+  .strictObject({
+    kind: z.literal("observed"),
+    ownership,
+    wanted: z.boolean(),
+    unknownWish: z.boolean(),
+    unspecifiedWish: z.boolean(),
+    otherOwned: otherEditions,
+    otherWanted: otherEditions,
+  })
+  .refine(({ otherOwned, otherWanted }) =>
+    otherOwned && otherWanted
+      ? Array.isArray(otherOwned) && Array.isArray(otherWanted)
+      : typeof otherOwned === "boolean" && typeof otherWanted === "boolean",
+  );
+
+function editionLabels(labels: readonly string[]): string[] {
+  const more = labels.length > listLimit;
+  const names = labels.slice(0, more ? listLimit - 1 : listLimit).map((label) => {
+    const line = label.replace(/[\s\p{Cc}\p{Bidi_Control}]+/gu, " ").trim();
+    if (line.length <= labelLimit) return line || "版名不明";
+    return `${line.slice(0, labelLimit - 1).replace(/[\uD800-\uDBFF]$/, "")}…`;
+  });
+  if (more) names.push("…");
+  return names;
+}
+
+/** Project only the states needed by the extension, never the matched book or its identifiers. */
+export function observedResponse({
+  ownership,
+  wanted,
+  unknownWish,
+  unspecifiedWish,
+  otherOwned,
+  otherWanted,
+}: {
+  ownership: z.output<typeof observation>["ownership"];
+  wanted: boolean;
+  unknownWish: boolean;
+  unspecifiedWish: boolean;
+  otherOwned: readonly string[];
+  otherWanted: readonly string[];
+}): z.output<typeof observation> {
+  const mixed = otherOwned.length > 0 && otherWanted.length > 0;
+  return {
+    kind: "observed",
+    ownership,
+    wanted,
+    unknownWish,
+    unspecifiedWish,
+    otherOwned: mixed ? editionLabels(otherOwned) : otherOwned.length > 0,
+    otherWanted: mixed ? editionLabels(otherWanted) : otherWanted.length > 0,
+  };
+}
+
 export const response = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("paired"),
@@ -57,7 +137,7 @@ export const response = z.discriminatedUnion("kind", [
     scope: vaultScope,
   }),
   z.strictObject({ kind: z.literal("connected") }),
-  z.strictObject({ kind: z.literal("observed"), ownership, wanted: z.boolean() }),
+  observation,
   z.strictObject({ kind: z.literal("needsInput") }),
   z.strictObject({ kind: z.literal("opened") }),
   z.strictObject({ kind: z.literal("saved") }),

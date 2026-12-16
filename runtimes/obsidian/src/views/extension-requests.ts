@@ -1,5 +1,5 @@
 import { Notice, type App } from "obsidian";
-import type { Request, Response } from "@book-props/vault-contract";
+import { observedResponse, type Request, type Response } from "@book-props/vault-contract";
 import type { Catalog, Product, Result } from "../catalog/catalog.ts";
 import type { LocalAction } from "./registration-messages.ts";
 
@@ -79,11 +79,6 @@ export async function answerExtension(
           request.action === "inspect" ? request : { ...request, lookup: true },
           signal,
         );
-  if (execution.kind === "observed")
-    return {
-      kind: "observed",
-      ownership: execution.outcome.ownership,
-      wanted: execution.outcome.wanted,
-    };
+  if (execution.kind === "observed") return observedResponse(execution.outcome);
   return { kind: execution.kind };
 }

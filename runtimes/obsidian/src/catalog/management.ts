@@ -1,6 +1,7 @@
 import type { CustomField, EditionRecord } from "../adapters/note-format/book-record.ts";
 import { BookNoteError } from "../adapters/note-format/error.ts";
 import { confirmsReading } from "../adapters/note-format/reading.ts";
+import { confirmsEdition } from "../adapters/note-format/update.ts";
 import { decodeCustomField } from "../adapters/note-format/values.ts";
 import type { BookStep, Reading } from "../core/catalog-core.ts";
 import { change, Stop, type BookContext, type Scope } from "./book-change.ts";
@@ -28,7 +29,7 @@ async function addEdition({ context, source }: Scope, step: Step<"addEdition">) 
     context.notes.writeUpdate(raw, { wanted: book.wanted, edition: value }),
   );
   const saved = context.notes.readScoped(await context.files.read(path));
-  return saved?.editions.some(({ id }) => id === value.id) ? "saved" : "pending";
+  return saved?.editions.some((stored) => confirmsEdition(stored, value)) ? "saved" : "pending";
 }
 
 async function reviseEdition({ context, source }: Scope, step: Step<"editEdition">) {
@@ -36,7 +37,7 @@ async function reviseEdition({ context, source }: Scope, step: Step<"editEdition
   const path = await change(context, source, step, (raw) => context.notes.editEdition(raw, value));
   const saved = context.notes.readScoped(await context.files.read(path));
   const actual = saved?.editions.find(({ id }) => id === value.id);
-  return actual && actual.owned === value.owned && actual.publisher === value.publisher
+  return actual && confirmsEdition(actual, value) && actual.publisher === value.publisher
     ? "saved"
     : "pending";
 }

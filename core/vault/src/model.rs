@@ -37,6 +37,8 @@ pub enum Action {
     RecordOwnership,
     SetWish,
     ClearWish,
+    /// Remove a pre-edition wish without selecting or changing any edition.
+    ClearUnspecifiedWish,
     CancelOwnership,
 }
 
@@ -94,6 +96,7 @@ pub struct Book {
     pub(crate) id: String,
     pub(crate) title: String,
     pub(crate) authors: Vec<String>,
+    /// Only a wish stored before wishes named editions. Never infer its target.
     pub(crate) wanted: bool,
     #[tsify(optional)]
     pub(crate) archived_at: Option<String>,
@@ -170,6 +173,9 @@ pub struct Edition {
     #[tsify(optional)]
     pub(crate) label: Option<String>,
     pub(crate) owned: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[tsify(optional)]
+    pub(crate) wanted: bool,
     pub(crate) isbns: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[tsify(optional)]
@@ -276,21 +282,16 @@ pub enum Decision {
         /// The action may record the product as an edition the book does not hold yet.
         new_edition: bool,
     },
-    CreateBook {
-        wanted: bool,
-        record_edition: bool,
-    },
-    AddEdition {
-        wanted_before: bool,
-        wanted_after: bool,
-    },
+    CreateBook,
+    AddEdition,
+    ClearUnspecifiedWish,
     Update {
-        wanted_before: bool,
+        owned_after: bool,
         wanted_after: bool,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        owned_before: Option<bool>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        owned_after: Option<bool>,
+        /// Other editions whose purchase wish this purchase also satisfies.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        #[tsify(optional)]
+        cleared_wishes: Vec<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         edition_patch: Option<Box<EditionPatch>>,
     },
@@ -302,7 +303,14 @@ pub enum Decision {
 #[tsify(missing_as_null)]
 pub struct Outcome {
     pub(crate) ownership: Ownership,
+    /// Whether the edition identified by the product is wanted.
     pub(crate) wanted: bool,
+    /// Some edition is wanted but the product's edition is uncertain.
+    pub(crate) unknown_wish: bool,
+    pub(crate) unspecified_wish: bool,
+    /// Display names of other active editions, only when the relationship is known.
+    pub(crate) other_owned: Vec<String>,
+    pub(crate) other_wanted: Vec<String>,
     pub(crate) book_id: Option<String>,
     pub(crate) edition_id: Option<String>,
     pub(crate) decision: Decision,
@@ -314,6 +322,10 @@ impl Outcome {
         Self {
             ownership: Ownership::Undetermined,
             wanted: false,
+            unknown_wish: false,
+            unspecified_wish: false,
+            other_owned: Vec::new(),
+            other_wanted: Vec::new(),
             book_id: None,
             edition_id: None,
             decision,
@@ -475,6 +487,10 @@ pub struct NewBook {
 #[serde(rename_all = "camelCase")]
 pub struct BookWrite {
     pub(crate) wanted: bool,
+    /// Edition ids to clear atomically with the purchased edition.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[tsify(optional)]
+    pub(crate) cleared_wishes: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[tsify(optional)]
     pub(crate) edition: Option<EditionWrite>,
@@ -493,6 +509,7 @@ pub struct BookWrite {
 pub struct EditionWrite {
     pub(crate) id: String,
     pub(crate) owned: bool,
+    pub(crate) wanted: bool,
     pub(crate) isbns: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[tsify(optional)]

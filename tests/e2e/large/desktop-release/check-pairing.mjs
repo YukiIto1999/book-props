@@ -69,7 +69,7 @@ export async function checkVaultIsolation({
 
     await page.reload();
     const otherVault = await popup(page);
-    await text(otherVault, "#status", "未所有");
+    await text(otherVault, "#status", "未所持");
     await otherVault.screenshot({ path: join(evidence, "04-other-vault-unowned.png") });
     await otherVault.close();
     assert.deepEqual(await notes(books), []);
@@ -87,7 +87,7 @@ export async function checkVaultIsolation({
     await pairWith(await obsidian.settings(), options, chrome, evidence);
     await page.reload();
     const firstVault = await popup(page);
-    await text(firstVault, "#status", "この版を所持");
+    await text(firstVault, "#status", "所持");
     await firstVault.close();
     await options.bringToFront();
     const disconnect = await options.waitForSelector("#disconnect", { visible: true, timeout });

@@ -14,7 +14,10 @@ fn book(title: &str, fields: &Value) -> Value {
 fn edition(id: &str, fields: &Value) -> Value {
     let mut edition = json!({"id": id, "owned": true, "isbns": [], "details": {}});
     for (key, value) in fields.as_object().into_iter().flatten() {
-        if matches!(key.as_str(), "isbns" | "archivedAt" | "label" | "owned") {
+        if matches!(
+            key.as_str(),
+            "isbns" | "archivedAt" | "label" | "owned" | "wanted"
+        ) {
             edition[key] = value.clone();
         } else {
             edition["details"][key] = value.clone();
@@ -154,8 +157,9 @@ fn states_and_facets_read_current_editions_only() {
     let books = [
         book(
             "所有",
-            &json!({"wanted": true, "readingStatus": "unread",
-                "editions": [edition("owned", &json!({"publisher": "新潮社"}))]}),
+            &json!({"readingStatus": "unread",
+                "editions": [edition("owned", &json!({"publisher": "新潮社"})),
+                    edition("wanted", &json!({"owned":false,"wanted":true}))]}),
         ),
         book(
             "アーカイブした版だけ",
@@ -166,9 +170,16 @@ fn states_and_facets_read_current_editions_only() {
             "アーカイブした本",
             &json!({"archivedAt": "2026-11-01T00:00:00Z"}),
         ),
-        book("著者", &json!({"authors": ["夏目 漱石"]})),
+        book(
+            "著者",
+            &json!({"authors": ["夏目 漱石"], "editions":[
+            edition("old", &json!({"owned":false, "wanted":true, "archivedAt":"2026-11-01T00:00:00Z"}))]}),
+        ),
     ];
-    assert_eq!(titles(&books, &json!({"ownership": "owned"})), ["所有"]);
+    assert_eq!(
+        titles(&books, &json!({"ownership": "owned", "wish":"wanted"})),
+        ["所有"]
+    );
     assert_eq!(
         titles(&books, &json!({"ownership": "unowned", "wish": "wanted"})),
         ["アーカイブした版だけ"]

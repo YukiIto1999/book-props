@@ -37,7 +37,7 @@ export class Popup {
   private readonly requests: PopupRequests;
   private readonly folder: Pick<ConnectionFolder, "permission">;
   private readonly view: PopupView;
-  private wanted = false;
+  private wishAction: "setWish" | "clearWish" | undefined;
   // The page the popup shows, so that the worker acts only while the tab still shows it.
   private page = "";
   private busy = false;
@@ -52,31 +52,50 @@ export class Popup {
     this.view = view;
   }
 
-  refresh = async (message?: string): Promise<void> => {
+  refresh = async (outcome?: Reply): Promise<void> => {
     const state = await this.requests.inspect();
+    // A no-op reports a snapshot. Use the newer inspection for both the label and the action.
+    const message = outcome && outcome.kind !== "observed" ? statusLabel(outcome, true) : "";
     if (!state) {
-      this.view.say("このページの状態を確認できません。");
+      this.view.lock();
+      this.wishAction = undefined;
+      const failure = "確認不可\n拡張を開き直してください。";
+      this.view.say(message ? `${message}\n${failure}` : failure);
       return;
     }
+    this.render(state);
+    if (state.reply.kind === "consentRequired")
+      return this.view.say(statusLabel(state.reply, true));
+    if (message && outcome?.kind !== "saved" && outcome?.kind !== "replayed")
+      return this.view.say(message);
+    const current = await this.stateText(state);
+    this.view.say(message ? `${message}\n${current}` : current);
+  };
+
+  private render(state: PageState): void {
     const { reply, book } = state;
     this.page = state.page ?? "";
     // Before consent the worker read nothing, so no action is offered and the popup only points to the disclosure.
     const agreed = reply.kind !== "consentRequired";
-    this.wanted = reply.kind === "observed" && reply.wanted;
     const canSend = Boolean(book) && reply.kind === "observed";
+    this.wishAction =
+      !canSend || reply.ownership === "sameEdition"
+        ? undefined
+        : reply.wanted
+          ? "clearWish"
+          : "setWish";
     const shown = agreed ? book : undefined;
     this.view.render({
       canPurchase: canSend && !state.pending,
-      canWish: canSend,
+      canWish: this.wishAction !== undefined,
       canOpen: agreed,
-      wishLabel: this.wanted ? "購入希望を解除" : "欲しい本に追加",
+      wishLabel: this.wishAction === "clearWish" ? "購入希望を解除" : "欲しい本に追加",
       openLabel: reply.kind === "unreadable" ? "Obsidianで記録を確認" : "Obsidianで開く",
       pending: agreed && state.pending,
       title: shown?.title ?? "",
       authors: shown?.authors?.join("、") ?? "",
     });
-    this.view.say(agreed ? (message ?? (await this.stateText(state))) : statusLabel(reply, true));
-  };
+  }
 
   act = async (action: PopupAction): Promise<void> => {
     if (this.busy) return;
@@ -88,23 +107,25 @@ export class Popup {
       const outcome = await this.requests
         .request(action, this.page, failure)
         .catch((): Reply => failure);
-      await this.refresh(statusLabel(outcome, true));
+      await this.refresh(outcome);
     } finally {
       this.busy = false;
     }
   };
 
-  toggleWish = (): Promise<void> => this.act(this.wanted ? "clearWish" : "setWish");
+  toggleWish = async (): Promise<void> => {
+    if (this.wishAction) await this.act(this.wishAction);
+  };
 
   private async stateText(state: PageState): Promise<string> {
     if (state.pending) return statusLabel({ kind: "unknown" }, true);
     // A one-time folder grant ends with the browser, an extension reload, or the last extension page, and the extension cannot pair again until the user allows it.
     const blocked = state.reply.kind === "unavailable" || state.reply.kind === "unauthorized";
     if (blocked && (await this.folder.permission().catch(() => undefined)) === "prompt")
-      return "接続用フォルダの許可が切れています。「接続設定・対応サイト」を開いて許可してください。";
+      return "確認不可\n接続用フォルダの許可が切れています。「接続設定・対応サイト」を開いて許可してください。";
     if (state.book) return statusLabel(state.reply, true);
     return state.supported
-      ? "書誌を確認できません。Obsidianで本を指定してください。"
+      ? "判定不能\n書誌を確認できません。Obsidianで本を指定してください。"
       : "このページは対象外です。Obsidianで本を指定できます。";
   }
 }

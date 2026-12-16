@@ -1,4 +1,5 @@
 import type { BookRecord } from "../adapters/note-format/book-record.ts";
+import { confirmsEdition } from "../adapters/note-format/update.ts";
 import type { BookWrite, ChangePlan } from "../core/catalog-core.ts";
 import { optionalField } from "../shared/optional-field.ts";
 import { sha256Hex } from "../shared/sha256.ts";
@@ -106,8 +107,7 @@ function savedAsPlanned(
   }
   return (
     saved.wanted === wanted &&
-    (!edition ||
-      saved.editions.some(({ id, owned }) => id === edition.id && owned === edition.owned))
+    (!edition || saved.editions.some((stored) => confirmsEdition(stored, edition)))
   );
 }
 

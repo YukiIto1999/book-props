@@ -15,9 +15,9 @@
   },
   "devDependencies": {
     "@types/node": "24.13.6",
-    "eslint-plugin-sonarjs": "4.2.2",
+    "eslint-plugin-sonarjs": "4.2.3",
     "knip": "6.41.0",
-    "nx": "23.1.1",
+    "nx": "24.1.1",
     "oxlint-tsgolint": "7.0.2004",
     "typescript": "7.0.2"
   },

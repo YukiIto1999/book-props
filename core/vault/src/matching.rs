@@ -218,24 +218,17 @@ impl<'a> Evidence<'a> {
             .iter()
             .filter(|edition| edition.archived_at.is_none())
             .collect();
-        let label = self.label.as_deref();
-        let ownership = ownership(edition, &active, selected == Some("new"), label);
-        let decision = if selected == Some("new") && creates_edition(action) {
-            Decision::AddEdition {
-                wanted_before: book.wanted,
-                wanted_after: action == Action::RecordOwnership && book.wanted,
+        let matched = match edition {
+            Some(known) => EditionMatch::Recorded(known),
+            None if selected == Some("new")
+                || active.iter().all(|stored| self.distinct_from(stored)) =>
+            {
+                EditionMatch::New
             }
-        } else {
-            decision(
-                self.request,
-                self.product,
-                book,
-                edition,
-                &active,
-                label,
-                &self.isbns,
-            )
+            None => EditionMatch::Uncertain,
         };
+        let ownership = matched.ownership(&active);
+        let decision = decision(action, self.product, book, matched, &active, &self.isbns);
         Outcome {
             ownership,
             wanted: book.wanted,
@@ -261,6 +254,19 @@ impl<'a> Evidence<'a> {
                 .as_deref()
                 .is_some_and(|stored| same_label(candidate, &normalized(stored)))
         })
+    }
+
+    /// Compare editions only after identifying the book and ruling out shared ISBNs and labels.
+    /// An unlabelled ISBN counts as an earlier edition opposite a revision, on either side.
+    /// This does not give the unlabelled edition a number.
+    fn distinct_from(&self, stored: &Edition) -> bool {
+        let label = stored.label.as_deref().map(normalized);
+        match (self.label.as_deref(), label.as_deref()) {
+            (Some(left), Some(right)) => distinct_editions(left, right),
+            (Some(revision), None) => !stored.isbns.is_empty() && names_revision(revision),
+            (None, Some(revision)) => !self.isbns.is_empty() && names_revision(revision),
+            (None, None) => false,
+        }
     }
 
     /// The edition the evidence names; `None` when it names no stored edition.
@@ -315,47 +321,32 @@ impl<'a> Evidence<'a> {
     }
 }
 
-fn ownership(
-    edition: Option<&Edition>,
-    active: &[&Edition],
-    new_selected: bool,
-    label: Option<&str>,
-) -> Ownership {
-    let other_owned = active.iter().any(|edition| edition.owned);
-    match (edition, other_owned) {
-        (Some(known), _) if known.owned => Ownership::SameEdition,
-        (_, false) => Ownership::Unowned,
-        (Some(_), true) => Ownership::OtherEdition,
-        (None, true) if new_selected || new_revision(active, label) => Ownership::OtherEdition,
-        (None, true) => Ownership::UnknownEdition,
+/// Failing to find a recorded edition is not proof that the product is a new one.
+enum EditionMatch<'a> {
+    Recorded(&'a Edition),
+    New,
+    Uncertain,
+}
+
+impl EditionMatch<'_> {
+    fn ownership(&self, active: &[&Edition]) -> Ownership {
+        match self {
+            Self::Recorded(known) if known.owned => Ownership::SameEdition,
+            _ if !active.iter().any(|edition| edition.owned) => Ownership::Unowned,
+            Self::Recorded(_) | Self::New => Ownership::OtherEdition,
+            Self::Uncertain => Ownership::UnknownEdition,
+        }
     }
 }
 
-/// Whether the product is an edition none of the active ones can be. An active edition without a
-/// label counts as an earlier one when it has ISBNs, since the product's ISBNs already missed it,
-/// and the product names a revision such as `新版`.
-fn new_revision(editions: &[&Edition], label: Option<&str>) -> bool {
-    editions.is_empty()
-        || label.is_some_and(|candidate| {
-            editions
-                .iter()
-                .all(|edition| match edition.label.as_deref() {
-                    Some(label) => distinct_editions(candidate, &normalized(label)),
-                    None => !edition.isbns.is_empty() && names_revision(candidate),
-                })
-        })
-}
-
 fn decision(
-    request: &CatalogRequest,
+    action: Action,
     product: &Product,
     book: &Book,
-    edition: Option<&Edition>,
+    matched: EditionMatch<'_>,
     editions: &[&Edition],
-    label: Option<&str>,
     isbns: &[String],
 ) -> Decision {
-    let action = request.action;
     let after = match action {
         Action::Inspect => return Decision::None,
         Action::Purchase | Action::ClearWish => false,
@@ -365,20 +356,18 @@ fn decision(
     // A wish names no edition, but its ISBN is what identifies the book once the library rewrites
     // its title and authors, and its label tells a later edition from those the book holds: the
     // product is kept as an unowned edition wherever a purchase would add it without asking.
-    if action == Action::SetWish
-        && edition.is_none()
-        && !isbns.is_empty()
-        && new_revision(editions, label)
+    if matches!(matched, EditionMatch::New)
+        && (creates_edition(action) || action == Action::SetWish && !isbns.is_empty())
     {
         return Decision::AddEdition {
             wanted_before: book.wanted,
-            wanted_after: true,
+            wanted_after: after,
         };
     }
     if matches!(action, Action::SetWish | Action::ClearWish) {
         return wish_change(book, after);
     }
-    if let Some(edition) = edition {
+    if let EditionMatch::Recorded(edition) = matched {
         return Decision::Update {
             wanted_before: book.wanted,
             wanted_after: after,
@@ -389,12 +378,6 @@ fn decision(
             } else {
                 None
             },
-        };
-    }
-    if creates_edition(action) && new_revision(editions, label) {
-        return Decision::AddEdition {
-            wanted_before: book.wanted,
-            wanted_after: after,
         };
     }
     Decision::ChooseEdition {

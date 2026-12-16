@@ -77,6 +77,16 @@ fn same_title(book: &Book, product: &Product, key: &str) -> bool {
             .any(|title| title_key(title) == stored)
 }
 
+/// A direct reference identifies the book, but rules out the edition that cites it.
+/// No inference through other books or through removed ISBNs.
+fn cites(edition: &Edition, isbns: &[String]) -> bool {
+    edition.archived_at.is_none()
+        && edition
+            .predecessors
+            .iter()
+            .any(|link| isbns.contains(&link.previous) && edition.isbns.contains(&link.isbn))
+}
+
 fn locate_book<'a>(
     books: &'a [Book],
     product: &Product,
@@ -99,13 +109,13 @@ fn locate_book<'a>(
             .iter()
             .filter(|book| !inspect_only || book.archived_at.is_none())
     };
-    let mut exact = visible_books().filter(|book| {
-        book.editions
-            .iter()
-            .any(|edition| edition.isbns.iter().any(|isbn| isbns.contains(isbn)))
+    let mut identified = visible_books().filter(|book| {
+        book.editions.iter().any(|edition| {
+            edition.isbns.iter().any(|isbn| isbns.contains(isbn)) || cites(edition, isbns)
+        })
     });
     if let Some(selection) = selection {
-        if exact.any(|book| book.id != selection.book_id) {
+        if identified.any(|book| book.id != selection.book_id) {
             return Err(Decision::ConflictingEvidence);
         }
         if selection.book_id == "new" {
@@ -126,12 +136,12 @@ fn locate_book<'a>(
                 )
         })
     };
-    if let Some(book) = exact.next() {
+    if let Some(book) = identified.next() {
         let mut names = named_books();
         let different_book = names
             .next()
             .is_some_and(|first| first.id != book.id && !names.any(|other| other.id == book.id));
-        if exact.next().is_some() || different_book {
+        if identified.next().is_some() || different_book {
             return Err(Decision::ConflictingEvidence);
         }
         return Ok(Some(book));
@@ -278,6 +288,9 @@ impl<'a> Evidence<'a> {
     /// An unlabelled ISBN counts as an earlier edition opposite a revision, on either side.
     /// This does not give the unlabelled edition a number.
     fn distinct_from(&self, stored: &Edition) -> bool {
+        if cites(stored, &self.isbns) {
+            return true;
+        }
         let label = stored.label.as_deref().map(normalized);
         match (self.label.as_deref(), label.as_deref()) {
             (Some(left), Some(right)) => distinct_editions(left, right),
@@ -299,7 +312,9 @@ impl<'a> Evidence<'a> {
             None => {
                 let first = known.next();
                 if known.next().is_some()
-                    || first.is_some_and(|edition| edition.archived_at.is_some())
+                    || first.is_some_and(|edition| {
+                        edition.archived_at.is_some() || cites(edition, &self.isbns)
+                    })
                 {
                     return Err(Ambiguous);
                 }
@@ -321,7 +336,9 @@ impl<'a> Evidence<'a> {
         self.book
             .editions
             .iter()
-            .find(|edition| edition.id == id && edition.archived_at.is_none())
+            .find(|edition| {
+                edition.id == id && edition.archived_at.is_none() && !cites(edition, &self.isbns)
+            })
             .ok_or(Ambiguous)
     }
 

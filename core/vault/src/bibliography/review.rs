@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use super::lookup::current_people;
+use super::lookup::{add_predecessors, current_people};
 use super::series::without_series;
 use super::{Described, describe, names, present, roles, tidy_title};
 use crate::model::{
@@ -99,6 +99,7 @@ fn revised_edition(edition: &Edition, records: &HashMap<&str, Described>) -> Opt
             .then_some(label)
             .flatten(),
         series: (series != edition.series).then_some(series),
+        ..EditionText::default()
     };
     (text
         != EditionText {
@@ -171,7 +172,7 @@ pub fn plan_review(request: &BibliographyRequest) -> BibliographyRevision {
     let names: Vec<String> = people.iter().map(|person| person.name.clone()).collect();
     let author_roles = roles(&people);
     let authors_change = names != book.authors || author_roles != kept_roles(book);
-    BibliographyRevision {
+    let mut revision = BibliographyRevision {
         title: (title != book.title && !title.is_empty()).then_some(title),
         authors: authors_change.then_some(names),
         author_roles: authors_change.then_some(author_roles),
@@ -182,5 +183,7 @@ pub fn plan_review(request: &BibliographyRequest) -> BibliographyRevision {
             .filter_map(|edition| revised_edition(edition, &records))
             .collect(),
         ends_lookups: false,
-    }
+    };
+    add_predecessors(book, &request.answers, &mut revision);
+    revision
 }

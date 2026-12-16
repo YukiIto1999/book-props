@@ -264,6 +264,10 @@ export interface Edition {
      * The series or label a source states for each ISBN, kept with the ISBN.
      */
     series?: SeriesEntry[];
+    /**
+     * A cited ISBN belongs to a different edition and never implies ownership.
+     */
+    predecessors?: Predecessor[];
 }
 
 /**
@@ -289,6 +293,14 @@ export interface EditionWrite {
     purchasedOn?: string;
     purchasedFrom?: string;
     series?: SeriesEntry[];
+}
+
+/**
+ * An explicit old-edition reference, not another format of the ISBN that cites it.
+ */
+export interface Predecessor {
+    isbn: string;
+    previous: string;
 }
 
 /**
@@ -406,6 +418,15 @@ export interface SettledShelf {
  * ISBNs in canonical ISBN-13 form, or the first input that is not an ISBN.
  */
 export type IsbnList = { kind: "valid"; values: string[] } | { kind: "invalid"; input: string };
+
+/**
+ * Independent observations about one ISBN. Neither source supplies the other's fields.
+ */
+export interface LookupAnswer {
+    isbn: string;
+    record?: CatalogueRecord;
+    previousIsbn?: string;
+}
 
 /**
  * One NDC number a record states, such as NDC10 `007.64`, with the edition it follows; no
@@ -530,6 +551,7 @@ export interface EditionText {
     publisher?: string;
     label?: string;
     series?: SeriesEntry[];
+    predecessors?: Predecessor[];
 }
 
 /**
@@ -810,14 +832,6 @@ export interface EditionOptions {
      * The books the edition may move to.
      */
     destinations: string[];
-}
-
-/**
- * What the National Diet Library answered for one ISBN; no record when it has none.
- */
-export interface LookupAnswer {
-    isbn: string;
-    record?: CatalogueRecord;
 }
 
 /**

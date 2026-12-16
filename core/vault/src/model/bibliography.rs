@@ -32,6 +32,14 @@ pub struct SeriesEntry {
     pub(crate) name: String,
 }
 
+/// An explicit old-edition reference, not another format of the ISBN that cites it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
+#[serde(rename_all = "camelCase")]
+pub struct Predecessor {
+    pub(crate) isbn: String,
+    pub(crate) previous: String,
+}
+
 /// One National Diet Library record as the runtime read it, before normalisation.
 #[derive(Clone, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
@@ -91,7 +99,7 @@ pub struct DescribedRecord {
     pub(crate) classification: Option<String>,
 }
 
-/// What the National Diet Library answered for one ISBN; no record when it has none.
+/// Independent observations about one ISBN. Neither source supplies the other's fields.
 #[derive(Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub struct LookupAnswer {
@@ -99,6 +107,8 @@ pub struct LookupAnswer {
     #[serde(default)]
     #[tsify(optional)]
     pub(crate) record: Option<CatalogueRecord>,
+    #[tsify(optional)]
+    pub(crate) previous_isbn: Option<String>,
 }
 
 /// A book with the answers fetched so far for its ISBNs.
@@ -143,6 +153,9 @@ pub struct EditionText {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[tsify(optional)]
     pub(crate) series: Option<Vec<SeriesEntry>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[tsify(optional)]
+    pub(crate) predecessors: Option<Vec<Predecessor>>,
 }
 
 /// The bibliographic text of one book to write; an absent value stays as it is.

@@ -60,6 +60,83 @@ fn revised_edition_can_be_wanted_even_when_first_edition_is_owned() {
 }
 
 #[test]
+fn a_cited_predecessor_is_a_different_edition_even_after_a_title_change() {
+    let mut books = json!([{"id":"work", "title":"新版の書名", "authors":["著者"], "wanted":false,
+        "editions":[{"id":"later", "owned":true, "isbns":["9780201633610"],
+            "predecessors":[{"isbn":"9780201633610","previous":"9780306406157"}]}]}]);
+    let old = json!({"title":"旧版の書名", "authors":["著者"], "isbns":["0-306-40615-2"]});
+    let matched = request("inspect", old.clone(), books.clone());
+    assert_eq!(matched["bookId"], "work");
+    assert_eq!(matched["ownership"], "otherEdition");
+    assert_eq!(matched["editionId"], Value::Null);
+    let bought = request("purchase", old.clone(), books.clone());
+    assert_eq!(bought["decision"]["kind"], "addEdition");
+    let unrelated = json!({"title":"旧版の書名", "authors":["著者"], "isbns":["9780262033848"]});
+    assert_eq!(
+        request("inspect", unrelated, books.clone())["bookId"],
+        Value::Null
+    );
+
+    // The link distinguishes the citing edition, not every edition the book may have.
+    books[0]["editions"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"other", "owned":true, "isbns":["9780262033848"]}));
+    assert_eq!(
+        request("inspect", old.clone(), books.clone())["ownership"],
+        "unknownEdition"
+    );
+    books[0]["editions"][1]["isbns"] = json!(["9780306406157"]);
+    assert_eq!(
+        request("inspect", old.clone(), books.clone())["editionId"],
+        "other"
+    );
+    books[0]["editions"][1]["isbns"] = json!([]);
+    books[0]["editions"][0]["isbns"] = json!([]);
+    assert_eq!(
+        request("inspect", old.clone(), books.clone())["bookId"],
+        Value::Null
+    );
+    books[0]["editions"][0]["isbns"] = json!(["9780201633610"]);
+    books[0]["editions"][0]["archivedAt"] = json!("2026-10-01");
+    assert_eq!(request("inspect", old, books)["bookId"], Value::Null);
+}
+
+#[test]
+fn a_reference_never_overrides_a_contradictory_isbn_label_or_selection() {
+    let mut books = json!([{"id":"work", "title":"入門", "authors":["著者"], "wanted":false,
+        "editions":[{"id":"later", "label":"第2版", "owned":true, "isbns":["9780201633610"],
+            "predecessors":[{"isbn":"9780201633610","previous":"9780306406157"}]}]}]);
+    let old = json!({"isbns":["9780306406157"]});
+    for page in [
+        json!({"isbns":["9780306406157"],"label":"第2版"}),
+        json!({"isbns":["9780306406157","9780201633610"]}),
+    ] {
+        let result = request("purchase", page, books.clone());
+        assert_eq!(result["decision"]["kind"], "conflictingEvidence");
+    }
+    let chosen = decide(
+        "purchase",
+        old.clone(),
+        books.clone(),
+        Some(json!({"bookId":"work","editionId":"later"})),
+    );
+    assert_eq!(chosen["decision"]["kind"], "conflictingEvidence");
+    books.as_array_mut().unwrap().push(json!({
+        "id":"different","title":"別の本","authors":["著者"],"wanted":false,
+        "editions":[{"id":"another","owned":true,"isbns":["9780306406157"]}]
+    }));
+    assert_eq!(
+        request("inspect", old.clone(), books.clone())["ownership"],
+        "undetermined"
+    );
+    assert_eq!(
+        request("purchase", old, books)["decision"]["kind"],
+        "conflictingEvidence"
+    );
+}
+
+#[test]
 fn different_isbn_without_edition_evidence_is_not_a_new_edition() {
     let matched = request(
         "purchase",

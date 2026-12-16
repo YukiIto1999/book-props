@@ -9,7 +9,7 @@ mod shelf;
 
 pub use bibliography::{
     AuthorRole, BibliographyRequest, BibliographyRevision, CatalogueRecord, DescribedRecord,
-    EditionText, EnrichmentPlan, LookupAnswer, Person, SeriesEntry, StatedNdc,
+    EditionText, EnrichmentPlan, LookupAnswer, Person, Predecessor, SeriesEntry, StatedNdc,
 };
 pub use management::{
     BookOptions, BookStep, BooksRequest, CopiesRequest, CopyPlace, CustomField, EditionOptions,
@@ -180,6 +180,10 @@ pub struct Edition {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[tsify(optional)]
     pub(crate) series: Vec<SeriesEntry>,
+    /// A cited ISBN belongs to a different edition and never implies ownership.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[tsify(optional)]
+    pub(crate) predecessors: Vec<Predecessor>,
 }
 
 /// Edition facts that only fill gaps; they never identify an edition.

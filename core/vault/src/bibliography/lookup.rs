@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use super::{Described, describe, roles};
 use crate::model::{
     BibliographyRequest, BibliographyRevision, Book, Edition, EditionText, EditionWrite,
-    EnrichmentPlan, Person, SeriesEntry,
+    EnrichmentPlan, LookupAnswer, Person, Predecessor, SeriesEntry,
 };
 
 /// What a write left in one field the record may replace; no value when it left the field blank.
@@ -258,6 +258,46 @@ fn revise_edition(
     }
 }
 
+/// Only attach a direct citation to the live ISBN that supplied it. Never replace an existing
+/// link on a background pass, or silently split formats the owner keeps in the same edition.
+pub(super) fn add_predecessors(
+    book: &Book,
+    answers: &[LookupAnswer],
+    revision: &mut BibliographyRevision,
+) {
+    if book.archived_at.is_some() {
+        return;
+    }
+    for answer in answers {
+        let Some(previous) = &answer.previous_isbn else {
+            continue;
+        };
+        let Some(edition) = book
+            .editions
+            .iter()
+            .find(|edition| edition.archived_at.is_none() && edition.isbns.contains(&answer.isbn))
+        else {
+            continue;
+        };
+        if edition.isbns.contains(previous)
+            || crate::identity::isbn13(previous).as_ref() != Some(previous)
+            || edition
+                .predecessors
+                .iter()
+                .any(|link| link.isbn == answer.isbn)
+        {
+            continue;
+        }
+        let links = edition_text(revision, &edition.id)
+            .predecessors
+            .get_or_insert_with(|| edition.predecessors.clone());
+        links.push(Predecessor {
+            isbn: answer.isbn.clone(),
+            previous: previous.clone(),
+        });
+    }
+}
+
 /// What finishing the lookups of a book leads to: the ISBNs still to fetch, or the revision that
 /// replaces each field still holding what its write left with the library's record, gives a book
 /// without an NDC number the first one a record states, and removes the record of the lookups.
@@ -307,6 +347,7 @@ pub fn plan_enrichment(request: &BibliographyRequest) -> EnrichmentPlan {
             revision.classification = found.classification;
         }
     }
+    add_predecessors(book, &request.answers, &mut revision);
     EnrichmentPlan::Write {
         revision: Box::new(revision),
     }

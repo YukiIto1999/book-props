@@ -304,6 +304,11 @@ fn an_edition_word_in_a_store_title_labels_the_edition_it_records() {
             .clone()
     };
     assert_eq!(labelled("ビジュアル情報処理［改訂新版］"), "改訂新版");
+    assert_eq!(labelled("［改訂新版］SQL実践入門"), "改訂新版");
+    assert_eq!(labelled("【第３版】設計入門"), "第3版");
+    assert_eq!(labelled("［発展編］設計入門"), Value::Null);
+    assert_eq!(labelled("［新版の研究］設計入門"), Value::Null);
+    assert_eq!(labelled("［改訂新版）設計入門"), Value::Null);
     assert_eq!(labelled("入門 第二版 統計学"), "第二版");
     assert_eq!(labelled("坊っちゃん (上)"), Value::Null);
     assert_eq!(labelled("初版本の研究"), Value::Null);

@@ -1,5 +1,6 @@
 //! Matching a product to a stored book and edition, and deciding the state change.
 
+use crate::bibliography::before_known_series;
 use crate::identity::{
     canonical_isbns, distinct_editions, names_revision, normalized, same_authors, same_label,
     title_key,
@@ -59,6 +60,23 @@ pub(crate) fn evaluate(request: &CatalogRequest, product: &Product) -> Outcome {
     .outcome()
 }
 
+/// Only this candidate's active editions can explain a series appended to a store title.
+fn same_title(book: &Book, product: &Product, key: &str) -> bool {
+    let stored = title_key(&book.title);
+    if stored == key {
+        return true;
+    }
+    !stored.is_empty()
+        && key.starts_with(&stored)
+        && book
+            .editions
+            .iter()
+            .filter(|edition| edition.archived_at.is_none())
+            .flat_map(|edition| &edition.series)
+            .filter_map(|series| before_known_series(&product.title, &series.name))
+            .any(|title| title_key(title) == stored)
+}
+
 fn locate_book<'a>(
     books: &'a [Book],
     product: &Product,
@@ -101,7 +119,7 @@ fn locate_book<'a>(
     let named_books = || {
         visible_books().filter(|book| {
             named
-                && title_key(&book.title) == title
+                && same_title(book, product, &title)
                 && same_authors(
                     (&book.authors, &book.author_roles),
                     (&product.authors, &product.roles),

@@ -164,6 +164,65 @@ fn explicit_revised_edition_of_owned_first_edition_is_distinct() {
 }
 
 #[test]
+fn a_revision_can_name_the_series_of_the_owned_book_after_its_subtitle() {
+    let mut books = json!([{"id":"sql", "title":"SQL実践入門 : 高速でわかりやすいクエリの書き方",
+        "authors":["ミック"], "wanted":false, "editions":[{"id":"original","owned":true,
+            "isbns":["9784774173016"],
+            "series":[{"isbn":"9784774173016","name":"WEB+DB PRESS plusシリーズ"}]}]}]);
+    let revised = "［改訂新版］SQL実践入門──高速でわかりやすいクエリの書き方";
+    let page = |suffix: &str, isbn: &str| json!({"title":format!("{revised}{suffix}"), "authors":["ミック"], "isbns":[isbn]});
+    for (suffix, isbn) in [
+        (" (WEB+DB press plusシリーズ)", "9784297151904"),
+        (" WEB+DB PRESS plus", "9784297151911"),
+        ("", "9784297151904"),
+    ] {
+        let item = page(suffix, isbn);
+        let inspected = request("inspect", item.clone(), books.clone());
+        assert_eq!(inspected["bookId"], "sql", "{suffix}");
+        assert_eq!(inspected["ownership"], "otherEdition");
+        let purchase = request("purchase", item, books.clone());
+        assert_eq!(purchase["decision"]["kind"], "addEdition");
+    }
+    for suffix in [
+        " (WEB+DB press plus 2)",
+        " (WEB DB PRESS plus)",
+        " (別シリーズ)",
+        "WEB+DB PRESS plus",
+        " [発展編] (WEB+DB press plusシリーズ)",
+        " 上 WEB+DB PRESS plus",
+        " ──別の副題 WEB+DB PRESS plus",
+    ] {
+        let inspected = request("inspect", page(suffix, "9784297151904"), books.clone());
+        assert_eq!(inspected["bookId"], Value::Null, "{suffix}");
+    }
+    books[0]["editions"][0]["series"] = json!([]);
+    let unknown = page(" (WEB+DB press plusシリーズ)", "9784297151904");
+    assert_eq!(request("inspect", unknown, books)["ownership"], "unowned");
+}
+
+#[test]
+fn an_owned_named_revision_identifies_the_unlabelled_original_as_another_edition() {
+    let books = json!([{"id":"design", "title":"良いコード/悪いコードで学ぶ設計入門 : 保守しやすい成長し続けるコードの書き方",
+        "authors":["仙塲 大也"], "wanted":false, "editions":[{"id":"revised",
+            "label":"改訂新版","owned":true,"isbns":["9784297146221"]}]}]);
+    for (title, isbn) in [
+        (
+            "良いコード/悪いコードで学ぶ設計入門 ―保守しやすい 成長し続けるコードの書き方",
+            "9784297127831",
+        ),
+        (
+            "良いコード／悪いコードで学ぶ設計入門―保守しやすい 成長し続けるコードの書き方",
+            "9784297127848",
+        ),
+    ] {
+        let page = json!({"title":title,"authors":["仙塲 大也"],"isbns":[isbn]});
+        let inspected = request("inspect", page, books.clone());
+        assert_eq!(inspected["bookId"], "design");
+        assert_eq!(inspected["ownership"], "otherEdition");
+    }
+}
+
+#[test]
 fn a_named_revision_is_another_edition_of_an_owned_edition_without_a_label() {
     let books = json!([{"id":"book","title":"プログラミングコンテスト攻略のためのアルゴリズムとデータ構造","authors":["渡部 有隆"],"wanted":false,"editions":[{"id":"first","owned":true,"isbns":["9784839952952"]}]}]);
     // Amazon's new edition lists the helpers as `協力：Ozy (監修)` and `秋葉拓哉 (監修)`; the NDL lists only the author.

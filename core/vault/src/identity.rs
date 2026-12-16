@@ -38,14 +38,9 @@ const EDITION_WORDS: [&str; 9] = [
 
 const BRACKETS: [(char, char); 4] = [('(', ')'), ('[', ']'), ('【', '】'), ('〔', '〕')];
 
-/// The edition a word of a stored-spelling title names, without the brackets around it: `第3版`,
-/// `改訂2版`, `[改訂新版]`. Any other word, a volume such as `(上)` included, names none.
-fn edition_word(word: &str) -> Option<&str> {
-    let inner = BRACKETS
-        .iter()
-        .find_map(|(open, close)| word.strip_prefix(*open)?.strip_suffix(*close))
-        .unwrap_or(word);
-    let revised = inner.strip_prefix("改訂").unwrap_or(inner);
+/// The entire token must name an edition, not a volume, subtitle or part of a word.
+fn edition_word(word: &str) -> bool {
+    let revised = word.strip_prefix("改訂").unwrap_or(word);
     let numbered = revised
         .strip_prefix('第')
         .unwrap_or(revised)
@@ -56,39 +51,38 @@ fn edition_word(word: &str) -> Option<&str> {
                     .chars()
                     .all(|digit| digit.is_ascii_digit() || "一二三四五六七八九十".contains(digit))
         });
-    (numbered || EDITION_WORDS.contains(&inner)).then_some(inner)
+    numbered || EDITION_WORDS.contains(&word)
 }
 
-/// Where an edition word bracketed at the end of a word that is not itself one starts, and the
-/// edition it names.
-fn attached_edition(word: &str) -> Option<(usize, &str)> {
-    BRACKETS.iter().find_map(|(open, _)| {
-        let start = word.rfind(*open)?;
-        edition_word(&word[start..]).map(|edition| (start, edition))
-    })
+/// Brackets delimit a complete edition statement even without a space on either side of it.
+fn split_edition(word: &str) -> (&str, Option<&str>) {
+    if edition_word(word) {
+        return ("", Some(word));
+    }
+    for (open, close) in BRACKETS {
+        if let Some((label, rest)) = word.strip_prefix(open).and_then(|s| s.split_once(close))
+            && edition_word(label)
+        {
+            return (rest, Some(label));
+        }
+        if let Some((rest, label)) = word.strip_suffix(close).and_then(|s| s.rsplit_once(open))
+            && edition_word(label)
+        {
+            return (rest, Some(label));
+        }
+    }
+    (word, None)
 }
 
-/// A title in the stored spelling split into the text that names its book and the first edition
-/// it names: spaces and subtitle separators, a hyphen after a space among them, are left out, and
-/// so is each edition word, whether it stands alone or is bracketed at the end of a word.
-fn split_edition(tidied: &str) -> (String, Option<&str>) {
-    let mut text = String::with_capacity(tidied.len());
-    let mut edition = None;
-    for (index, word) in tidied.split(' ').enumerate() {
-        let word = if index == 0 {
+/// The key and the recorded edition must interpret exactly the same title fragments.
+fn title_parts(tidied: &str) -> impl Iterator<Item = (&str, Option<&str>)> {
+    tidied.split(' ').enumerate().map(|(index, word)| {
+        split_edition(if index == 0 {
             word
         } else {
             word.trim_start_matches([':', '-'])
-        };
-        let (kept, named) = match edition_word(word) {
-            Some(named) => ("", Some(named)),
-            None => attached_edition(word)
-                .map_or((word, None), |(start, named)| (&word[..start], Some(named))),
-        };
-        text.push_str(kept);
-        edition = edition.or(named);
-    }
-    (text, edition)
+        })
+    })
 }
 
 /// The key a title names its book by: the title in the stored spelling without width, case, or
@@ -97,8 +91,8 @@ fn split_edition(tidied: &str) -> (String, Option<&str>) {
 /// edition into it; every other word, such as a volume `(上)` or a sister book's `[発展編]`, still
 /// tells books apart.
 pub(crate) fn title_key(text: &str) -> String {
-    split_edition(&tidy_title(text))
-        .0
+    title_parts(&tidy_title(text))
+        .flat_map(|(word, _)| word.chars())
         .nfkc()
         .flat_map(char::to_lowercase)
         .filter(|character| {
@@ -110,7 +104,9 @@ pub(crate) fn title_key(text: &str) -> String {
 /// The edition a title in the stored spelling names with a word of its own, such as the `第3版` a
 /// store writes into the title.
 pub(crate) fn title_edition(tidied: &str) -> Option<String> {
-    split_edition(tidied).1.map(str::to_owned)
+    title_parts(tidied)
+        .find_map(|(_, label)| label)
+        .map(str::to_owned)
 }
 
 /// Whether two author lists name the same writers, whatever the order, the spelling of each name,

@@ -1,5 +1,5 @@
-//! Series and labels: kept only as a source states them, and taken off a title only when the title
-//! ends with one of them in parentheses.
+//! Series and labels: only a source can supply a series. Comparing a store title against a known
+//! series does not assign that series to a new ISBN.
 
 use unicode_normalization::UnicodeNormalization;
 
@@ -29,6 +29,30 @@ fn trailing_parenthesis(title: &str) -> Option<(&str, &str)> {
         }
     }
     None
+}
+
+/// A store may append the series in parentheses or as a separate phrase. Unlike a series
+/// supplied for this very ISBN, one from another edition cannot justify dropping a number or
+/// ignoring punctuation: they could identify another volume.
+pub(crate) fn before_known_series<'a>(title: &'a str, series: &str) -> Option<&'a str> {
+    fn name(text: &str) -> &str {
+        text.strip_suffix("シリーズ").unwrap_or(text).trim_end()
+    }
+
+    let series = super::tidy(series);
+    let series = name(&series);
+    if series.is_empty() {
+        return None;
+    }
+    let (before, suffix) = if let Some((before, inside)) = trailing_parenthesis(title) {
+        (before, name(inside.trim()))
+    } else {
+        let text = name(title);
+        let (before, suffix) = text.split_at_checked(text.len().checked_sub(series.len())?)?;
+        (before.strip_suffix(' ')?, suffix)
+    };
+    (!before.is_empty() && !before.ends_with(" :") && suffix.eq_ignore_ascii_case(series))
+        .then_some(before)
 }
 
 /// The title without a trailing `(series)` when the parenthesis names one of the series a source

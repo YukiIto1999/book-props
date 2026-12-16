@@ -103,10 +103,10 @@ export class EditionEditor extends Modal {
               return;
             }
           }
-          // 編集画面はシリーズを扱わないので、残るISBNのシリーズをそのまま引き継ぐ。
-          const series = this.baseline?.series?.filter(({ isbn }) =>
-            normalized.values.includes(isbn),
-          );
+          // この画面で編集しない書誌は、残るISBNに限って引き継ぐ。
+          const retained = ({ isbn }: { isbn: string }) => normalized.values.includes(isbn);
+          const series = this.baseline?.series?.filter(retained);
+          const predecessors = this.baseline?.predecessors?.filter(retained);
           const value = {
             ...metadata,
             id: this.baseline?.id ?? crypto.randomUUID(),
@@ -114,6 +114,7 @@ export class EditionEditor extends Modal {
             owned,
             ...optionalField("archivedAt", this.baseline?.archivedAt),
             ...optionalField("series", series?.length ? series : undefined),
+            ...optionalField("predecessors", predecessors?.length ? predecessors : undefined),
           };
           button.setDisabled(true);
           const bookId = this.target.book.id;

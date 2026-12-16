@@ -68,6 +68,7 @@ export function catalogEdition({
   label,
   archivedAt,
   series,
+  predecessors,
   ...details
 }: EditionRecord): Edition {
   return {
@@ -77,6 +78,7 @@ export function catalogEdition({
     ...optionalField("label", label),
     ...optionalField("archivedAt", archivedAt),
     details,
+    ...optionalField("predecessors", predecessors && [...predecessors]),
     ...optionalField(
       "series",
       series?.map((entry) => ({ ...entry })),

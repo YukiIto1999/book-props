@@ -1,6 +1,7 @@
 import { Modal, Notice, Setting, type App } from "obsidian";
 import type { AuthorRole, BookRecord } from "../adapters/note-format/book-record.ts";
-import type { Proposal } from "../catalog/bibliography.ts";
+import type { Proposals } from "../catalog/bibliography.ts";
+import { optionalField } from "../shared/optional-field.ts";
 import type { Catalog } from "../catalog/catalog.ts";
 import type { BibliographyRevision } from "../core/catalog-core.ts";
 import { mountNdlCredit } from "./ndl-credit.ts";
@@ -40,6 +41,10 @@ function revisionLines(book: BookRecord, revision: BibliographyRevision): string
       lines.push(`${name}の版：${edition?.label ?? "なし"} → ${text.label}`);
     if (text.series !== undefined)
       lines.push(`${name}のシリーズ：${seriesText(edition?.series)} → ${seriesText(text.series)}`);
+    for (const link of text.predecessors ?? []) {
+      if (!edition?.predecessors?.some(({ isbn }) => isbn === link.isbn))
+        lines.push(`ISBN ${link.isbn} の旧版：ISBN ${link.previous}（版元ドットコム）`);
+    }
   }
   return lines;
 }
@@ -51,10 +56,12 @@ function revisionLines(book: BookRecord, revision: BibliographyRevision): string
 export class BibliographyReview extends Modal {
   private running: AbortController | undefined;
   private readonly review: Review;
+  private readonly activePath: string | undefined;
 
-  constructor(app: App, review: Review) {
+  constructor(app: App, review: Review, activePath: string | undefined) {
     super(app);
     this.review = review;
+    this.activePath = activePath;
   }
 
   override onOpen(): void {
@@ -73,6 +80,31 @@ export class BibliographyReview extends Modal {
     content.createEl("p", {
       text: "書名・著者・出版社・シリーズの表記をそろえる案を作ります。案を確かめてから、選んだ本だけを書き換えます。ファイル名は変えません。書名を書き換えた本のファイル名は、「ファイル名を書名に合わせる」で合わせられます。",
     });
+    let path = this.activePath;
+    if (this.activePath) {
+      new Setting(content)
+        .setName("開いている本だけを調べる")
+        .setDesc(`${this.activePath}。オフにすると書籍フォルダ全体が対象です。`)
+        .addToggle((toggle) =>
+          toggle.setValue(true).onChange((enabled) => {
+            path = enabled ? this.activePath : undefined;
+          }),
+        );
+    } else
+      content.createEl("p", {
+        text: "書籍フォルダ全体が対象です。1冊だけ調べるには、その本のノートを開いてから実行してください。",
+      });
+    let predecessors = false;
+    new Setting(content)
+      .setName("版元ドットコムで旧版のISBNを調べる")
+      .setDesc(
+        "対象の本のISBNを版元ドットコムに送ります。書名が変わっても別版と分かるよう、書誌に明記された旧版のISBNを記録します。未所持の版は追加しません。",
+      )
+      .addToggle((toggle) =>
+        toggle.setValue(false).onChange((enabled) => {
+          predecessors = enabled;
+        }),
+      );
     let library = false;
     new Setting(content)
       .setName("国立国会図書館サーチで確かめる")
@@ -92,45 +124,55 @@ export class BibliographyReview extends Modal {
         .setCta()
         .onClick(() => {
           button.setDisabled(true);
-          void this.propose(library, status);
+          void this.propose({ library, predecessors, ...optionalField("path", path) }, status);
         }),
     );
   }
 
-  private async propose(library: boolean, status: HTMLElement): Promise<void> {
+  private async propose(
+    sources: Parameters<Review["propose"]>[0],
+    status: HTMLElement,
+  ): Promise<void> {
     const controller = new AbortController();
     this.running = controller;
+    this.contentEl.empty();
+    this.contentEl.append(status);
     new Setting(this.contentEl).addButton((button) =>
       button.setButtonText("中止").onClick(() => controller.abort()),
     );
     status.setText("本を確かめています…");
     try {
-      const { proposals, failedLookups } = await this.review.propose(
-        library,
-        controller.signal,
-        (done, total) => status.setText(`${total}件中${done}件を確かめました。`),
+      const review = await this.review.propose(sources, controller.signal, (done, total) =>
+        status.setText(`${total}件中${done}件を確かめました。`),
       );
-      this.renderProposals(proposals, failedLookups, library);
+      this.renderProposals(review, sources.library === true);
     } catch {
-      if (controller.signal.aborted) this.renderStart();
-      else status.setText("書籍フォルダを確認できません。");
+      this.renderStart();
+      if (!controller.signal.aborted)
+        this.contentEl.createEl("p", {
+          text: "対象の本を確認できません。書籍フォルダを確認してください。",
+        });
     } finally {
       if (this.running === controller) this.running = undefined;
     }
   }
 
   private renderProposals(
-    proposals: readonly Proposal[],
-    failedLookups: number,
+    { proposals, failedLookups, failedPredecessors }: Proposals,
     library: boolean,
   ): void {
     const content = this.contentEl;
     content.empty();
-    const failed = failedLookups
-      ? `国立国会図書館サーチに問い合わせられなかったISBNが${failedLookups}件あり、その本は表記だけをそろえる案にしました。`
-      : "";
+    const failed = [
+      failedLookups
+        ? `国立国会図書館サーチに問い合わせられなかったISBNが${failedLookups}件あります。`
+        : "",
+      failedPredecessors
+        ? `版元ドットコムに問い合わせられなかったISBNが${failedPredecessors}件あります。`
+        : "",
+    ].join("");
     if (!proposals.length) {
-      content.createEl("p", { text: `表記をそろえる本はありません。${failed}` });
+      content.createEl("p", { text: `書き換えの案はありません。${failed}` });
       return;
     }
     content.createEl("p", {
@@ -162,7 +204,7 @@ export class BibliographyReview extends Modal {
     );
   }
 
-  private async apply(chosen: readonly Proposal[], status: HTMLElement): Promise<void> {
+  private async apply(chosen: Proposals["proposals"], status: HTMLElement): Promise<void> {
     try {
       const { applied, changed, failed } = await this.review.apply(chosen);
       const parts = [`${applied}冊を書き換えました。`];

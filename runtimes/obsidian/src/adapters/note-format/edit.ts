@@ -55,6 +55,7 @@ export function storeEdition(edition: EditionRecord): StoredEdition {
     "purchased-on": edition.purchasedOn,
     "purchased-from": edition.purchasedFrom,
     "archived-at": edition.archivedAt,
+    predecessors: edition.predecessors?.length ? edition.predecessors : undefined,
     series: edition.series?.length
       ? edition.series.map(({ isbn, name }) => ({ isbn, name }))
       : undefined,

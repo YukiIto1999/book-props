@@ -74,7 +74,9 @@ export default class BookProps extends Plugin {
   /** 書籍フォルダの本を扱う目録を、Vaultのファイルと起動済みのcoreで組み立てる。 */
   private openCatalog(folder: string, { core, notes, sources }: Runtime): Catalog {
     const files = new VaultFiles(this.app, folder, this.fileVersion);
-    return new Catalog(files, core, notes, sources);
+    const catalog = new Catalog(files, core, notes, sources);
+    catalog.bibliography.setAutomaticPredecessors(this.automaticPredecessors);
+    return catalog;
   }
 
   private openRegistration(catalog: Catalog, product?: Product, intent?: LocalAction): void {
@@ -144,10 +146,7 @@ export default class BookProps extends Plugin {
     this.addCommand({
       id: "normalize-book-text",
       name: "本の表記をそろえる",
-      callback: () => {
-        if (!this.catalog) new Notice("Book Propsの設定で書籍フォルダを指定してください。");
-        else new BibliographyReview(this.app, this.catalog.bibliography).open();
-      },
+      callback: () => this.reviewBibliography(),
     });
     addBooksBaseCommand(this, () => this.folder, core.ndcClasses());
     addNoteTemplates(this, () => this.folder, runtime.notes);
@@ -172,6 +171,19 @@ export default class BookProps extends Plugin {
     });
   }
 
+  private reviewBibliography(): void {
+    if (!this.catalog) {
+      new Notice("Book Propsの設定で書籍フォルダを指定してください。");
+      return;
+    }
+    const path = this.app.workspace.getActiveFile()?.path;
+    new BibliographyReview(
+      this.app,
+      this.catalog.bibliography,
+      path?.startsWith(`${this.folder}/`) && path.endsWith(".md") ? path : undefined,
+    ).open();
+  }
+
   async selectFolder(proposed: string): Promise<boolean> {
     const folder = proposed.trim();
     const { runtime } = this;
@@ -188,7 +200,7 @@ export default class BookProps extends Plugin {
     try {
       const previous = this.catalog;
       const { grant: saved, ...kept } = this.config;
-      const next = { ...kept, folder };
+      const next = { ...kept, folder, automaticPredecessors: false };
       await this.saveData(next);
       const grant = this.link.take();
       await previous?.stop();
@@ -198,6 +210,26 @@ export default class BookProps extends Plugin {
       this.catalog = this.openCatalog(folder, runtime);
       await this.link.release(grant, saved);
       return true;
+    } finally {
+      this.changing = false;
+    }
+  }
+
+  get automaticPredecessors(): boolean {
+    return this.config.automaticPredecessors === true;
+  }
+
+  async setAutomaticPredecessors(enabled: boolean): Promise<boolean> {
+    if (this.changing || !this.catalog) return false;
+    this.changing = true;
+    try {
+      const next = { ...this.config, automaticPredecessors: enabled };
+      await this.saveData(next);
+      this.config = next;
+      this.catalog.bibliography.setAutomaticPredecessors(enabled);
+      return true;
+    } catch {
+      return false;
     } finally {
       this.changing = false;
     }

@@ -2,8 +2,9 @@
  * The version of the disclosure on the settings page; raise it whenever the data practices or
  * their description change, which asks every user to agree again.
  * 2: the disclosure names the identifiers sent with a purchase.
+ * 3: the disclosure names the plugin's ISBN lookups, including optional edition links.
  */
-export const consentVersion = 2;
+export const consentVersion = 3;
 /** The user's agreement to the disclosure of `version`, given at `at` (epoch milliseconds). */
 export type ConsentRecord = { version: number; at: number };
 /** Keeps the agreement on this browser profile. */

@@ -191,7 +191,7 @@ void test("表記をそろえる案は選んだ本にだけ書き、案を作っ
   for (const [path, raw] of Object.entries(pages)) notes.set(path, raw);
   const progress = [];
   const { proposals, failedLookups } = await catalog.bibliography.propose(
-    false,
+    {},
     new AbortController().signal,
     (done, total) => progress.push([done, total]),
   );
@@ -242,7 +242,11 @@ void test("NDLで確かめる案は、ISBNごとに一度だけ問い合わせ�
   );
   lookup.answers.set("9784062880046", new Error("unreachable"));
   const signal = new AbortController().signal;
-  const { proposals, failedLookups } = await catalog.bibliography.propose(true, signal, () => {});
+  const { proposals, failedLookups } = await catalog.bibliography.propose(
+    { library: true },
+    signal,
+    () => {},
+  );
   assert.deepEqual(lookup.calls, ["9784062880046", readable]);
   assert.equal(failedLookups, 1);
   assert.equal(proposals.length, 1);
@@ -252,7 +256,7 @@ void test("NDLで確かめる案は、ISBNごとに一度だけ問い合わせ�
 
   const stopped = new AbortController();
   stopped.abort();
-  await assert.rejects(catalog.bibliography.propose(true, stopped.signal, () => {}));
+  await assert.rejects(catalog.bibliography.propose({ library: true }, stopped.signal, () => {}));
 });
 
 void test("著者の役割と版のシリーズと照会待ちの記録は本ページに書き、そのまま読める", () => {

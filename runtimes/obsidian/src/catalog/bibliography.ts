@@ -15,8 +15,13 @@ export type Proposal = Readonly<{
   revision: BibliographyRevision;
 }>;
 
-/** 表記をそろえる案と、国立国会図書館サーチに問い合わせられなかったISBNの数。 */
-export type Proposals = Readonly<{ proposals: Proposal[]; failedLookups: number }>;
+/** 問い合わせ先は別々に選ぶ。指定しない限り、Vaultの外には問い合わせない。 */
+type ReviewSources = Readonly<{ library?: boolean; predecessors?: boolean; path?: string }>;
+export type Proposals = Readonly<{
+  proposals: Proposal[];
+  failedLookups: number;
+  failedPredecessors: number;
+}>;
 
 export type RevisionResult = Readonly<{ applied: number; changed: number; failed: number }>;
 
@@ -30,12 +35,17 @@ function changes(revision: BibliographyRevision): boolean {
   );
 }
 
-async function answer(
-  lookup: BibliographyLookup,
-  isbn: string,
-  signal: AbortSignal,
-): Promise<LookupAnswer> {
-  return { isbn, ...optionalField("record", await lookup.record(isbn, signal)) };
+function missingPredecessor(book: BookRecord, isbn: string): boolean {
+  return (
+    !book.archivedAt &&
+    !book.pendingMove &&
+    book.editions.some(
+      (edition) =>
+        !edition.archivedAt &&
+        edition.isbns.includes(isbn) &&
+        !edition.predecessors?.some((link) => link.isbn === isbn),
+    )
+  );
 }
 
 /**
@@ -70,8 +80,8 @@ export async function followClassifications(
 }
 
 /**
- * 照会を待つ本の書誌を、国立国会図書館サーチの書誌で書き換える。問い合わせは本の書き込みと
- * 切り離して一件ずつ行い、問い合わせに失敗したら、その回はそこでやめて次の機会に回す。
+ * 登録を先に済ませ、照会を待つ本の書誌を一件ずつ補う。図書館への問い合わせが失敗したら
+ * その回はそこでやめて次の機会に回す。任意の旧版照会だけの失敗では登録を照会待ちに戻さない。
  * 書き換える内容は、本ページの最新の内容でcoreが決め直す。表記をそろえる案と、手で書き換えた
  * 分類の番号に要目の名前を合わせることも受け持つ。
  */
@@ -79,6 +89,7 @@ export class LibraryLookups {
   private running: Promise<void> | undefined;
   private again = false;
   private readonly stopped = new AbortController();
+  private automatic: AbortController | undefined;
   private readonly context: BookContext;
   private readonly lookup: BibliographyLookup;
   private readonly serial: Serial;
@@ -101,17 +112,31 @@ export class LibraryLookups {
     return this.running;
   }
 
+  /** 登録後の照会の許可を取り消したら、送信待ちの分も取り消す。 */
+  setAutomaticPredecessors(enabled: boolean): void {
+    if (enabled) this.automatic ??= new AbortController();
+    else {
+      this.automatic?.abort();
+      this.automatic = undefined;
+    }
+  }
+
   stop(): void {
     this.stopped.abort();
+    this.setAutomaticPredecessors(false);
   }
 
   /** 本ごとに表記をそろえる案を作る。書誌の問い合わせは時間がかかるので、目録の操作を止めない。 */
   propose(
-    library: boolean,
+    sources: ReviewSources,
     signal: AbortSignal,
     progress: (done: number, total: number) => void,
   ): Promise<Proposals> {
-    return proposeRevisions(this.context, this.lookup, { library, signal, progress });
+    return proposeRevisions(this.context, this.lookup, {
+      ...sources,
+      signal: AbortSignal.any([signal, this.stopped.signal]),
+      progress,
+    });
   }
 
   /** 選んだ案を、案を作った後に変わっていない本ページにだけ書く。 */
@@ -143,7 +168,20 @@ export class LibraryLookups {
       const plan = this.context.rules.enrichment(entry.book, []);
       const isbns = plan.kind === "lookup" ? plan.isbns : [];
       const answers: LookupAnswer[] = [];
-      for (const isbn of isbns) answers.push(await answer(this.lookup, isbn, this.stopped.signal));
+      for (const isbn of isbns) {
+        const record = await this.lookup.record(isbn, this.stopped.signal);
+        const automatic = this.automatic;
+        // 旧版の照会に失敗しても、図書館から得た書誌は使える。
+        const previousIsbn =
+          automatic && missingPredecessor(entry.book, isbn)
+            ? await this.lookup.previousIsbn(isbn, automatic.signal).catch(() => undefined)
+            : undefined;
+        answers.push({
+          isbn,
+          ...optionalField("record", record),
+          ...optionalField("previousIsbn", previousIsbn),
+        });
+      }
       await this.serial(() => this.write(entry, answers)).catch(() => undefined);
     }
   }
@@ -162,29 +200,61 @@ export class LibraryLookups {
   }
 }
 
-/** 本の版のISBNを、重ねずに版の順に並べる。 */
-function isbnsOf(book: BookRecord): string[] {
-  return [...new Set(book.editions.flatMap(({ isbns }) => isbns))];
+/** 片方の照会が失敗しても、もう一方の書誌を使って案を作る。中止ならどちらも打ち切る。 */
+async function reviewAnswers(
+  book: BookRecord,
+  lookup: BibliographyLookup,
+  { library, predecessors, signal }: ReviewSources & { signal: AbortSignal },
+  failures: { failedLookups: number; failedPredecessors: number },
+): Promise<LookupAnswer[]> {
+  if (!library && !predecessors) return [];
+  const answers: LookupAnswer[] = [];
+  const isbns = new Set(book.editions.flatMap((edition) => edition.isbns));
+  for (const isbn of isbns) {
+    signal.throwIfAborted();
+    const record = library
+      ? await lookup.record(isbn, signal).catch(() => {
+          signal.throwIfAborted();
+          failures.failedLookups++;
+          return undefined;
+        })
+      : undefined;
+    const previousIsbn =
+      predecessors && missingPredecessor(book, isbn)
+        ? await lookup.previousIsbn(isbn, signal).catch(() => {
+            signal.throwIfAborted();
+            failures.failedPredecessors++;
+            return undefined;
+          })
+        : undefined;
+    answers.push({
+      isbn,
+      ...optionalField("record", record),
+      ...optionalField("previousIsbn", previousIsbn),
+    });
+  }
+  return answers;
 }
 
 /**
- * 書籍の保存範囲の本ごとに、表記をそろえる案を作る。`library`が真なら、本のISBNごとに
- * 国立国会図書館サーチの書誌を一件ずつ問い合わせ、書誌を優先する。読めない本ページは飛ばす。
+ * 本ごとに表記をそろえる案を作る。選んだ書誌をISBNごとに問い合わせる。読めない本ページは飛ばす。
  */
 async function proposeRevisions(
   context: BookContext,
   lookup: BibliographyLookup,
-  options: Readonly<{
-    library: boolean;
-    signal: AbortSignal;
-    progress: (done: number, total: number) => void;
-  }>,
+  options: ReviewSources &
+    Readonly<{
+      signal: AbortSignal;
+      progress: (done: number, total: number) => void;
+    }>,
 ): Promise<Proposals> {
   const { files, notes, rules } = context;
-  const { library, signal, progress } = options;
-  const paths = [...files.versions().keys()].sort();
+  const { signal, progress } = options;
+  const versions = files.versions();
+  const paths = options.path === undefined ? [...versions.keys()].sort() : [options.path];
+  if (options.path !== undefined && !versions.has(options.path)) throw new Refuse("unavailable");
   const proposals: Proposal[] = [];
-  let failedLookups = 0;
+  const failures = { failedLookups: 0, failedPredecessors: 0 };
   for (const [index, path] of paths.entries()) {
     signal.throwIfAborted();
     const raw = await files.read(path);
@@ -194,20 +264,15 @@ async function proposeRevisions(
     } catch {
       book = undefined;
     }
-    const answers: LookupAnswer[] = [];
-    for (const isbn of library && book ? isbnsOf(book) : []) {
-      try {
-        answers.push(await answer(lookup, isbn, signal));
-      } catch {
-        signal.throwIfAborted();
-        failedLookups++;
-      }
-    }
-    const revision = book && rules.review(book, answers);
-    if (book && revision && changes(revision)) proposals.push({ path, raw, book, revision });
+    if (book) {
+      const answers = await reviewAnswers(book, lookup, options, failures);
+      const revision = rules.review(book, answers);
+      if (changes(revision)) proposals.push({ path, raw, book, revision });
+    } else if (options.path !== undefined) throw new Refuse("unavailable");
     progress(index + 1, paths.length);
   }
-  return { proposals, failedLookups };
+  signal.throwIfAborted();
+  return { proposals, ...failures };
 }
 
 /**

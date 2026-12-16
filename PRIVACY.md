@@ -14,7 +14,7 @@ On supported product pages (Amazon.co.jp, Rakuten Books, VALUE BOOKS, and BOOKOF
 
 The extension sends the book details only to the Book Props plugin of Obsidian on the same computer, over a local connection to `127.0.0.1` protected by TLS 1.3. The plugin compares them with the notes in your Obsidian vault to show whether you own or want the book and, when you choose to, records a purchase or a wish in that vault. With a purchase, the extension also sends the random identifier of this installation and an identifier of that purchase request. The plugin writes both into the purchase record of the book note, so that a purchase sent again after an interrupted connection is not recorded twice.
 
-Book Props sends no data to the developer or to any other party. It has no analytics, telemetry, advertising, or accounts. Its use of the data the extension reads complies with the [Chrome Web Store User Data Policy](https://developer.chrome.com/docs/webstore/program-policies/policies#protecting_user_privacy), including the [Limited Use](https://developer.chrome.com/docs/webstore/program-policies/limited-use) requirements.
+Book Props sends no data to the developer. The plugin's requests to other services are listed below. It has no analytics, telemetry, advertising, or accounts. Its use of the data the extension reads complies with the [Chrome Web Store User Data Policy](https://developer.chrome.com/docs/webstore/program-policies/policies#protecting_user_privacy), including the [Limited Use](https://developer.chrome.com/docs/webstore/program-policies/limited-use) requirements.
 
 ### Your consent
 
@@ -35,6 +35,8 @@ To stop the extension from reading pages, withdraw your consent in its settings.
 
 When you look up a book in the Obsidian plugin, the plugin sends the ISBN or title you typed to the National Diet Library Search (`https://ndlsearch.ndl.go.jp`), or downloads the product page whose address you entered. After the extension records a purchase, an owned book, or a wish for a book with an ISBN, the plugin also sends that ISBN to the National Diet Library Search to align the book's title, authors, publisher, and series with the library's record, and to add its Nippon Decimal Classification number when the book has none. It sends one request at a time with a pause between them; when the service answers that it is busy, it waits and asks again up to three more times. For books whose check could not finish, it asks again when Obsidian starts and every hour while Obsidian is open. The command “本の表記をそろえる” sends the ISBNs of your books there only when you choose that option. The ownership check behind the badge sends nothing. The extension itself makes no requests to other services.
 
+The plugin sends Japanese ISBNs to Hanmoto.com (`https://www.hanmoto.com/bd/isbn/`) to find explicit references to previous editions only if you enable **登録後に旧版のISBNを調べる** for post-registration lookups or choose that source in **本の表記をそろえる** for the current review. You can limit the review to the open book. The setting is off by default and resets when you change the books folder. The plugin sends no ownership or wish data.
+
 Book notes keep the address of each cover image, taken from the product page or typed by you. When you open the 表紙 view of `本の一覧.base`, Obsidian loads those images from their addresses, usually the stores' image servers. The plugin itself does not download them.
 
 ### Contact
@@ -53,7 +55,7 @@ Report questions or concerns as an issue at <https://github.com/YukiIto1999/book
 
 読み取った書誌は、同じ端末の Obsidian の Book Props プラグインにだけ、`127.0.0.1` への TLS 1.3 で保護した接続で送る。プラグインは Vault のノートと照らし合わせて、その本を持っているか、欲しい本に登録してあるかを示し、利用者が選んだときに購入や購入希望をその Vault に記録する。購入を記録するときは、この拡張を見分ける無作為な識別子と、その購入の要求の識別子も送る。プラグインはこの二つを本のノートの購入の記録に書き、接続が途切れて送り直した購入を二重に記録しないために使う。
 
-Book Props は、開発者にも第三者にもデータを送らない。利用状況の分析や送信、広告、アカウントの登録はない。拡張が読み取ったデータの扱いは、[Chrome Web Store のユーザーデータに関するポリシー](https://developer.chrome.com/docs/webstore/program-policies/policies#protecting_user_privacy)と、その [Limited Use](https://developer.chrome.com/docs/webstore/program-policies/limited-use) の要件に従う。
+Book Props は開発者にデータを送らない。プラグインが他のサービスに送る内容は後述する。利用状況の分析や送信、広告、アカウントの登録はない。拡張が読み取ったデータの扱いは、[Chrome Web Store のユーザーデータに関するポリシー](https://developer.chrome.com/docs/webstore/program-policies/policies#protecting_user_privacy)と、その [Limited Use](https://developer.chrome.com/docs/webstore/program-policies/limited-use) の要件に従う。
 
 ### 利用者の同意
 
@@ -73,6 +75,8 @@ Book Props は、開発者にも第三者にもデータを送らない。利用
 ### 他のサービスへの要求
 
 Obsidian プラグインで書誌を探すと、入力した ISBN か書名を国立国会図書館サーチ（`https://ndlsearch.ndl.go.jp`）に送るか、入力したアドレスの商品ページを取得する。拡張から ISBN のある本の購入・所持・欲しい本を登録した後も、本の書名・著者・出版社・シリーズを国立国会図書館の書誌にそろえ、分類の番号がない本には日本十進分類法の番号を入れるため、その ISBN を国立国会図書館サーチに送る。送るのは一件ずつで、間をあける。混み合っていると断られたときは、待ってから三回まで問い直す。照会を終えられなかった本は、Obsidian の起動時と、開いている間の1時間ごとに問い合わせ直す。コマンド「本の表記をそろえる」は、国立国会図書館サーチで確かめると選んだときだけ、登録済みの本の ISBN を送る。バッジのための照合では何も送らない。拡張自体は他のサービスに要求を送らない。
+
+旧版の ISBN を調べるため、設定で「登録後に旧版のISBNを調べる」をオンにした場合は拡張からの登録後の書誌照会時に、「本の表記をそろえる」で版元ドットコムを選んだ場合はその回だけ、プラグインが対象の日本の ISBN を版元ドットコム（`https://www.hanmoto.com/bd/isbn/`）に送る。「本の表記をそろえる」は開いている本だけに絞れる。登録後の照会は初期状態ではオフで、書籍フォルダを変えるとオフに戻る。所持や購入希望の情報は送らない。
 
 本のノートには、商品ページから取った表紙画像のアドレスか、自分で入力したアドレスを残す。`本の一覧.base` の「表紙」の表示を開くと、Obsidian がそれぞれのアドレス（多くは書店の画像サーバー）から画像を読み込む。プラグイン自身は表紙を取得しない。
 

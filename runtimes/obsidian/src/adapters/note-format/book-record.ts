@@ -20,6 +20,7 @@ export type EditionRecord = Readonly<{
   purchasedFrom?: string;
   archivedAt?: string;
   series?: readonly SeriesEntry[];
+  predecessors?: readonly Readonly<{ isbn: string; previous: string }>[];
 }>;
 
 /** 本ページに残した、適用済みの購入の記録。同じ要求の再確認を見分けるために使う。 */

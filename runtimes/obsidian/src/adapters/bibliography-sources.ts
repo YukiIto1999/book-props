@@ -7,6 +7,7 @@ import { product, type Product } from "@book-props/vault-contract";
 import type { BibliographyLookup } from "../catalog/ports.ts";
 import type { CatalogCore, CatalogueRecord } from "../core/catalog-core.ts";
 import { optionalField } from "../shared/optional-field.ts";
+import { previousEditionIsbn } from "./hanmoto-edition.ts";
 import { readNdlItems, type NdlItem } from "./ndl-records.ts";
 import { Busy, Pacer, retryAfter, type Priority } from "./ndl-pacer.ts";
 
@@ -47,11 +48,12 @@ type SourceRules = Pick<CatalogCore, "describeRecord" | "normalizeIsbns">;
  */
 const deadline = 60_000;
 
-/** 取得先に伝える問い合わせの目的。画面からの検索か、登録後の照会か。 */
-const agents: Readonly<Record<Priority, string>> = {
+/** 取得先に伝える問い合わせの目的。 */
+const agents = {
   interactive: "Book Props/0.1 (interactive bibliographic lookup)",
   background: "Book Props/0.1 (bibliographic lookup by ISBN after registration)",
-};
+  previousEdition: "Book Props/0.1 (previous edition lookup by ISBN)",
+} as const;
 
 /** 応答の圧縮のうち、読める方式。問い合わせではこれだけを受け付けると伝える。 */
 const decoders: Readonly<Record<string, (() => Transform) | undefined>> = {
@@ -92,8 +94,20 @@ export async function responseText(response: IncomingMessage): Promise<string> {
   return new TextDecoder().decode(Buffer.concat(chunks, length));
 }
 
-function publicText(url: URL, accept: string, signal: AbortSignal, priority: Priority) {
-  const { promise, resolve, reject } = Promise.withResolvers<string>();
+function publicText(
+  url: URL,
+  accept: string,
+  signal: AbortSignal,
+  purpose: Priority,
+): Promise<string>;
+function publicText(
+  url: URL,
+  accept: string,
+  signal: AbortSignal,
+  purpose: "previousEdition",
+): Promise<string | undefined>;
+function publicText(url: URL, accept: string, signal: AbortSignal, purpose: keyof typeof agents) {
+  const { promise, resolve, reject } = Promise.withResolvers<string | undefined>();
   const request = get(
     url,
     {
@@ -101,18 +115,19 @@ function publicText(url: URL, accept: string, signal: AbortSignal, priority: Pri
       headers: {
         Accept: accept,
         "Accept-Encoding": acceptEncoding,
-        "User-Agent": agents[priority],
+        "User-Agent": agents[purpose],
       },
     },
     (response) => {
       if (response.statusCode !== 200) {
         response.destroy();
-        const header = response.headers["retry-after"];
-        reject(
-          response.statusCode === 429
-            ? new Busy(retryAfter(header, Date.now()))
-            : new Error("書誌の取得先が応答しませんでした。"),
-        );
+        if (purpose === "previousEdition" && response.statusCode === 404) {
+          resolve(undefined);
+        } else if (purpose !== "previousEdition" && response.statusCode === 429) {
+          reject(new Busy(retryAfter(response.headers["retry-after"], Date.now())));
+        } else {
+          reject(new Error("書誌の取得先が応答しませんでした。"));
+        }
         return;
       }
       responseText(response).then(resolve, reject);
@@ -205,6 +220,7 @@ async function lookupProduct(url: URL, signal: AbortSignal): Promise<Product | u
  */
 export function bibliographySources(rules: SourceRules): BibliographySources & BibliographyLookup {
   const pacer = new Pacer();
+  const hanmotoPacer = new Pacer();
   return {
     async search(mode, query, signal, progress) {
       try {
@@ -229,6 +245,20 @@ export function bibliographySources(rules: SourceRules): BibliographySources & B
     async record(isbn, signal) {
       const items = await pacer.ask(() => ndlItems({ isbn }, 5, signal, "background"), signal);
       return chooseRecord(items, isbn, rules);
+    },
+    async previousIsbn(isbn, signal) {
+      signal.throwIfAborted();
+      if (!/^9784\d{9}$/.test(isbn)) return undefined;
+      const normalized = rules.normalizeIsbns([isbn]);
+      if (normalized.kind !== "valid" || normalized.values[0] !== isbn) return undefined;
+      // node:httpsのgetは転送先に問い合わせない。
+      const url = new URL(`https://www.hanmoto.com/bd/isbn/${isbn}`);
+      const text = await hanmotoPacer.ask(
+        () => publicText(url, "text/html", signal, "previousEdition"),
+        signal,
+      );
+      signal.throwIfAborted();
+      return text === undefined ? undefined : previousEditionIsbn(text, isbn, rules);
     },
   };
 }

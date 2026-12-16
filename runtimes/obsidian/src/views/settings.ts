@@ -10,6 +10,8 @@ import {
 
 type SettingsHost = Plugin & {
   readonly folder: string;
+  readonly automaticPredecessors: boolean;
+  setAutomaticPredecessors(enabled: boolean): Promise<boolean>;
   readonly connectionDirectory: string | undefined;
   readonly connectionStopReason: string | undefined;
   selectFolder(folder: string): Promise<boolean>;
@@ -31,6 +33,23 @@ export class Settings extends PluginSettingTab {
     const stopped = this.books.connectionStopReason;
     return [
       this.folder(),
+      {
+        name: "登録後に旧版のISBNを調べる",
+        desc: "拡張からの登録後、書誌を補うときに登録した本のISBNを版元ドットコムに送ります。旧版のISBNが分かれば、本のノートに記録します。登録済みの本は「本の表記をそろえる」で調べられます。",
+        render: (setting) => {
+          setting.addToggle((toggle) =>
+            toggle
+              .setValue(this.books.automaticPredecessors)
+              .setDisabled(!this.books.folder)
+              .onChange(async (enabled) => {
+                toggle.setDisabled(true);
+                if (!(await this.books.setAutomaticPredecessors(enabled)))
+                  new Notice("設定を保存できませんでした。");
+                this.update();
+              }),
+          );
+        },
+      },
       {
         type: "group",
         heading: "Chromeとの接続",

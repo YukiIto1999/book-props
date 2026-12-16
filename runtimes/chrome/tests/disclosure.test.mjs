@@ -41,17 +41,18 @@ void test("an install, or an update without consent, opens the disclosure", asyn
   });
 });
 
-void test("a consent given to the disclosure up to 0.13.0 opens the new one once and counts as none until agreed again", async () => {
-  // Versions up to 0.13.0 stored version 1, whose disclosure did not name the identifiers sent with a purchase.
-  const { local } = install({ consent: { version: 1, at: 1 } }, {});
-  const consent = storedConsent();
-  await withInstallEvents(consent, async (fire) => {
-    assert.equal(await fire("update"), 1);
-    // Pages and the worker read and send nothing while this is false.
-    assert.equal(await consent.given(), false);
-    await consent.agree();
-    assert.equal(await consent.given(), true);
-    assert.equal((await local.get("consent")).consent.version, consentVersion);
-    assert.equal(await fire("update"), 1);
+for (const version of [1, 2]) {
+  void test(`consent v${version} predates the ISBN lookup disclosure and must be renewed once`, async () => {
+    const { local } = install({ consent: { version, at: 1 } }, {});
+    const consent = storedConsent();
+    await withInstallEvents(consent, async (fire) => {
+      assert.equal(await fire("update"), 1);
+      // Pages and the worker read and send nothing while this is false.
+      assert.equal(await consent.given(), false);
+      await consent.agree();
+      assert.equal(await consent.given(), true);
+      assert.equal((await local.get("consent")).consent.version, consentVersion);
+      assert.equal(await fire("update"), 1);
+    });
   });
-});
+}

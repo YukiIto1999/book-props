@@ -45,7 +45,13 @@ export function revisionEdits(
   for (const text of revision.editions) {
     const index = book.editions.findIndex(({ id }) => id === text.id);
     const node = map(editions.items[index], "版");
-    edits.push(...fieldEdits(header, node, { publisher: text.publisher, label: text.label }));
+    edits.push(
+      ...fieldEdits(header, node, {
+        publisher: text.publisher,
+        label: text.label,
+        predecessors: text.predecessors?.map(({ isbn, previous }) => ({ isbn, previous })),
+      }),
+    );
     const series = text.series?.map(({ isbn, name }) => ({ isbn, name }));
     edits.push(...setOrDrop(header, node, "series", series && (series.length ? series : null)));
   }
@@ -62,7 +68,8 @@ export function confirmsRevision(saved: BookRecord, revision: BibliographyRevisi
       edition !== undefined &&
       (text.publisher === undefined || edition.publisher === text.publisher) &&
       (text.label === undefined || edition.label === text.label) &&
-      (text.series === undefined || same(edition.series ?? [], text.series))
+      (text.series === undefined || same(edition.series ?? [], text.series)) &&
+      (text.predecessors === undefined || same(edition.predecessors, text.predecessors))
     );
   });
   return (

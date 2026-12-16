@@ -74,8 +74,8 @@ void test("表記をそろえる案は、NDLで確かめると分類の番号の
   notes.set("Books/enriched.md", enrichedBook());
   notes.set("Books/classified.md", enrichedBook("007.6"));
   const signal = new AbortController().signal;
-  assert.deepEqual((await catalog.bibliography.propose(false, signal, () => {})).proposals, []);
-  const { proposals } = await catalog.bibliography.propose(true, signal, () => {});
+  assert.deepEqual((await catalog.bibliography.propose({}, signal, () => {})).proposals, []);
+  const { proposals } = await catalog.bibliography.propose({ library: true }, signal, () => {});
   assert.deepEqual(
     proposals.map(({ path, revision }) => [path, revision]),
     [["Books/enriched.md", { classification: "007.64", editions: [] }]],

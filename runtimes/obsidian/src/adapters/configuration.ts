@@ -4,6 +4,7 @@ import { decodeHost } from "./connection/tls-identity.ts";
 export type GrantRecord = Readonly<{ id: string; scope: string; name?: string }>;
 export type Configuration = {
   folder?: string;
+  automaticPredecessors?: boolean;
   port?: number;
   host?: string;
   grant?: GrantRecord;
@@ -25,6 +26,7 @@ export function decodeConfiguration(saved: unknown): Configuration {
   const name = field(grant, "name");
   return {
     ...(typeof folder === "string" ? { folder } : {}),
+    ...(field(saved, "automaticPredecessors") === true ? { automaticPredecessors: true } : {}),
     ...(typeof port === "number" ? { port } : {}),
     ...(host ? { host } : {}),
     ...(typeof id === "string" && typeof scope === "string"

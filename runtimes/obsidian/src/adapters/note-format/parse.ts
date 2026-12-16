@@ -113,6 +113,23 @@ function readSeries(edition: YAMLMap): SeriesEntry[] {
   return entries;
 }
 
+/** 旧版のISBNは、この版のISBNとは別に読む。 */
+function readPredecessors(edition: YAMLMap, rules: NoteRules) {
+  const node = edition.get("predecessors", true);
+  if (absent(node)) return undefined;
+  const seen = new Set<string>();
+  const links = seq(node, "旧版の書誌").items.map((item) => {
+    const entry = map(item, "旧版の書誌");
+    const isbn = text(entry.get("isbn", true), "新版のISBN");
+    const previous = text(entry.get("previous", true), "旧版のISBN");
+    if (seen.has(isbn) || !rules.isCanonicalIsbnList([isbn, previous]))
+      return unreadable("新版のISBNごとに、異なる旧版のISBNを一つ、ISBN-13で指定してください。");
+    seen.add(isbn);
+    return { isbn, previous };
+  });
+  return links.length ? links : undefined;
+}
+
 /** 著者の役割。著者の名前から役割へのマップ。 */
 function readAuthorRoles(managed: YAMLMap): AuthorRole[] {
   const node = managed.get("author-roles", true);
@@ -142,6 +159,7 @@ function readEdition(node: unknown, rules: NoteRules): EditionRecord {
     ...optionalField("purchasedFrom", optionalText(edition, "purchased-from")),
     ...optionalField("archivedAt", optionalText(edition, "archived-at")),
     ...optionalField("series", series.length ? series : undefined),
+    ...optionalField("predecessors", readPredecessors(edition, rules)),
   };
 }
 

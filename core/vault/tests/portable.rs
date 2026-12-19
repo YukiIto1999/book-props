@@ -17,7 +17,11 @@ fn library(notes: &Value) -> String {
 }
 
 fn readable(book_id: &str, editions: &[&str]) -> Value {
-    json!({"kind": "readable", "bookId": book_id, "editionIds": editions, "purchases": false})
+    let editions: Vec<_> = editions
+        .iter()
+        .map(|id| json!({"id": id, "owned": true, "isbns": []}))
+        .collect();
+    json!({"kind": "readable", "bookId": book_id, "editions": editions, "pending": false, "purchases": false})
 }
 
 fn check(notes: &[Value]) -> Value {

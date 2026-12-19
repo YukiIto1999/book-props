@@ -181,6 +181,32 @@ void test("import rejects duplicate book IDs and edition IDs across notes", () =
   );
 });
 
+void test("取り込み元の書誌照会や版移動を取り込み先で再開しない", () => {
+  const book = readBookNote(other).book;
+  const waiting = noteFormat.create({
+    ...book,
+    pendingLookup: JSON.stringify([
+      { isbn: "9784000000017", editionId: otherEdition, written: [] },
+    ]),
+  });
+  const moving = noteFormat.markEditionMove(other, {
+    editionId: otherEdition,
+    destinationId: bookId,
+    digest: "a".repeat(64),
+  });
+  for (const markdown of [waiting, moving]) {
+    assert.throws(
+      () => decodePortableLibrary(library([{ bookId: otherBookId, markdown }])),
+      (error) =>
+        error instanceof PortableLibraryError &&
+        error.code === "invalid-note" &&
+        error.message.includes("照会待ち"),
+    );
+  }
+  const [exported] = decodePortableLibrary(encodePortableLibrary([waiting]));
+  assert.equal(readBookNote(exported.markdown).book.pendingLookup, undefined);
+});
+
 void test("import rejects unmanaged notes and notes that still carry purchase re-check records", () => {
   rejects(
     () => decodePortableLibrary(library([{ bookId, markdown: "# 普通のメモ\n" }])),

@@ -9,6 +9,7 @@ use std::collections::{HashMap, HashSet};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
+use crate::claims::Claims;
 use crate::model::{
     ImportPlan, ImportRequest, NoteFacts, PortableEnvelope, PortableExport, PortableNote,
     PortableNotes, PortableProblem, PortableVerdict,
@@ -90,17 +91,19 @@ pub fn decode_portable_library(json: &str) -> PortableEnvelope {
     PortableEnvelope { notes, problem }
 }
 
-/// Notes travel together only when each is a readable book note without applied purchases whose
-/// book id is the one it came with, and no book or edition id appears twice.
+/// Portable notes carry distinct identities, consistent ISBN claims and no local work.
 #[must_use]
 pub fn check_portable_notes(request: &PortableNotes) -> PortableVerdict {
     let mut books = HashSet::new();
     let mut editions = HashSet::new();
+    let mut claims = Claims::default();
     let problem = request
         .notes
         .iter()
         .enumerate()
-        .find_map(|(position, facts)| check_note(facts, position, &mut books, &mut editions).err());
+        .find_map(|(position, facts)| {
+            check_note(facts, position, &mut books, &mut editions, &mut claims).err()
+        });
     PortableVerdict { problem }
 }
 
@@ -108,12 +111,14 @@ fn check_note<'n>(
     facts: &'n NoteFacts,
     position: usize,
     books: &mut HashSet<&'n str>,
-    editions: &mut HashSet<&'n str>,
+    ids: &mut HashSet<&'n str>,
+    claims: &mut Claims<'n>,
 ) -> Result<(), PortableProblem> {
     let NoteFacts::Readable {
         declared_id,
         book_id,
-        edition_ids,
+        editions,
+        pending,
         purchases,
     } = facts
     else {
@@ -128,15 +133,28 @@ fn check_note<'n>(
     if *purchases {
         return Err(PortableProblem::CarriesPurchases { position });
     }
+    if *pending {
+        return Err(PortableProblem::CarriesPendingWork { position });
+    }
     if !books.insert(book_id) {
         return Err(PortableProblem::DuplicateBook {
             id: book_id.clone(),
         });
     }
-    match edition_ids.iter().find(|id| !editions.insert(id)) {
-        Some(id) => Err(PortableProblem::DuplicateEdition { id: id.clone() }),
-        None => Ok(()),
+    for edition in editions {
+        if !ids.insert(&edition.id) {
+            return Err(PortableProblem::DuplicateEdition {
+                id: edition.id.clone(),
+            });
+        }
+        if let Some(isbn) = claims.include(book_id, edition) {
+            return Err(PortableProblem::ConflictingIsbn {
+                position,
+                isbn: isbn.to_owned(),
+            });
+        }
     }
+    Ok(())
 }
 
 /// The JSON text of a portable library holding checked notes, ordered by book id.

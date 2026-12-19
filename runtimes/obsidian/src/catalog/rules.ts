@@ -21,6 +21,8 @@ import type {
   CatalogueRecord,
   ChangePlan,
   ChangeRequest,
+  Citation,
+  CitationRequest,
   CopiesRequest,
   CustomField as WireField,
   DescribedRecord,
@@ -236,22 +238,28 @@ export class CatalogRules {
     return this.core.describeRecord(JSON.stringify(record));
   }
 
-  /** 本が待つ照会を終えると、どうなるか。照会の答えがまだなければ、照会するISBNを返す。 */
-  enrichment(book: BookRecord, answers: readonly LookupAnswer[]): EnrichmentPlan {
+  private bibliographyRequest(book: BookRecord, answers: readonly LookupAnswer[]): string {
     const request: BibliographyRequest = {
       book: catalogBook(book, this.notes),
       answers: [...answers],
     };
-    return this.core.planEnrichment(JSON.stringify(request));
+    return JSON.stringify(request);
+  }
+
+  /** 本が待つ照会を終えると、どうなるか。照会の答えがまだなければ、照会するISBNを返す。 */
+  enrichment(book: BookRecord, answers: readonly LookupAnswer[]): EnrichmentPlan {
+    return this.core.planEnrichment(this.bibliographyRequest(book, answers));
   }
 
   /** 本の表記を保存する表記にそろえる案。答えのある国立国会図書館サーチの書誌を優先する。 */
   review(book: BookRecord, answers: readonly LookupAnswer[]): BibliographyRevision {
-    const request: BibliographyRequest = {
-      book: catalogBook(book, this.notes),
-      answers: [...answers],
-    };
-    return this.core.planReview(JSON.stringify(request));
+    return this.core.planReview(this.bibliographyRequest(book, answers));
+  }
+
+  /** 目録と、今回の案をすべて合わせると、複数の本を指す旧版のISBN。 */
+  conflictingPredecessors(entries: readonly StoredBook[], citations: Citation[]): string[] {
+    const request: CitationRequest = { books: this.books(entries), citations };
+    return this.core.conflictingPredecessors(JSON.stringify(request));
   }
 
   /** 入出力の記録を、書籍の保存範囲のいまの本ページへ取り込めるか。作る本は記録の順に返す。 */

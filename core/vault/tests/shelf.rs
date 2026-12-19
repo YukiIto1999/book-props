@@ -137,6 +137,26 @@ fn an_isbn_word_names_current_editions_and_digits_match_part_of_an_isbn() {
 }
 
 #[test]
+fn a_complete_isbn_also_searches_field_text_without_turning_a_tag_into_an_isbn() {
+    let field = |text: &str| json!({"customFields":[{"field":{"kind":"text","name":"メモ","value":text},"text":text}]});
+    let books = [
+        book("A", &field("参考 9784101010014")),
+        book("B", &field("旧番号 4-10-101001-3")),
+        book(
+            "C",
+            &json!({"editions":[edition("cat", &json!({"isbns":["9784101010014"]}))]}),
+        ),
+        book("D", &json!({"tags":["9784101010014"]})),
+    ];
+    assert_eq!(
+        titles(&books, &json!({"text":"9784101010014"})),
+        ["A", "C", "D"]
+    );
+    assert_eq!(titles(&books, &json!({"text":"4-10-101001-3"})), ["B", "C"]);
+    assert_eq!(titles(&books, &json!({"text":"＃9784101010014"})), ["D"]);
+}
+
+#[test]
 fn a_word_with_a_hash_names_one_tag_and_tags_must_all_be_present() {
     let books = [
         book("A", &json!({"tags": ["技術", "Rust"]})),

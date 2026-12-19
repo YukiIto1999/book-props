@@ -3,8 +3,9 @@ import type { BibliographyRevision, LookupAnswer } from "../core/catalog-core.ts
 import { optionalField } from "../shared/optional-field.ts";
 import type { BookContext, Serial } from "./book-change.ts";
 import type { StoredBook } from "./catalog.ts";
+import { filterAnswers, filterCitations, guardRevisions, missingPredecessor } from "./citations.ts";
 import type { BibliographyLookup } from "./ports.ts";
-import { Refuse } from "./purchase.ts";
+import { assertUnchanged, CatalogChanged, Refuse } from "./purchase.ts";
 import { readCatalog, readEntry } from "./read.ts";
 
 /** 表記をそろえる案の一冊分。`raw`は案を作ったときの本ページの全文。 */
@@ -21,6 +22,7 @@ export type Proposals = Readonly<{
   proposals: Proposal[];
   failedLookups: number;
   failedPredecessors: number;
+  conflictingPredecessors: string[];
 }>;
 
 export type RevisionResult = Readonly<{ applied: number; changed: number; failed: number }>;
@@ -32,19 +34,6 @@ function changes(revision: BibliographyRevision): boolean {
     revision.classification !== undefined ||
     revision.editions.length > 0 ||
     revision.endsLookups === true
-  );
-}
-
-function missingPredecessor(book: BookRecord, isbn: string): boolean {
-  return (
-    !book.archivedAt &&
-    !book.pendingMove &&
-    book.editions.some(
-      (edition) =>
-        !edition.archivedAt &&
-        edition.isbns.includes(isbn) &&
-        !edition.predecessors?.some((link) => link.isbn === isbn),
-    )
   );
 }
 
@@ -161,19 +150,30 @@ export class LibraryLookups {
   }
 
   private async pass(): Promise<void> {
-    const entries = await this.serial(async () => (await readCatalog(this.context)).value);
+    const { files, notes, rules } = this.context;
+    const { value: entries, versions } = await this.serial(() => readCatalog(this.context));
     for (const entry of entries) {
       if (!this.context.active()) return;
       if (entry.book.pendingLookup === undefined || entry.book.pendingMove) continue;
-      const plan = this.context.rules.enrichment(entry.book, []);
+      const { path } = entry;
+      const latest = async () => {
+        const version = files.versions().get(path);
+        if (version === undefined) return undefined;
+        return version === versions.get(path)
+          ? entry.book
+          : notes.readScoped(await files.read(path));
+      };
+      const current = await latest();
+      if (current?.id !== entry.book.id || current.pendingMove) continue;
+      const plan = rules.enrichment(current, []);
       const isbns = plan.kind === "lookup" ? plan.isbns : [];
       const answers: LookupAnswer[] = [];
       for (const isbn of isbns) {
         const record = await this.lookup.record(isbn, this.stopped.signal);
         const automatic = this.automatic;
-        // 旧版の照会に失敗しても、図書館から得た書誌は使える。
+        // 図書館の応答待ちに移動・編集した版のISBNを次の問い合わせ先へ送らない。
         const previousIsbn =
-          automatic && missingPredecessor(entry.book, isbn)
+          automatic && missingPredecessor(await latest(), isbn, current)
             ? await this.lookup.previousIsbn(isbn, automatic.signal).catch(() => undefined)
             : undefined;
         answers.push({
@@ -182,17 +182,26 @@ export class LibraryLookups {
           ...optionalField("previousIsbn", previousIsbn),
         });
       }
-      await this.serial(() => this.write(entry, answers)).catch(() => undefined);
+      await this.serial(() => this.write({ path: entry.path, book: current }, answers)).catch(
+        () => undefined,
+      );
     }
   }
 
-  private write({ path, book }: StoredBook, answers: readonly LookupAnswer[]): Promise<string> {
+  private async write({ path, book }: StoredBook, answers: LookupAnswer[]): Promise<string> {
     const { files, notes, rules } = this.context;
+    const check = await filterAnswers(this.context, book.id, answers);
     return files.process(path, (raw, currentPath) => {
       if (!this.context.active() || !files.canUpdate(currentPath, raw))
         throw new Refuse("unavailable");
       const latest = notes.readScoped(raw);
-      if (latest?.id !== book.id || latest.pendingMove) throw new Refuse("conflict");
+      if (
+        latest?.id !== book.id ||
+        latest.pendingMove ||
+        latest.pendingLookup !== book.pendingLookup
+      )
+        throw new Refuse("conflict");
+      if (check) assertUnchanged(check.versions, files.versions(), path, currentPath);
       const plan = rules.enrichment(latest, answers);
       if (plan.kind !== "write") throw new Refuse("conflict");
       return notes.reviseBibliography(raw, plan.revision);
@@ -272,7 +281,12 @@ async function proposeRevisions(
     progress(index + 1, paths.length);
   }
   signal.throwIfAborted();
-  return { proposals, ...failures };
+  const conflictingPredecessors = await filterCitations(context, proposals);
+  return {
+    proposals: proposals.filter(({ revision }) => changes(revision)),
+    conflictingPredecessors,
+    ...failures,
+  };
 }
 
 /**
@@ -287,18 +301,25 @@ async function applyRevisions(
   let applied = 0;
   let changed = 0;
   let failed = 0;
-  for (const { path, raw, book, revision } of chosen) {
+  const guard = await guardRevisions(context, chosen);
+  for (const proposal of chosen) {
+    const { path, raw, book, revision } = proposal;
     try {
-      await files.process(path, (latest, currentPath) => {
+      let written = raw;
+      const saved = await files.process(path, (latest, currentPath) => {
         if (!context.active() || !files.canUpdate(currentPath, latest))
           throw new Refuse("unavailable");
         if (latest !== raw || notes.readScoped(latest)?.id !== book.id)
           throw new Refuse("conflict");
-        return notes.reviseBibliography(latest, revision);
+        guard?.before(proposal);
+        written = notes.reviseBibliography(latest, revision);
+        return written;
       });
+      if (guard) await guard.after(saved, written);
       applied++;
     } catch (error: unknown) {
-      if (error instanceof Refuse && error.kind === "conflict") changed++;
+      if (error instanceof CatalogChanged || (error instanceof Refuse && error.kind === "conflict"))
+        changed++;
       else failed++;
     }
   }

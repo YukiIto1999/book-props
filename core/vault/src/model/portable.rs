@@ -4,6 +4,8 @@
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 
+use super::Edition;
+
 /// One book note in the portable library. Importing names the file from `bookId` alone and never
 /// carries the path the note had.
 #[derive(Clone, Serialize, Deserialize, Tsify)]
@@ -65,6 +67,13 @@ pub enum PortableProblem {
     CarriesPurchases {
         position: usize,
     },
+    CarriesPendingWork {
+        position: usize,
+    },
+    ConflictingIsbn {
+        position: usize,
+        isbn: String,
+    },
     /// The note's book id is not the `bookId` it came with.
     InconsistentId {
         position: usize,
@@ -98,7 +107,8 @@ pub enum NoteFacts {
         #[tsify(optional)]
         declared_id: Option<String>,
         book_id: String,
-        edition_ids: Vec<String>,
+        editions: Vec<Edition>,
+        pending: bool,
         /// The note records purchases applied to it.
         purchases: bool,
     },

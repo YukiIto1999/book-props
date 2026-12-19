@@ -190,6 +190,109 @@ fn explicit_known_revision_beats_a_new_isbn_but_not_a_conflicting_known_one() {
 }
 
 #[test]
+fn a_contradictory_label_blocks_every_action_even_when_the_isbn_is_selected() {
+    let mut books = catalog();
+    books[0]["editions"][1]["label"] = json!("改訂第２版");
+    books[0]["editions"][1]["wanted"] = json!(true);
+    let product = json!({"isbns":["9780201633610"], "label":"改訂3版",
+        "details":{"publisher":"出版社"}});
+    for action in [
+        "inspect",
+        "purchase",
+        "recordOwnership",
+        "setWish",
+        "clearWish",
+        "clearUnspecifiedWish",
+        "cancelOwnership",
+    ] {
+        for selection in [None, Some(json!({"bookId":"book","editionId":"second"}))] {
+            let result = decide(action, product.clone(), books.clone(), selection);
+            assert_eq!(result["ownership"], "undetermined", "{action}");
+            assert_eq!(result["editionId"], Value::Null, "{action}");
+            assert_eq!(
+                result["decision"],
+                json!({"kind":"conflictingEvidence"}),
+                "{action}"
+            );
+        }
+    }
+}
+
+#[test]
+fn an_isbn_resolves_a_shared_label_but_cannot_override_a_label_naming_only_another_edition() {
+    let mut books = catalog();
+    books[0]["editions"][0]["label"] = json!("新版");
+    books[0]["editions"][1]["label"] = json!("新版");
+    books[0]["editions"][1]["wanted"] = json!(true);
+    let product = json!({"isbns":["9780201633610"],"label":"新版"});
+    let clear = request("clearWish", product.clone(), books.clone());
+    assert_eq!(clear["editionId"], "second");
+    assert_eq!(clear["decision"]["wantedAfter"], false);
+
+    books[0]["editions"][1]["label"] = json!("改訂版");
+    for selection in [None, Some(json!({"bookId":"book","editionId":"second"}))] {
+        let result = decide("clearWish", product.clone(), books.clone(), selection);
+        assert_eq!(result["decision"]["kind"], "conflictingEvidence");
+    }
+}
+
+#[test]
+fn a_shared_label_offers_only_matching_active_editions_until_the_user_chooses() {
+    let books = json!([{"id":"book","title":"版の区別","authors":["山田 花子"],"wanted":false,
+    "editions":[
+        {"id":"old","label":"新版","archivedAt":"2026-11-01","isbns":[],"owned":false},
+        {"id":"first","label":"初版","isbns":[],"owned":true},
+        {"id":"paper","label":"新版","isbns":["9784000000017"],"owned":true},
+        {"id":"ebook","label":"新版","isbns":[],"owned":false,"wanted":true}
+    ]}]);
+    let page = json!({"title":"版の区別","authors":["山田 花子"],"label":"新版"});
+    let preview = request("purchase", page.clone(), books.clone());
+    assert_eq!(preview["ownership"], "unknownEdition");
+    assert_eq!(
+        preview["decision"],
+        json!({
+            "kind":"chooseEdition","editionIds":["paper","ebook"],"newEdition":false
+        })
+    );
+    let choose = |id| {
+        decide(
+            "purchase",
+            page.clone(),
+            books.clone(),
+            Some(json!({"bookId":"book","editionId":id})),
+        )
+    };
+    for id in ["new", "first", "old"] {
+        assert_eq!(choose(id)["decision"]["kind"], "conflictingEvidence");
+    }
+    let selected = choose("ebook");
+    assert_eq!(selected["editionId"], "ebook");
+    assert_eq!(selected["decision"]["ownedAfter"], true);
+    assert_eq!(selected["decision"]["wantedAfter"], false);
+}
+
+#[test]
+fn numbered_revisions_in_titles_match_labels_and_order_wishes_but_volumes_do_not() {
+    let books = json!([{"id":"book","title":"設計入門","authors":["山田 太郎"],"wanted":false,
+    "editions":[
+        {"id":"second","label":"第２版","owned":false,"wanted":true,"isbns":[]},
+        {"id":"third","label":"改訂第三版","owned":false,"wanted":true,"isbns":[]},
+        {"id":"volume","label":"第1巻","owned":false,"wanted":true,"isbns":[]}
+    ]}]);
+    let page = |title: &str| json!({"title":title,"authors":["山田太郎"]});
+    for title in ["設計入門 改訂2版", "［改訂第２版］設計入門"] {
+        let inspected = request("inspect", page(title), books.clone());
+        assert_eq!(inspected["editionId"], "second", "{title}");
+        assert_eq!(inspected["wanted"], true);
+    }
+    let bought = request("purchase", page("設計入門（改訂３版）"), books.clone());
+    assert_eq!(bought["editionId"], "third");
+    assert_eq!(bought["decision"]["clearedWishes"], json!(["second"]));
+    let volume = request("inspect", page("設計入門 第2巻"), books);
+    assert_eq!(volume["bookId"], Value::Null);
+}
+
+#[test]
 fn a_unique_isbn_distinguishes_books_with_the_same_title_and_authors() {
     let mut books = catalog();
     books.as_array_mut().unwrap().push(json!({

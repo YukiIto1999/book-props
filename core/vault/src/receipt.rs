@@ -48,52 +48,56 @@ fn is_uuid(value: &str) -> bool {
         })
 }
 
-/// A purchase request the catalog has seen before.
-pub(crate) enum Replay<'a> {
-    /// One book records the request with the same contents.
-    Applied(&'a Receipt),
-    /// The contents differ, or more than one book records the request.
-    Conflict,
+/// The receipt stays on the book changed by the purchase. Follow the edition instead, keeping
+/// the historical result if the edition no longer exists. Ambiguous holders cannot be replayed.
+fn replay_book<'a>(books: &'a [Book], receipt: &'a Receipt) -> Option<&'a str> {
+    let mut moves = books.iter().filter_map(|book| {
+        let marker = book.pending_move.as_ref()?;
+        (marker.edition_id == receipt.edition_id).then_some((&book.id, &marker.destination_id))
+    });
+    let mut holders = books
+        .iter()
+        .filter(|book| book.has_edition(&receipt.edition_id));
+    // As on the shelf, the source (or its backup) holds the edition until the marker clears.
+    if let Some((source, destination)) = moves.next() {
+        if moves.next().is_some()
+            || holders.any(|book| &book.id != source && &book.id != destination)
+        {
+            return None;
+        }
+        return Some(source);
+    }
+    let book_id = holders.next().map_or(&receipt.book_id, |book| &book.id);
+    holders.next().is_none().then_some(book_id)
 }
 
-/// Finds the receipt for the purchase key among the books.
-pub(crate) fn replay<'a>(
-    books: &'a [Book],
-    purchase: Option<&PurchaseKey>,
-    input_hash: Option<&str>,
-) -> Option<Replay<'a>> {
-    let purchase = purchase?;
-    let input_hash = input_hash.filter(|hash| !hash.is_empty())?;
-    let mut found = None;
-    for book in books {
-        let Some(receipt) = book.applied_purchases.iter().find(|receipt| {
+/// A known key must never fall through to a new purchase, even if its result is ambiguous.
+pub(crate) fn replay(books: &[Book], purchase: &PurchaseKey, input_hash: &str) -> Reconciliation {
+    let mut receipts = books
+        .iter()
+        .flat_map(|book| &book.applied_purchases)
+        .filter(|receipt| {
             receipt.client_id == purchase.client_id && receipt.request_id == purchase.request_id
-        }) else {
-            continue;
-        };
-        if found.is_some() || receipt.input_hash != input_hash {
-            return Some(Replay::Conflict);
-        }
-        found = Some(receipt);
+        });
+    let Some(receipt) = receipts.next() else {
+        return Reconciliation::Unknown;
+    };
+    if receipt.input_hash != input_hash || receipts.next().is_some() {
+        return Reconciliation::Conflict;
     }
-    found.map(Replay::Applied)
+    let Some(book_id) = replay_book(books, receipt) else {
+        return Reconciliation::Conflict;
+    };
+    Reconciliation::Replayed {
+        book_id: book_id.to_owned(),
+        edition_id: receipt.edition_id.clone(),
+    }
 }
 
 /// Whether the catalog already applied the purchase.
 #[must_use]
 pub fn reconcile(request: &ReconcileRequest) -> Reconciliation {
-    match replay(
-        &request.books,
-        Some(&request.purchase),
-        Some(&request.input_hash),
-    ) {
-        Some(Replay::Applied(receipt)) => Reconciliation::Replayed {
-            book_id: receipt.book_id.clone(),
-            edition_id: receipt.edition_id.clone(),
-        },
-        Some(Replay::Conflict) => Reconciliation::Conflict,
-        None => Reconciliation::Unknown,
-    }
+    replay(&request.books, &request.purchase, &request.input_hash)
 }
 
 /// Which receipts are past the retention period. A receipt whose time the runtime could not read

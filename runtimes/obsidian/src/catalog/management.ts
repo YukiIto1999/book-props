@@ -8,6 +8,7 @@ import { change, Stop, type BookContext, type Scope } from "./book-change.ts";
 import type { StoredBook } from "./catalog.ts";
 import { runMove } from "./edition-move.ts";
 import { restoreMoveCopy } from "./edition-recovery.ts";
+import { assertUnchanged, CatalogChanged } from "./purchase.ts";
 import { readCatalog, type StableRead } from "./read.ts";
 import { recordEdition } from "./rules.ts";
 
@@ -23,18 +24,22 @@ export type Management =
 export type ManagementResult = "saved" | "conflict" | "unavailable" | "pending";
 type Step<K extends BookStep["kind"]> = Extract<BookStep, { kind: K }>;
 
-async function addEdition({ context, source }: Scope, step: Step<"addEdition">) {
+async function addEdition({ context, source, versions }: Scope, step: Step<"addEdition">) {
   const value = recordEdition(step.edition);
-  const path = await change(context, source, step, (raw, book) =>
-    context.notes.writeUpdate(raw, { wanted: book.wanted, edition: value }),
-  );
+  const path = await change(context, source, step, (raw, book) => {
+    assertUnchanged(versions, context.files.versions(), source.path, source.path);
+    return context.notes.writeUpdate(raw, { wanted: book.wanted, edition: value });
+  });
   const saved = context.notes.readScoped(await context.files.read(path));
   return saved?.editions.some((stored) => confirmsEdition(stored, value)) ? "saved" : "pending";
 }
 
-async function reviseEdition({ context, source }: Scope, step: Step<"editEdition">) {
+async function reviseEdition({ context, source, versions }: Scope, step: Step<"editEdition">) {
   const value = recordEdition(step.edition);
-  const path = await change(context, source, step, (raw) => context.notes.editEdition(raw, value));
+  const path = await change(context, source, step, (raw) => {
+    assertUnchanged(versions, context.files.versions(), source.path, source.path);
+    return context.notes.editEdition(raw, value);
+  });
   const saved = context.notes.readScoped(await context.files.read(path));
   const actual = saved?.editions.find(({ id }) => id === value.id);
   return actual && confirmsEdition(actual, value) && actual.publisher === value.publisher
@@ -67,11 +72,12 @@ async function setReading({ context, source }: Scope, step: Step<"setReading">) 
 }
 
 /** 本または版をアーカイブ、または元に戻す。記録は消さず、アーカイブした時刻だけを書き換える。 */
-async function setArchive({ context, source }: Scope, step: Step<"setArchivedAt">) {
+async function setArchive({ context, source, versions }: Scope, step: Step<"setArchivedAt">) {
   const { editionId, archivedAt } = step;
-  const path = await change(context, source, step, (raw) =>
-    context.notes.setArchivedAt(raw, editionId, archivedAt ?? null),
-  );
+  const path = await change(context, source, step, (raw) => {
+    if (!archivedAt) assertUnchanged(versions, context.files.versions());
+    return context.notes.setArchivedAt(raw, editionId, archivedAt ?? null);
+  });
   const saved = context.notes.readScoped(await context.files.read(path));
   const target =
     saved?.id !== source.book.id
@@ -115,6 +121,7 @@ async function dispatch(scope: Scope, command: Management): Promise<ManagementRe
 }
 
 function failureOf(error: unknown): ManagementResult {
+  if (error instanceof CatalogChanged) return "conflict";
   if (error instanceof Stop) return error.reason;
   return error instanceof BookNoteError && error.code === "conflict" ? "conflict" : "unavailable";
 }

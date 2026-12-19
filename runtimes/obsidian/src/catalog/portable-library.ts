@@ -9,6 +9,7 @@ import type {
   PortableProblem,
 } from "../core/catalog-core.ts";
 import { optionalField } from "../shared/optional-field.ts";
+import { catalogEdition } from "./rules.ts";
 
 export class PortableLibraryError extends Error {
   readonly code:
@@ -37,7 +38,8 @@ function readNote(notes: NoteFormat, read: () => string, declaredId?: string): R
         kind: "readable",
         ...optionalField("declaredId", declaredId),
         bookId: book.id,
-        editionIds: book.editions.map(({ id }) => id),
+        editions: book.editions.map(catalogEdition),
+        pending: book.pendingLookup !== undefined || book.pendingMove !== undefined,
         purchases: book.appliedPurchases.length > 0,
       },
       note: { bookId: book.id, markdown },
@@ -94,6 +96,16 @@ function failure(problem: PortableProblem, readings: readonly Reading[]): Portab
         "invalid-note",
         `${place(problem.position)}に購入の再確認記録が含まれています。`,
       );
+    case "carriesPendingWork":
+      return new PortableLibraryError(
+        "invalid-note",
+        `${place(problem.position)}に書誌の照会待ちか、途中の版移動の記録が含まれています。`,
+      );
+    case "conflictingIsbn":
+      return new PortableLibraryError(
+        "invalid-note",
+        `${place(problem.position)}のISBN ${problem.isbn} が、別の版のISBNか旧版の参照と矛盾しています。`,
+      );
     case "inconsistentId":
       return new PortableLibraryError(
         "inconsistent-id",
@@ -125,7 +137,7 @@ export class PortableLibrary {
     this.notes = notes;
   }
 
-  /** 本・版のIDが重ならず、購入の再確認記録のない本ページだけを一緒に運ぶ。 */
+  /** 本・版のIDやISBNが矛盾せず、処理中の記録がない本ページだけを一緒に運ぶ。 */
   private check(readings: readonly Reading[]): readonly PortableNote[] {
     const request: PortableNotes = { notes: readings.map(({ facts }) => facts) };
     const { problem } = this.core.checkPortableNotes(JSON.stringify(request));

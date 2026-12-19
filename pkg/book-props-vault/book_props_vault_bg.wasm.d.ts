@@ -7,6 +7,7 @@ export const allowsStep: (a: number, b: number) => [number, number, number];
 export const bookOptions: (a: number, b: number) => [number, number, number];
 export const calendarDate: (a: number, b: number) => [number, number];
 export const checkPortableNotes: (a: number, b: number) => [number, number, number];
+export const conflictingPredecessors: (a: number, b: number) => [number, number, number, number];
 export const decodePortableLibrary: (a: number, b: number) => [number, number, number];
 export const describeRecord: (a: number, b: number) => [number, number, number];
 export const encodePortableLibrary: (a: number, b: number) => [number, number, number, number];
@@ -37,6 +38,6 @@ export const __wbindgen_realloc: (a: number, b: number, c: number, d: number) =>
 export const __wbindgen_externrefs: WebAssembly.Table;
 export const __externref_table_dealloc: (a: number) => void;
 export const __wbindgen_free: (a: number, b: number, c: number) => void;
-export const __externref_table_alloc: () => number;
 export const __externref_drop_slice: (a: number, b: number) => void;
+export const __externref_table_alloc: () => number;
 export const __wbindgen_start: () => void;

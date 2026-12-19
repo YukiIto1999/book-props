@@ -4,6 +4,7 @@
 
 mod bibliography;
 mod change;
+mod claims;
 mod identity;
 mod management;
 mod matching;
@@ -18,6 +19,7 @@ pub use bibliography::{
     describe_record, ndc_classes, ndc_section, ndc_subsection, plan_enrichment, plan_review,
 };
 pub use change::plan_change;
+pub use claims::{Citation, CitationRequest};
 pub use management::{allows_step, book_options, plan_management, restore_targets};
 pub use matching::inspect;
 pub use model::{
@@ -44,6 +46,17 @@ pub use shelf::{ShelfError, ShelfIndex};
 pub use text::calendar_date;
 use tsify::{Ts, Tsify};
 use wasm_bindgen::prelude::{JsError, wasm_bindgen};
+
+/// Previous ISBNs claimed by incompatible books in the catalog or in the proposed batch.
+///
+/// # Errors
+/// Throws when the request is not a well-formed `CitationRequest`.
+#[wasm_bindgen(js_name = conflictingPredecessors)]
+pub fn conflicting_predecessors(request: &str) -> Result<Vec<String>, JsError> {
+    let request: CitationRequest = serde_json::from_str(request)?;
+    Ok(request.conflicts())
+}
+
 /// A National Diet Library record in the stored spelling, from the JSON text of a
 /// `CatalogueRecord`.
 ///

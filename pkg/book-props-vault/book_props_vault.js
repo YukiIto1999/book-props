@@ -178,6 +178,26 @@ export function checkPortableNotes(request) {
 }
 
 /**
+ * Previous ISBNs claimed by incompatible books in the catalog or in the proposed batch.
+ *
+ * # Errors
+ * Throws when the request is not a well-formed `CitationRequest`.
+ * @param {string} request
+ * @returns {string[]}
+ */
+export function conflictingPredecessors(request) {
+    const ptr0 = passStringToWasm0(request, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.conflictingPredecessors(ptr0, len0);
+    if (ret[3]) {
+        throw takeFromExternrefTable0(ret[2]);
+    }
+    var v2 = getArrayJsValueFromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+    return v2;
+}
+
+/**
  * Reads the JSON text of a portable library into its notes, up to the first problem with the
  * document.
  *

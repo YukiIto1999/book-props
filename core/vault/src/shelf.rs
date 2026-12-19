@@ -55,7 +55,6 @@ struct Book {
     wanted: bool,
     /// Folded texts a search word may be part of.
     words: Vec<String>,
-    isbns: Vec<String>,
     tags: Vec<String>,
     authors: Vec<String>,
     publishers: Vec<String>,
@@ -93,10 +92,6 @@ impl Book {
             .collect();
         let tags: Vec<String> = record.tags.iter().map(|tag| tag_key(tag)).collect();
         let words = search_texts(&record, &tags, &current);
-        let isbns = current
-            .iter()
-            .flat_map(|edition| edition.isbns.clone())
-            .collect();
         let publishers = current
             .iter()
             .filter_map(|edition| edition.details.publisher.as_deref())
@@ -111,7 +106,6 @@ impl Book {
             owned,
             wanted,
             words,
-            isbns,
             tags,
             authors,
             publishers,
@@ -128,11 +122,10 @@ impl Book {
 
 /// One word of a search.
 enum Word {
-    /// An ISBN matches the editions that carry it.
-    Isbn(String),
     /// A word with `#` matches that tag only.
     Tag(String),
-    /// Any other word matches part of a field, or, when it is digits, part of an ISBN.
+    /// Every other word searches fields as written. ISBNs also match their canonical form,
+    /// and shorter digit strings match part of an ISBN.
     Part {
         needle: String,
         digits: Option<String>,
@@ -141,31 +134,35 @@ enum Word {
 
 impl Word {
     fn new(word: &str) -> Self {
-        if let Some(isbn) = isbn13(word) {
-            return Self::Isbn(isbn);
+        let mut needle = fold(word);
+        if needle.starts_with('#') {
+            needle.remove(0);
+            if !needle.is_empty() {
+                return Self::Tag(needle);
+            }
         }
-        let folded = fold(word);
-        let needle = folded.strip_prefix('#').unwrap_or(&folded).to_owned();
-        if !needle.is_empty() && folded.starts_with('#') {
-            return Self::Tag(needle);
-        }
-        let digits: String = needle
-            .chars()
-            .filter(|character| *character != '-')
-            .collect();
-        let digits = (!digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit()))
-            .then_some(digits);
+        let digits = isbn13(&needle).or_else(|| {
+            if !needle
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || byte == b'-')
+            {
+                return None;
+            }
+            let digits = needle.replace('-', "");
+            (!digits.is_empty()).then_some(digits)
+        });
         Self::Part { needle, digits }
     }
 
     fn matches(&self, book: &Book) -> bool {
         match self {
-            Self::Isbn(isbn) => book.isbns.contains(isbn),
             Self::Tag(key) => book.tags.contains(key),
             Self::Part { needle, digits } => {
                 book.words.iter().any(|text| text.contains(needle.as_str()))
                     || digits.as_ref().is_some_and(|digits| {
-                        book.isbns.iter().any(|isbn| isbn.contains(digits.as_str()))
+                        book.current()
+                            .flat_map(|edition| &edition.isbns)
+                            .any(|isbn| isbn.contains(digits.as_str()))
                     })
             }
         }

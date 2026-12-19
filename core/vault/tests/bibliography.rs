@@ -171,8 +171,6 @@ fn a_write_to_a_stored_edition_waits_for_the_blank_fields_it_left() {
     assert_eq!(
         pending,
         json!([
-            {"isbn": ISBN, "editionId": "other", "written": []},
-            {"isbn": other, "editionId": "first", "written": []},
             {"isbn": ISBN, "editionId": "first", "written": [{"field": "label"}, {"field": "series"}]}
         ])
     );

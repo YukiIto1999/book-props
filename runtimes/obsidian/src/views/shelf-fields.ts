@@ -14,6 +14,40 @@ export function editionState(edition?: EditionRecord): keyof typeof editionLabel
   return edition?.owned ? "owned" : edition?.wanted ? "wanted" : "neutral";
 }
 
+/**
+ * 照合結果と同じく、候補や所持状態で絞る前の現役の版で名前を決める。
+ * 管理画面で一緒に並ぶアーカイブは、現役の名前と番号を変えずに区別する。
+ */
+export function editionName(edition: EditionRecord, editions: readonly EditionRecord[]): string {
+  const archived = edition.archivedAt !== undefined;
+  const label = edition.label?.trim();
+  if (
+    label &&
+    !editions.some(
+      (other) =>
+        other.id !== edition.id &&
+        (archived || other.archivedAt === undefined) &&
+        other.label?.trim() === label,
+    )
+  )
+    return label;
+  const isbn = edition.isbns[0];
+  if (isbn !== undefined) return isbn;
+  let ordinal = 1;
+  for (const other of editions) {
+    if (other.id === edition.id) break;
+    if ((other.archivedAt !== undefined) === archived) ordinal++;
+  }
+  return archived ? `アーカイブ版 ${ordinal}` : `版 ${ordinal}`;
+}
+
+/** 版を選ぶとき、名前として使わなかった版の表記とISBNも確認できるようにする。 */
+export function editionDetails(edition: EditionRecord, name: string): string {
+  return [edition.label?.trim(), ...edition.isbns]
+    .filter((part) => part && part !== name)
+    .join("、");
+}
+
 export const readingLabels: Record<ReadingStatus, string> = {
   unread: "未読",
   reading: "読書中",

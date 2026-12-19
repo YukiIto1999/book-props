@@ -5,6 +5,7 @@ import { optionalField } from "../shared/optional-field.ts";
 import type { Catalog } from "../catalog/catalog.ts";
 import type { BibliographyRevision } from "../core/catalog-core.ts";
 import { mountNdlCredit } from "./ndl-credit.ts";
+import { editionName } from "./shelf-fields.ts";
 
 type Review = Pick<Catalog["bibliography"], "propose" | "apply">;
 
@@ -32,21 +33,27 @@ function revisionLines(book: BookRecord, revision: BibliographyRevision): string
     lines.push(
       `分類（日本十進分類法）：${book.classification ?? "なし"} → ${revision.classification}`,
     );
-  for (const text of revision.editions) {
-    const edition = book.editions.find(({ id }) => id === text.id);
-    const name = edition?.label ?? edition?.isbns[0] ?? "版";
-    if (text.publisher !== undefined)
-      lines.push(`${name}の出版社：${edition?.publisher ?? "なし"} → ${text.publisher}`);
-    if (text.label !== undefined)
-      lines.push(`${name}の版：${edition?.label ?? "なし"} → ${text.label}`);
-    if (text.series !== undefined)
-      lines.push(`${name}のシリーズ：${seriesText(edition?.series)} → ${seriesText(text.series)}`);
-    for (const link of text.predecessors ?? []) {
-      if (!edition?.predecessors?.some(({ isbn }) => isbn === link.isbn))
-        lines.push(`ISBN ${link.isbn} の旧版：ISBN ${link.previous}（版元ドットコム）`);
-    }
-  }
+  for (const text of revision.editions) editionChanges(book, text, lines);
   return lines;
+}
+
+function editionChanges(
+  book: BookRecord,
+  text: BibliographyRevision["editions"][number],
+  lines: string[],
+) {
+  const edition = book.editions.find(({ id }) => id === text.id);
+  const name = edition ? editionName(edition, book.editions) : text.id;
+  if (text.publisher !== undefined)
+    lines.push(`${name}の出版社：${edition?.publisher ?? "なし"} → ${text.publisher}`);
+  if (text.label !== undefined)
+    lines.push(`${name}の版：${edition?.label ?? "なし"} → ${text.label}`);
+  if (text.series !== undefined)
+    lines.push(`${name}のシリーズ：${seriesText(edition?.series)} → ${seriesText(text.series)}`);
+  for (const link of text.predecessors ?? []) {
+    if (!edition?.predecessors?.some(({ isbn }) => isbn === link.isbn))
+      lines.push(`ISBN ${link.isbn} の旧版：ISBN ${link.previous}（版元ドットコム）`);
+  }
 }
 
 /**
@@ -158,7 +165,7 @@ export class BibliographyReview extends Modal {
   }
 
   private renderProposals(
-    { proposals, failedLookups, failedPredecessors }: Proposals,
+    { proposals, failedLookups, failedPredecessors, conflictingPredecessors }: Proposals,
     library: boolean,
   ): void {
     const content = this.contentEl;
@@ -169,6 +176,9 @@ export class BibliographyReview extends Modal {
         : "",
       failedPredecessors
         ? `版元ドットコムに問い合わせられなかったISBNが${failedPredecessors}件あります。`
+        : "",
+      conflictingPredecessors.length
+        ? `旧版のISBN ${conflictingPredecessors.join("、")} は複数の本を指すため、案から外しました。「本・版を管理」で版の所属を確認してください。`
         : "",
     ].join("");
     if (!proposals.length) {
@@ -208,7 +218,8 @@ export class BibliographyReview extends Modal {
     try {
       const { applied, changed, failed } = await this.review.apply(chosen);
       const parts = [`${applied}冊を書き換えました。`];
-      if (changed) parts.push(`${changed}冊は案を作った後に変わっていたので書き換えていません。`);
+      if (changed)
+        parts.push(`${changed}冊は本ページか旧版の参照先が変わったため、書き換えていません。`);
       if (failed)
         parts.push(`${failed}冊は書き換えられませんでした。編集中でないか確かめてください。`);
       status.setText(parts.join(""));

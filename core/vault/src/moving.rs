@@ -26,7 +26,7 @@ pub(crate) fn start(
                 && source.archived_at.is_none()
                 && edition.archived_at.is_none()
                 && destination.archived_at.is_none()
-                && !collides(destination, edition)
+                && edition.placement(books).permits(&destination.id)
                 && !held_elsewhere(books, source, edition_id)
         }
         _ => false,
@@ -55,7 +55,10 @@ pub(crate) fn cancel(books: &[Book], source: &Book) -> ManagementPlan {
     if held_elsewhere(books, source, &marker.edition_id) {
         return ManagementPlan::Pending;
     }
-    let stages = if marker.backup.is_some() {
+    let stages = if let Some(backup) = &marker.backup {
+        if !backup.edition.placement(books).permits(&source.id) {
+            return ManagementPlan::Pending;
+        }
         vec![MoveStage::KeepCopy, MoveStage::CancelMove]
     } else {
         vec![MoveStage::CancelMove]
@@ -94,7 +97,14 @@ pub fn plan_move(request: &MoveRequest) -> MovePlan {
         (None, Some(backup)) => (&backup.edition, MoveSource::Backup),
         _ => return MovePlan::Pending,
     };
-    if edition.archived_at.is_some() {
+    if edition.archived_at.is_some()
+        || !edition.placement(books).permits(&marker.destination_id)
+        || books.iter().any(|book| {
+            book.id != source.id
+                && book.id != marker.destination_id
+                && book.has_edition(&marker.edition_id)
+        })
+    {
         return MovePlan::Pending;
     }
     let mut stages = vec![MoveStage::KeepCopy, MoveStage::CopyEdition];

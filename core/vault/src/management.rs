@@ -65,6 +65,12 @@ fn step(
             archive(source, edition_id.as_deref(), Some(&request.stamp))
         }
         ManagementCommand::Restore { edition_id, .. } => {
+            if source.editions.iter().any(|edition| {
+                edition_id.as_ref().is_none_or(|id| id == &edition.id)
+                    && !edition.placement(books).permits(&source.id)
+            }) {
+                return None;
+            }
             archive(source, edition_id.as_deref(), None)
         }
         ManagementCommand::RestoreMoveCopy { edition_id, .. } => {
@@ -98,7 +104,8 @@ fn add_edition(books: &[Book], source: &Book, value: &Edition) -> Option<BookSte
     let refused = source.archived_at.is_some()
         || value.wanted && (value.owned || source.wanted)
         || value.archived_at.is_some()
-        || books.iter().any(|book| clashes(book, value));
+        || books.iter().any(|book| book.has_edition(&value.id))
+        || !value.placement(books).permits(&source.id);
     (!refused).then(|| BookStep::AddEdition {
         edition: Box::new(value.clone()),
     })
@@ -115,7 +122,10 @@ fn edit_edition(
         || value.wanted && (value.owned || baseline.owned || source.wanted && !baseline.wanted)
         || baseline.id != value.id
         || baseline.archived_at != value.archived_at
-        || books.iter().any(|book| collides(book, value));
+        || books
+            .iter()
+            .any(|book| book.id != source.id && book.has_edition(&value.id))
+        || !value.placement(books).permits(&source.id);
     (!refused).then(|| BookStep::EditEdition {
         baseline: Box::new(baseline.clone()),
         edition: Box::new(value.clone()),
@@ -169,7 +179,8 @@ fn restore_copy(
         || edition.archived_at.is_some()
         || books
             .iter()
-            .any(|book| book.moving() || clashes(book, edition));
+            .any(|book| book.moving() || book.has_edition(edition_id))
+        || !edition.placement(books).permits(&source.id);
     (!refused).then(|| BookStep::RestoreEdition {
         edition: Box::new(edition.clone()),
     })
@@ -199,7 +210,7 @@ pub fn restore_targets(request: &RestoreRequest) -> RestoreTargets {
 
 /// Which management commands to offer for a book. A book with an unsettled move can only resume
 /// or cancel it, an archived book and an archived edition can only be restored, and an unarchived
-/// edition may move to any other unarchived book.
+/// edition may move only where it keeps each ISBN with the book that cites it.
 #[must_use]
 pub fn book_options(request: &OptionsRequest) -> BookOptions {
     let books = &request.books;
@@ -212,11 +223,6 @@ pub fn book_options(request: &OptionsRequest) -> BookOptions {
     if book.archived_at.is_some() {
         return BookOptions::Archived;
     }
-    let destinations: Vec<String> = books
-        .iter()
-        .filter(|other| other.id != book.id && other.archived_at.is_none())
-        .map(|other| other.id.clone())
-        .collect();
     let editions = book
         .editions
         .iter()
@@ -228,7 +234,16 @@ pub fn book_options(request: &OptionsRequest) -> BookOptions {
                 destinations: if archived {
                     Vec::new()
                 } else {
-                    destinations.clone()
+                    let place = edition.placement(books);
+                    books
+                        .iter()
+                        .filter(|other| {
+                            other.id != book.id
+                                && other.archived_at.is_none()
+                                && place.permits(&other.id)
+                        })
+                        .map(|other| other.id.clone())
+                        .collect()
                 },
             }
         })
@@ -250,6 +265,7 @@ pub fn allows_step(request: &StepRequest) -> bool {
         BookStep::EditEdition { baseline, edition } => {
             open(book)
                 && !(edition.wanted && !baseline.wanted && book.wanted)
+                && !collides(book, edition)
                 && book.edition(&edition.id) == Some(&**baseline)
         }
         BookStep::UpdateCustomField { baseline, value } => {

@@ -69,7 +69,7 @@ async function resume(scope: Scope, move: Move): Promise<ManagementResult> {
   const { context, progress } = scope;
   const { notes } = context;
   progress.moveStarted = true;
-  const { value: entries } = await readCatalog(context);
+  const { value: entries, versions } = await readCatalog(context);
   const { path, book } = move.source;
   const sourceRaw = await context.files.read(path);
   const latest = notes.readScoped(sourceRaw);
@@ -86,13 +86,17 @@ async function resume(scope: Scope, move: Move): Promise<ManagementResult> {
   if ((await sha256Hex(captured.signature)) !== marker.digest) return "pending";
   if (!backup) notes.removeEdition(sourceRaw, marker.editionId);
   Object.assign(move, { marker, captured, edition, destination });
-  return run(scope, move, plan.stages);
+  return run({ ...scope, versions }, move, plan.stages);
 }
 
-async function copyEdition({ context }: Scope, move: Move): Promise<ManagementResult | undefined> {
+async function copyEdition(
+  { context, versions }: Scope,
+  move: Move,
+): Promise<ManagementResult | undefined> {
   const [marker, captured, edition] = [held(move.marker), held(move.captured), held(move.edition)];
   const step = { kind: "copyEdition", edition: catalogEdition(edition) } as const;
   const path = await change(context, held(move.destination), step, (raw) => {
+    assertUnchanged(versions, context.files.versions());
     const existing = context.notes.captureEdition(raw, edition.id);
     if (!existing) return context.notes.insertTransferredEdition(raw, captured);
     if (existing.signature !== captured.signature) throw new Stop("conflict");
@@ -168,12 +172,13 @@ async function cancelMove(scope: Scope, move: Move): Promise<ManagementResult> {
 
 /** 移動元に移動記録を書く。版はまだ移動元に残し、取り除けることだけを確かめる。 */
 async function markMove(
-  { context, progress }: Scope,
+  { context, progress, versions }: Scope,
   move: Move,
 ): Promise<ManagementResult | undefined> {
   const [marker, captured] = [held(move.marker), held(move.captured)];
   const { notes } = context;
   const path = await change(context, move.source, { kind: "markMove" }, (raw) => {
+    assertUnchanged(versions, context.files.versions());
     if (notes.captureEdition(raw, marker.editionId)?.signature !== captured.signature)
       throw new Stop("conflict");
     const updated = notes.markEditionMove(raw, marker);

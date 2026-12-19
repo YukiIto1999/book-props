@@ -5,6 +5,7 @@ import {
   bookOptions,
   calendarDate,
   checkPortableNotes,
+  conflictingPredecessors,
   decodePortableLibrary,
   describeRecord,
   encodePortableLibrary,
@@ -43,6 +44,8 @@ export type {
   CatalogueRecord,
   ChangePlan,
   ChangeRequest,
+  Citation,
+  CitationRequest,
   CopiesRequest,
   CustomField,
   DescribedRecord,
@@ -115,6 +118,7 @@ export type CatalogCore = Readonly<{
   openShelf: typeof openShelf;
   decodePortableLibrary: typeof decodePortableLibrary;
   checkPortableNotes: typeof checkPortableNotes;
+  conflictingPredecessors: typeof conflictingPredecessors;
   encodePortableLibrary: typeof encodePortableLibrary;
   planImport: typeof planImport;
   describeRecord: typeof describeRecord;
@@ -147,6 +151,7 @@ export function startCatalogCore(): CatalogCore {
     openShelf,
     decodePortableLibrary,
     checkPortableNotes,
+    conflictingPredecessors,
     encodePortableLibrary,
     planImport,
     describeRecord,

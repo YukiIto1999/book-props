@@ -216,31 +216,20 @@ struct Evidence<'a> {
 impl<'a> Evidence<'a> {
     fn outcome(self) -> Outcome {
         let book = self.book;
-        let action = self.request.action;
-        let selected = self
-            .request
-            .selection
-            .as_ref()
-            .and_then(|selection| selection.edition_id.as_deref());
-        let Ok(edition) = self.edition(selected) else {
-            return Outcome {
-                book_id: Some(book.id.clone()),
-                ..Outcome::undetermined(Decision::ConflictingEvidence)
-            };
-        };
         let active: Vec<_> = book
             .editions
             .iter()
             .filter(|edition| edition.archived_at.is_none())
             .collect();
-        let matched = match edition {
-            Some(known) => EditionMatch::Recorded(known),
-            None if selected == Some("new")
-                || active.iter().all(|stored| self.distinct_from(stored)) =>
-            {
-                EditionMatch::New
-            }
-            None => EditionMatch::Uncertain,
+        let Ok(matched) = self.edition(&active) else {
+            return Outcome {
+                book_id: Some(book.id.clone()),
+                ..Outcome::undetermined(Decision::ConflictingEvidence)
+            };
+        };
+        let edition = match matched {
+            EditionMatch::Recorded(edition) => Some(edition),
+            _ => None,
         };
         let mut outcome = Outcome {
             ownership: matched.ownership(&active),
@@ -248,11 +237,11 @@ impl<'a> Evidence<'a> {
             unspecified_wish: book.wanted,
             book_id: Some(book.id.clone()),
             edition_id: edition.map(|item| item.id.clone()),
-            decision: decision(action, self.product, book, &matched, &active, &self.isbns),
+            decision: decision(&self, &matched, &active),
             isbns: self.isbns,
             ..Outcome::undetermined(Decision::None)
         };
-        if matches!(matched, EditionMatch::Uncertain) {
+        if matches!(matched, EditionMatch::Uncertain | EditionMatch::SharedLabel) {
             outcome.unknown_wish = active.iter().any(|item| item.wanted);
         } else {
             for (index, item) in active.iter().enumerate() {
@@ -304,46 +293,82 @@ impl<'a> Evidence<'a> {
         }
     }
 
-    /// The edition the evidence names; `None` when it names no stored edition.
-    fn edition(&self, selected: Option<&str>) -> Result<Option<&'a Edition>, Ambiguous> {
-        let mut known = self.book.editions.iter().filter(|edition| {
-            self.visible(edition) && (self.has_isbn(edition) || self.has_label(edition))
-        });
-        match selected {
-            Some("new") if known.next().is_none() => Ok(None),
-            Some("new") => Err(Ambiguous),
-            Some(id) => self.chosen(id).map(Some),
-            None => {
-                let first = known.next();
-                if known.next().is_some()
-                    || first.is_some_and(|edition| {
-                        edition.archived_at.is_some() || cites(edition, &self.isbns)
-                    })
-                {
-                    return Err(Ambiguous);
-                }
-                Ok(first)
+    /// A shared label can corroborate an ISBN or selection, but not overrule it. A different
+    /// label conflicts only if it proves a different edition or points exclusively elsewhere.
+    fn compatible_label(&self, edition: &Edition, label_identifies_candidates: bool) -> bool {
+        let Some(candidate) = self.label.as_deref() else {
+            return true;
+        };
+        if let Some(stored) = edition.label.as_deref().map(normalized) {
+            if same_label(candidate, &stored) {
+                return true;
+            }
+            if distinct_editions(candidate, &stored) {
+                return false;
             }
         }
+        !label_identifies_candidates
     }
 
-    /// The edition the user chose, unless an ISBN points at another one.
-    fn chosen(&self, id: &str) -> Result<&'a Edition, Ambiguous> {
-        if self
-            .book
-            .editions
-            .iter()
-            .any(|edition| self.visible(edition) && self.has_isbn(edition) && edition.id != id)
-        {
+    fn selectable(&self, edition: &Edition) -> bool {
+        edition.archived_at.is_none() && !cites(edition, &self.isbns)
+    }
+
+    /// A shared label narrows the choice without identifying a single edition.
+    fn edition(&self, active: &[&Edition]) -> Result<EditionMatch<'a>, Ambiguous> {
+        let selected = self
+            .request
+            .selection
+            .as_ref()
+            .and_then(|selection| selection.edition_id.as_deref());
+        let visible = || self.book.editions.iter().filter(|item| self.visible(item));
+        let mut identified = visible().filter(|item| self.has_isbn(item));
+        let target = if let Some(known) = identified.next() {
+            if identified.next().is_some() || selected.is_some_and(|id| id != known.id) {
+                return Err(Ambiguous);
+            }
+            Some(known)
+        } else if let Some(id) = selected.filter(|id| *id != "new") {
+            Some(visible().find(|item| item.id == id).ok_or(Ambiguous)?)
+        } else {
+            None
+        };
+        let edition = if let Some(target) = target {
+            let named = self.label.is_some() && visible().any(|item| self.has_label(item));
+            if !self.compatible_label(target, named) {
+                return Err(Ambiguous);
+            }
+            target
+        } else {
+            let mut labelled = visible().filter(|item| self.has_label(item));
+            let Some(known) = labelled.next() else {
+                return Ok(
+                    if selected == Some("new")
+                        || active.iter().all(|stored| self.distinct_from(stored))
+                    {
+                        EditionMatch::New
+                    } else {
+                        EditionMatch::Uncertain
+                    },
+                );
+            };
+            if selected == Some("new") {
+                return Err(Ambiguous);
+            }
+            if let Some(second) = labelled.next() {
+                return [known, second]
+                    .into_iter()
+                    .chain(labelled)
+                    .any(|item| self.selectable(item))
+                    .then_some(EditionMatch::SharedLabel)
+                    .ok_or(Ambiguous);
+            }
+            known
+        };
+        if !self.selectable(edition) {
             return Err(Ambiguous);
         }
-        self.book
-            .editions
-            .iter()
-            .find(|edition| {
-                edition.id == id && edition.archived_at.is_none() && !cites(edition, &self.isbns)
-            })
-            .ok_or(Ambiguous)
+        Ok(EditionMatch::Recorded(edition))
     }
 }
 
@@ -369,6 +394,7 @@ enum EditionMatch<'a> {
     Recorded(&'a Edition),
     New,
     Uncertain,
+    SharedLabel,
 }
 
 impl EditionMatch<'_> {
@@ -377,31 +403,45 @@ impl EditionMatch<'_> {
             Self::Recorded(known) if known.owned => Ownership::SameEdition,
             _ if !active.iter().any(|edition| edition.owned) => Ownership::Unowned,
             Self::Recorded(_) | Self::New => Ownership::OtherEdition,
-            Self::Uncertain => Ownership::UnknownEdition,
+            Self::Uncertain | Self::SharedLabel => Ownership::UnknownEdition,
         }
     }
 }
 
 fn decision(
-    action: Action,
-    product: &Product,
-    book: &Book,
+    evidence: &Evidence<'_>,
     matched: &EditionMatch<'_>,
     editions: &[&Edition],
-    isbns: &[String],
 ) -> Decision {
+    let action = evidence.request.action;
     match action {
         Action::Inspect => Decision::None,
-        Action::ClearUnspecifiedWish if book.wanted => Decision::ClearUnspecifiedWish,
+        Action::ClearUnspecifiedWish if evidence.book.wanted => Decision::ClearUnspecifiedWish,
         Action::ClearUnspecifiedWish => Decision::None,
         _ => match matched {
             EditionMatch::New if creates_book(action) => Decision::AddEdition,
             EditionMatch::New => Decision::None,
-            EditionMatch::Uncertain => Decision::ChooseEdition {
-                edition_ids: editions.iter().map(|edition| edition.id.clone()).collect(),
-                new_edition: creates_book(action),
+            EditionMatch::Uncertain | EditionMatch::SharedLabel => Decision::ChooseEdition {
+                edition_ids: editions
+                    .iter()
+                    .filter(|edition| {
+                        evidence.selectable(edition)
+                            && evidence.compatible_label(
+                                edition,
+                                matches!(matched, EditionMatch::SharedLabel),
+                            )
+                    })
+                    .map(|edition| edition.id.clone())
+                    .collect(),
+                new_edition: matches!(matched, EditionMatch::Uncertain) && creates_book(action),
             },
-            EditionMatch::Recorded(edition) => update(action, product, book, edition, isbns),
+            EditionMatch::Recorded(edition) => update(
+                action,
+                evidence.product,
+                evidence.book,
+                edition,
+                &evidence.isbns,
+            ),
         },
     }
 }
@@ -444,12 +484,11 @@ fn update(
 /// numbers establish order. A contrary citation or number vetoes removal of a wish.
 fn older_wishes(book: &Book, bought: &Edition, product: &Product, isbns: &[String]) -> Vec<String> {
     let number = |label: &str| edition_number(&normalized(label));
-    let stored = bought.label.as_deref().and_then(number);
-    let stated = product.label.as_deref().and_then(number);
-    if matches!((stored, stated), (Some(a), Some(b)) if a != b) {
-        return Vec::new();
-    }
-    let purchased = stored.or(stated);
+    let purchased = bought
+        .label
+        .as_deref()
+        .and_then(number)
+        .or_else(|| product.label.as_deref().and_then(number));
     book.editions
         .iter()
         .filter(|other| other.wanted && other.archived_at.is_none() && other.id != bought.id)

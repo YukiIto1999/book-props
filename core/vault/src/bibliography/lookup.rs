@@ -53,6 +53,26 @@ fn decode(text: &str) -> Vec<Lookup> {
     serde_json::from_str(text).unwrap_or_default()
 }
 
+/// An answer can speak for the book only while the same edition still holds that ISBN.
+fn live_lookups(book: &Book) -> Vec<Lookup> {
+    let mut lookups = book
+        .pending_lookup
+        .as_deref()
+        .map(decode)
+        .unwrap_or_default();
+    lookups.retain(|lookup| {
+        book.archived_at.is_none()
+            && lookup
+                .edition_id
+                .as_deref()
+                .and_then(|id| book.edition(id))
+                .is_some_and(|edition| {
+                    edition.archived_at.is_none() && edition.isbns.contains(&lookup.isbn)
+                })
+    });
+    lookups
+}
+
 /// The edition a write leaves, and the stored edition it updates when it is not new.
 pub(crate) struct WrittenEdition<'a> {
     pub(crate) edition: &'a EditionWrite,
@@ -129,10 +149,7 @@ pub(crate) fn pending_lookup(
         return None;
     }
     let edition_id = edition.map(|edition| edition.edition.id.clone());
-    let mut lookups = target
-        .and_then(|book| book.pending_lookup.as_deref())
-        .map(decode)
-        .unwrap_or_default();
+    let mut lookups = target.map(live_lookups).unwrap_or_default();
     lookups.retain(|lookup| lookup.isbn != isbn || lookup.edition_id != edition_id);
     lookups.push(Lookup {
         isbn: isbn.to_owned(),
@@ -260,9 +277,9 @@ fn revise_edition(
 
 /// Only attach a direct citation to the live ISBN that supplied it. Never replace an existing
 /// link on a background pass, or silently split formats the owner keeps in the same edition.
-pub(super) fn add_predecessors(
+pub(super) fn add_predecessors<'a>(
     book: &Book,
-    answers: &[LookupAnswer],
+    answers: impl IntoIterator<Item = &'a LookupAnswer>,
     revision: &mut BibliographyRevision,
 ) {
     if book.archived_at.is_some() {
@@ -305,10 +322,10 @@ pub(super) fn add_predecessors(
 #[must_use]
 pub fn plan_enrichment(request: &BibliographyRequest) -> EnrichmentPlan {
     let book = &request.book;
-    let Some(text) = book.pending_lookup.as_deref() else {
+    if book.pending_lookup.is_none() || book.moving() {
         return EnrichmentPlan::None;
-    };
-    let lookups = decode(text);
+    }
+    let lookups = live_lookups(book);
     let mut missing: Vec<String> = Vec::new();
     for lookup in &lookups {
         let answered = request
@@ -347,7 +364,11 @@ pub fn plan_enrichment(request: &BibliographyRequest) -> EnrichmentPlan {
             revision.classification = found.classification;
         }
     }
-    add_predecessors(book, &request.answers, &mut revision);
+    let current = request
+        .answers
+        .iter()
+        .filter(|answer| lookups.iter().any(|lookup| lookup.isbn == answer.isbn));
+    add_predecessors(book, current, &mut revision);
     EnrichmentPlan::Write {
         revision: Box::new(revision),
     }

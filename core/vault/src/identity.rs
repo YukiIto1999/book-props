@@ -24,8 +24,7 @@ pub(crate) fn normalized(text: &str) -> String {
 }
 
 /// The words of a title that only name an edition, as the requirements count editions of one book.
-const EDITION_WORDS: [&str; 9] = [
-    "初版",
+const EDITION_WORDS: [&str; 8] = [
     "新版",
     "改訂版",
     "改訂新版",
@@ -40,18 +39,7 @@ const BRACKETS: [(char, char); 4] = [('(', ')'), ('[', ']'), ('【', '】'), ('�
 
 /// The entire token must name an edition, not a volume, subtitle or part of a word.
 fn edition_word(word: &str) -> bool {
-    let revised = word.strip_prefix("改訂").unwrap_or(word);
-    let numbered = revised
-        .strip_prefix('第')
-        .unwrap_or(revised)
-        .strip_suffix('版')
-        .is_some_and(|number| {
-            !number.is_empty()
-                && number
-                    .chars()
-                    .all(|digit| digit.is_ascii_digit() || "一二三四五六七八九十".contains(digit))
-        });
-    numbered || EDITION_WORDS.contains(&word)
+    edition_number(word).is_some() || EDITION_WORDS.contains(&word)
 }
 
 /// Brackets delimit a complete edition statement even without a space on either side of it.
@@ -217,6 +205,7 @@ pub(crate) fn edition_number(label: &str) -> Option<u32> {
     if matches!(label, "初版" | "first edition") {
         return Some(1);
     }
+    let label = label.strip_prefix("改訂").unwrap_or(label).trim_start();
     let number = label
         .strip_prefix('第')
         .unwrap_or(label)

@@ -5,9 +5,9 @@ use crate::bibliography::{WrittenEdition, pending_lookup};
 use crate::matching::evaluate;
 use crate::model::{
     Action, Book, BookWrite, ChangePlan, ChangeRequest, Decision, Edition, EditionPatch,
-    EditionWrite, NewBook, Outcome, Product, ReceiptWrite, SeriesEntry, WritePlan,
+    EditionWrite, NewBook, Outcome, Product, ReceiptWrite, Reconciliation, SeriesEntry, WritePlan,
 };
-use crate::receipt::{Replay, replay};
+use crate::receipt::replay;
 use crate::text::trim;
 
 /// Decides what one read of the catalog leads to.
@@ -21,19 +21,11 @@ use crate::text::trim;
 pub fn plan_change(request: &ChangeRequest) -> ChangePlan {
     let books = &request.catalog.books;
     let product = request.catalog.product.normalized();
-    let replayed = || {
-        replay(
-            books,
-            request.purchase.as_ref(),
-            request.input_hash.as_deref(),
-        )
-        .map(replay_plan)
-    };
     let pending = books.iter().any(Book::moving);
     if pending && request.expected.is_some() {
         return ChangePlan::Unavailable;
     }
-    if let Some(plan) = replayed() {
+    if let Some(plan) = replay_plan(request) {
         return plan;
     }
     if pending {
@@ -61,13 +53,21 @@ pub fn plan_change(request: &ChangeRequest) -> ChangePlan {
     write_plan(request, &product, outcome, revision)
 }
 
-fn replay_plan(replay: Replay<'_>) -> ChangePlan {
-    match replay {
-        Replay::Applied(receipt) => ChangePlan::Replayed {
-            book_id: receipt.book_id.clone(),
-            edition_id: receipt.edition_id.clone(),
-        },
-        Replay::Conflict => ChangePlan::Conflict,
+fn replay_plan(request: &ChangeRequest) -> Option<ChangePlan> {
+    match replay(
+        &request.catalog.books,
+        request.purchase.as_ref()?,
+        request.input_hash.as_deref()?,
+    ) {
+        Reconciliation::Replayed {
+            book_id,
+            edition_id,
+        } => Some(ChangePlan::Replayed {
+            book_id,
+            edition_id,
+        }),
+        Reconciliation::Conflict => Some(ChangePlan::Conflict),
+        Reconciliation::Unknown => None,
     }
 }
 
@@ -158,6 +158,17 @@ fn write_plan(
     let book_id = outcome
         .book_id
         .unwrap_or_else(|| request.new_book_id.clone());
+    if let Some(write) = &edition {
+        let books = &request.catalog.books;
+        let links = stored.map_or(&[][..], |item| item.predecessors.as_slice());
+        if books
+            .iter()
+            .any(|book| book.has_edition(&write.id) && (stored.is_none() || book.id != book_id))
+            || !crate::claims::placement(books, &write.id, &write.isbns, links).permits(&book_id)
+        {
+            return ChangePlan::Conflict;
+        }
+    }
     let edition_id = edition.as_ref().map(|edition| edition.id.clone());
     let receipt = receipt(request, &book_id, edition_id.as_deref());
     let new_book = if target.is_none() {

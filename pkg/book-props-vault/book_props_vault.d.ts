@@ -839,7 +839,7 @@ export type ImportPlan = { kind: "conflict" } | { kind: "ready"; missing: string
 /**
  * What makes a portable library unusable. Positions count notes from zero.
  */
-export type PortableProblem = { kind: "notJson" } | { kind: "notObject"; position?: number } | { kind: "unexpectedKeys"; position?: number; keys: string[] } | { kind: "wrongFormat"; format: string } | { kind: "versionNotInteger" } | { kind: "unsupportedVersion"; version: number } | { kind: "notesNotArray" } | { kind: "noteNotText"; position: number } | { kind: "unreadableNote"; position: number } | { kind: "carriesPurchases"; position: number } | { kind: "inconsistentId"; position: number } | { kind: "duplicateBook"; id: string } | { kind: "duplicateEdition"; id: string };
+export type PortableProblem = { kind: "notJson" } | { kind: "notObject"; position?: number } | { kind: "unexpectedKeys"; position?: number; keys: string[] } | { kind: "wrongFormat"; format: string } | { kind: "versionNotInteger" } | { kind: "unsupportedVersion"; version: number } | { kind: "notesNotArray" } | { kind: "noteNotText"; position: number } | { kind: "unreadableNote"; position: number } | { kind: "carriesPurchases"; position: number } | { kind: "carriesPendingWork"; position: number } | { kind: "conflictingIsbn"; position: number; isbn: string } | { kind: "inconsistentId"; position: number } | { kind: "duplicateBook"; id: string } | { kind: "duplicateEdition"; id: string };
 
 /**
  * What one edition of an open book takes.
@@ -881,7 +881,7 @@ export interface PortableNotes {
 /**
  * What the runtime read from one note.
  */
-export type NoteFacts = { kind: "unreadable" } | { kind: "readable"; declaredId?: string; bookId: string; editionIds: string[]; purchases: boolean };
+export type NoteFacts = { kind: "unreadable" } | { kind: "readable"; declaredId?: string; bookId: string; editions: Edition[]; pending: boolean; purchases: boolean };
 
 /**
  * What the shelf offers before any query: its fields, its tags, and each book's view.
@@ -1001,6 +1001,16 @@ export interface ShelfQuery {
  */
 export type BookOptions = { kind: "missing" } | { kind: "moving" } | { kind: "archived" } | { kind: "open"; editions: EditionOptions[] };
 
+export interface Citation {
+    bookId: string;
+    previous: string;
+}
+
+export interface CitationRequest {
+    books: Book[];
+    citations: Citation[];
+}
+
 
 /**
  * One shelf the runtime opened. Its books stay in the core while the user changes the query, so
@@ -1075,6 +1085,14 @@ export function calendarDate(value: string): string | undefined;
  * Throws when the request is not well-formed `PortableNotes`.
  */
 export function checkPortableNotes(request: string): PortableVerdict;
+
+/**
+ * Previous ISBNs claimed by incompatible books in the catalog or in the proposed batch.
+ *
+ * # Errors
+ * Throws when the request is not a well-formed `CitationRequest`.
+ */
+export function conflictingPredecessors(request: string): string[];
 
 /**
  * Reads the JSON text of a portable library into its notes, up to the first problem with the
@@ -1257,6 +1275,7 @@ export interface InitOutput {
     readonly bookOptions: (a: number, b: number) => [number, number, number];
     readonly calendarDate: (a: number, b: number) => [number, number];
     readonly checkPortableNotes: (a: number, b: number) => [number, number, number];
+    readonly conflictingPredecessors: (a: number, b: number) => [number, number, number, number];
     readonly decodePortableLibrary: (a: number, b: number) => [number, number, number];
     readonly describeRecord: (a: number, b: number) => [number, number, number];
     readonly encodePortableLibrary: (a: number, b: number) => [number, number, number, number];
@@ -1287,8 +1306,8 @@ export interface InitOutput {
     readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __externref_table_dealloc: (a: number) => void;
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;
-    readonly __externref_table_alloc: () => number;
     readonly __externref_drop_slice: (a: number, b: number) => void;
+    readonly __externref_table_alloc: () => number;
     readonly __wbindgen_start: () => void;
 }
 

@@ -3,13 +3,14 @@ import { unavailable, unknownOutcome, type ConnectionStatus } from "./outcomes.t
 
 /** Where the plugin listens and the certificate anchor it must present. */
 export type VaultPeer = { origin: string; anchor: string };
-/** Sends one request to the plugin; undefined when no valid reply arrived. */
+/** Only "unsent" rules out delivery. Undefined means the request may have arrived without a valid reply. */
+export type ExchangeResult = Response | "unsent" | undefined;
 export type Exchange = (
   peer: VaultPeer,
   request: Request,
   token?: string,
   signal?: AbortSignal,
-) => Promise<Response | undefined>;
+) => Promise<ExchangeResult>;
 /** The session credential the plugin issued for one Vault and book folder. */
 export type Connection = VaultPeer & { token: string; expiresAt: number; scope: string };
 export type LiveConnection = Connection & { signal: AbortSignal };
@@ -115,7 +116,10 @@ export class VaultSession {
   ): Promise<Response> {
     const failure = request.action === "purchase" ? unknownOutcome : unavailable;
     try {
-      return (await this.exchange(peer, request, token, signal)) ?? failure;
+      const reply = await this.exchange(peer, request, token, signal);
+      if (reply === "unsent")
+        return request.action === "purchase" ? { kind: "notSaved" } : unavailable;
+      return reply ?? failure;
     } catch {
       return failure;
     }

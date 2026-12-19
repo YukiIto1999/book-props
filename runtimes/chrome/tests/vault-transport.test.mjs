@@ -12,7 +12,7 @@ const wasm = new URL("../../../pkg/book-props-browser-tls/vault_tls_bg.wasm", im
 
 /**
  * Runs `run` with chrome.runtime, fetch and WebSocket standing in for the worker's, and records each request to
- * the plugin's address and each WebSocket opened. Every WebSocket fails at once, as one to a closed port does.
+ * the plugin's address and each WebSocket opened. Every WebSocket fails during the handshake.
  */
 async function withNetwork(listening, run) {
   const probes = [];
@@ -30,9 +30,14 @@ async function withNetwork(listening, run) {
     return new Response(null, { status: 404 });
   };
   globalThis.WebSocket = class extends EventTarget {
+    static OPEN = 1;
+    readyState = 1;
     constructor(url) {
       super();
       sockets.push(url);
+      queueMicrotask(() => this.dispatchEvent(new Event("open")));
+    }
+    send() {
       queueMicrotask(() => this.dispatchEvent(new Event("error")));
     }
     close() {}
@@ -47,15 +52,15 @@ async function withNetwork(listening, run) {
 
 void test("a plugin that is not listening goes unanswered without a WebSocket, whose failure Chrome lists as an error", async () => {
   await withNetwork(false, async ({ probes, sockets }) => {
-    assert.equal(await exchange(peer, { action: "status" }), undefined);
+    assert.equal(await exchange(peer, { action: "status" }), "unsent");
     assert.deepEqual(probes, [`http://${host}/book-props/v1`]);
     assert.deepEqual(sockets, []);
   });
 });
 
-void test("a listening plugin is reached over a WebSocket", async () => {
+void test("sending the TLS handshake does not count as sending the request", async () => {
   await withNetwork(true, async ({ probes, sockets }) => {
-    assert.equal(await exchange(peer, { action: "status" }), undefined);
+    assert.equal(await exchange(peer, { action: "status" }), "unsent");
     assert.deepEqual(probes, [`http://${host}/book-props/v1`]);
     assert.deepEqual(sockets, [`ws://${host}/book-props/v1`]);
   });

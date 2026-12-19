@@ -20,7 +20,8 @@ export class VaultClient {
     this.purchases = new PendingPurchases(this.session, pending);
   }
 
-  send = async (request: Exclude<Request, { action: "pair" }>): Promise<Response> => {
+  // Purchases and their read-only checks must go through PendingPurchases.
+  send = async (request: Extract<Request, { action: "inspect" | "open" }>): Promise<Response> => {
     const current = await this.session.current();
     return current ? this.session.authorized(current, request) : { kind: "unauthorized" };
   };

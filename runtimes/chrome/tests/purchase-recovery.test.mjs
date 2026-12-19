@@ -3,62 +3,22 @@ import test from "node:test";
 import { observed } from "./page-stubs.mjs";
 import { install, vaultClient } from "./vault-storage.mjs";
 
-const origin = "https://bp-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.localhost:4242";
-const anchor = "AQID";
-const scope = "a".repeat(64);
-const otherScope = "b".repeat(64);
-const clientId = "4fa20a45-80a4-4c8c-b74c-c3e307076da5";
-const requestId = "1cf19174-6b31-4060-b2b5-df47987ed56b";
-const code = "A".repeat(22);
-const firstToken = "F".repeat(43);
-const secondToken = "S".repeat(43);
-const grantId = "955d60ba-36ca-4263-b469-202f97034c09";
-
-function connection(token, connectionScope = scope) {
-  return { origin, anchor, token, expiresAt: Date.now() + 60_000, scope: connectionScope };
-}
-
-function grants(currentScope = scope, selectedScope = scope) {
-  const grant = (scope) => {
-    const binding = { origin, scope, grantId };
-    return {
-      binding,
-      read: async () => ({ version: 1, ...binding, anchor }),
-      prove: async () => code,
-    };
-  };
-  let remembered = currentScope === null ? undefined : grant(currentScope);
-  const selected = grant(selectedScope);
-  return {
-    read: async () => remembered,
-    selected: async (id) => (id === grantId ? selected : undefined),
-    commit: async () => {
-      remembered = selected;
-      return true;
-    },
-    forget: async () => {
-      remembered = undefined;
-    },
-  };
-}
-
-function purchaseOf(title, id = requestId) {
-  return {
-    action: "purchase",
-    product: { title },
-    purchase: { clientId, requestId: id, issuedAt: Date.now() },
-  };
-}
-
-// Records what reaches the plugin and answers from `reply`, which may also throw or wait.
-function plugin(reply, authorization = grants()) {
-  const sent = [];
-  const client = vaultClient(({ origin, anchor }, body, token) => {
-    sent.push({ origin, anchor, body, token });
-    return reply(body);
-  }, authorization);
-  return Object.assign(client, { sent });
-}
+import {
+  origin,
+  anchor,
+  scope,
+  otherScope,
+  clientId,
+  requestId,
+  code,
+  firstToken,
+  secondToken,
+  grantId,
+  connection,
+  grants,
+  purchaseOf,
+  plugin,
+} from "./purchase-fixture.mjs";
 
 void test("a remembered Vault issues a fresh session after expiration without replaying a purchase", async () => {
   const operation = purchaseOf("保存結果が不明な本");
@@ -79,6 +39,58 @@ void test("a remembered Vault issues a fresh session after expiration without re
     { origin, anchor, body: inspect, token: secondToken },
   ]);
   assert.deepEqual((await local.get("pending")).pending, pending);
+});
+
+void test("losing the listener after inspection does not block the next book", async () => {
+  install({ clientId }, { connection: connection(firstToken) });
+  const first = { title: "一冊目" };
+  const next = { title: "二冊目" };
+  const sent = [];
+  let listening = true;
+  const { send, changeBook, hasPending } = vaultClient(async (_peer, request) => {
+    if (!listening) return "unsent";
+    sent.push(request);
+    return request.action === "inspect" ? observed("unowned", false) : { kind: "saved" };
+  }, grants());
+
+  const inspect = { action: "inspect", product: first };
+  assert.deepEqual(await send(inspect), observed("unowned", false));
+  listening = false;
+  assert.deepEqual(await changeBook("purchase", first), { kind: "notSaved" });
+  assert.equal(await hasPending(), false);
+  assert.deepEqual(await send(inspect), { kind: "unavailable" });
+  listening = true;
+  assert.deepEqual(await changeBook("purchase", next), { kind: "saved" });
+  assert.deepEqual(
+    sent.map(({ action, product }) => [action, product]),
+    [
+      ["inspect", first],
+      ["purchase", next],
+    ],
+  );
+});
+
+void test("a lost purchase reply survives unsuccessful checks without resending the purchase", async () => {
+  const { local } = install({ clientId }, { connection: connection(firstToken) });
+  const first = plugin(() => undefined);
+  assert.deepEqual(await first.changeBook("purchase", { title: "一冊目" }), { kind: "unknown" });
+  const operation = first.sent[0].body;
+  const check = { ...operation, action: "reconcile" };
+  const replies = ["unsent", undefined, { kind: "unknown" }, { kind: "replayed" }];
+  const restarted = plugin(() => replies.shift());
+  for (const kind of ["unavailable", "unavailable", "unknown"]) {
+    assert.deepEqual(await restarted.reconcilePending(), { kind });
+    assert.deepEqual((await local.get("pending")).pending, { origin, scope, operation });
+    assert.deepEqual(await restarted.changeBook("purchase", { title: "二冊目" }), {
+      kind: "unknown",
+    });
+  }
+  assert.deepEqual(await restarted.reconcilePending(), { kind: "replayed" });
+  assert.equal(await restarted.hasPending(), false);
+  assert.deepEqual(
+    restarted.sent.map(({ body }) => body),
+    [check, check, check, check],
+  );
 });
 
 void test("purchase recovery does not let another popup replace the record it is resolving", async () => {

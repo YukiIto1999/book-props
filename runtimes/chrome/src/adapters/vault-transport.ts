@@ -5,15 +5,18 @@ import {
   maxReplyBytes,
   maxRequestBytes,
   response,
-  type Response,
 } from "@book-props/vault-contract";
-import type { Exchange, VaultPeer } from "../extension/vault-session.ts";
-import initialize, { VaultTrust } from "../../../../pkg/book-props-browser-tls/vault_tls.js";
+import type { Exchange, ExchangeResult, VaultPeer } from "../extension/vault-session.ts";
+import initialize, {
+  type Channel,
+  type InitOutput,
+  VaultTrust,
+} from "../../../../pkg/book-props-browser-tls/vault_tls.js";
 
 const encoder = new TextEncoder();
 const maxCarrierFrame = 64 * 1024;
 const replyTimeoutMs = 12_000;
-let wasm: ReturnType<typeof initialize> | undefined;
+let wasm: Promise<InitOutput> | undefined;
 let trust: (VaultPeer & { client: VaultTrust }) | undefined;
 
 function trustPeer(peer: VaultPeer, hostname: string): VaultTrust {
@@ -34,21 +37,25 @@ function deadline(signal: AbortSignal | undefined): AbortSignal {
 
 function requestOverTls(
   socket: WebSocket,
-  tls: ReturnType<VaultTrust["connect"]>,
+  tls: Channel,
   plaintext: Uint8Array,
   signal: AbortSignal,
   expired: AbortSignal,
-): Promise<Response | undefined> {
-  const pending = Promise.withResolvers<Response | undefined>();
-  const unavailable = () => pending.resolve(undefined);
+): Promise<ExchangeResult> {
+  const pending = Promise.withResolvers<ExchangeResult>();
+  let queued = false;
+  let sent = false;
+  const unavailable = () => pending.resolve(sent ? undefined : "unsent");
   const decoder = new TextDecoder("utf-8", { fatal: true });
   let text = "";
   let length = 0;
-  let sent = false;
   const flush = () => {
     const output = tls.drain();
-    if (output.length && output.buffer instanceof ArrayBuffer)
-      socket.send(new Uint8Array(output.buffer, output.byteOffset, output.byteLength));
+    if (!output.length || !(output.buffer instanceof ArrayBuffer)) return;
+    if (socket.readyState !== WebSocket.OPEN) return unavailable();
+    // Handshake frames cannot deliver the request. Once its bytes reach send(), assume delivery is possible.
+    if (queued) sent = true;
+    socket.send(new Uint8Array(output.buffer, output.byteOffset, output.byteLength));
   };
   socket.addEventListener(
     "open",
@@ -69,10 +76,10 @@ function requestOverTls(
         if (!(frame instanceof ArrayBuffer) || frame.byteLength > maxCarrierFrame)
           return unavailable();
         const content = tls.receive(new Uint8Array(frame));
-        if (!sent && tls.ready()) {
+        if (!queued && tls.ready()) {
           tls.send(plaintext);
           plaintext.fill(0);
-          sent = true;
+          queued = true;
         }
         flush();
         if (!content.length) return;
@@ -100,34 +107,37 @@ function requestOverTls(
 
 export const exchange: Exchange = async (peer, request, token, signal) => {
   const origin = connectionOrigin(peer.origin);
-  if (!origin) return undefined;
+  if (!origin) return "unsent";
   const { host, hostname } = new URL(origin);
-  await (wasm ??= initialize({ module_or_path: chrome.runtime.getURL("vault_tls_bg.wasm") }));
-  signal?.throwIfAborted();
-  const plaintext = encoder.encode(`${JSON.stringify(encodeEnvelope(request, token))}\n`);
   const events = new AbortController();
+  let plaintext: Uint8Array | undefined;
   let socket: WebSocket | undefined;
-  let channel: ReturnType<VaultTrust["connect"]> | undefined;
+  let channel: Channel | undefined;
   try {
-    if (plaintext.byteLength > maxRequestBytes) return { kind: "invalidRequest" };
-    // Chrome lists every WebSocket that cannot connect among the extension's errors, though not a fetch that
-    // cannot. Asking whether anything listens first keeps a closed Obsidian from adding an error for every page
-    // checked meanwhile; the request carries nothing, and the plugin answers it with 404.
-    const listening = await fetch(`http://${host}${endpoint}`, {
-      mode: "no-cors",
-      cache: "no-store",
-      credentials: "omit",
-      signal: deadline(signal),
-    }).catch(() => undefined);
-    if (!listening) return undefined;
-    channel = trustPeer(peer, hostname).connect();
-    socket = new WebSocket(`ws://${host}${endpoint}`);
-    socket.binaryType = "arraybuffer";
+    try {
+      await (wasm ??= initialize({ module_or_path: chrome.runtime.getURL("vault_tls_bg.wasm") }));
+      signal?.throwIfAborted();
+      plaintext = encoder.encode(`${JSON.stringify(encodeEnvelope(request, token))}\n`);
+      if (plaintext.byteLength > maxRequestBytes) return { kind: "invalidRequest" };
+      // Chrome logs failed WebSockets but not failed fetches. Probe without sending the request;
+      // even the plugin's 404 is enough to establish that something is listening.
+      await fetch(`http://${host}${endpoint}`, {
+        mode: "no-cors",
+        cache: "no-store",
+        credentials: "omit",
+        signal: deadline(signal),
+      });
+      channel = trustPeer(peer, hostname).connect();
+      socket = new WebSocket(`ws://${host}${endpoint}`);
+      socket.binaryType = "arraybuffer";
+    } catch {
+      return "unsent";
+    }
     return await requestOverTls(socket, channel, plaintext, events.signal, deadline(signal));
   } finally {
     events.abort();
     socket?.close();
-    plaintext.fill(0);
+    plaintext?.fill(0);
     channel?.free();
   }
 };

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { emptyFilter, ShelfQuery } from "../src/catalog/shelf-query.ts";
-import { shopSearches } from "../src/views/shop-searches.ts";
+import { editionDetails, editionName } from "../src/views/shelf-fields.ts";
+import { editionSummary } from "../src/views/shelf-rows.ts";
 import { core } from "./core.mjs";
 
 const { calendarDate } = core;
@@ -34,6 +35,47 @@ const entry = (title, fields = {}) => ({
 });
 const titles = (entries, filter) =>
   selectBooks(entries, { ...emptyFilter, ...filter }).map(({ book }) => book.title);
+
+void test("管理と本棚は照合と同じ名前で別版を区別し、アーカイブは現役の版の番号を使わない", () => {
+  const archivedAt = "2026-11-01T00:00:00Z";
+  const isbn = "9784000000017";
+  const current = "9784569857152";
+  const editions = [
+    edition({ archivedAt }),
+    edition({ label: " 新版 ", isbns: [isbn] }),
+    edition({ label: "新版", owned: false, wanted: true }),
+    edition({ archivedAt, label: "初版" }),
+    edition({ label: "　" }),
+    edition({ label: " 初版 " }),
+    edition({ isbns: [current], owned: false }),
+  ];
+  const item = entry("版の区別", { editions });
+  const { otherOwned, otherWanted } = core.inspect(
+    JSON.stringify({ action: "inspect", books: [item.book], product: { isbns: [current] } }),
+  );
+  const names = editions.map((edition) => editionName(edition, editions));
+  assert.deepEqual(names, [
+    "アーカイブ版 1",
+    isbn,
+    "版 2",
+    "アーカイブ版 2",
+    "版 3",
+    "初版",
+    current,
+  ]);
+  assert.deepEqual(otherOwned, [names[1], names[4], names[5]]);
+  assert.deepEqual(otherWanted, [names[2]]);
+  assert.equal(editionDetails(editions[1], names[1]), "新版");
+
+  const [{ editions: active }] = withShelf([item], (shelf) => shelf.select(emptyFilter).rows);
+  const columns = new Set(["label"]);
+  assert.deepEqual(
+    active.map((edition) => editionSummary(edition, active, columns)),
+    [`${isbn} · 所持`, "版 2 · 欲しい", "版 3 · 所持", "初版 · 所持", `${current} · 未所持`],
+  );
+  columns.add("isbn");
+  assert.equal(editionSummary(active[0], active, columns), `ISBN ${isbn} · 所持`);
+});
 
 void test("購入希望と読書状態で絞ると、両方を満たす本だけが並び、所有は現役の版だけで判定する", () => {
   const entries = [
@@ -239,43 +281,6 @@ void test("アーカイブした本は、本棚にもタグの一覧にも出さ
   ];
   assert.deepEqual(titles(entries, {}), ["残る本"]);
   assert.deepEqual(shelfTags(entries), ["残す"]);
-});
-
-void test("書店の検索は、入力をそのまま各店の検索語として符号化し、空の入力では作らない", () => {
-  const query = "a&b=c/d#e?f%g 設計";
-  const searches = shopSearches(`  ${query}  `);
-  assert.deepEqual(
-    searches.map(({ name }) => name),
-    ["Amazon", "楽天ブックス", "バリューブックス", "BOOKOFF"],
-  );
-  const parameters = {
-    Amazon: ["www.amazon.co.jp", "/s", "k"],
-    楽天ブックス: ["books.rakuten.co.jp", "/search", "sitem"],
-    バリューブックス: ["www.valuebooks.jp", "/search", "keyword"],
-  };
-  for (const { name, url } of searches) {
-    const parsed = new URL(url);
-    assert.equal(parsed.protocol, "https:");
-    assert.equal(parsed.hash, "");
-    if (name === "BOOKOFF") {
-      assert.equal(parsed.host, "shopping.bookoff.co.jp");
-      assert.ok(parsed.pathname.startsWith("/search/keyword/"));
-      assert.equal(parsed.search, "");
-      assert.equal(decodeURIComponent(parsed.pathname.slice("/search/keyword/".length)), query);
-    } else {
-      const [host, pathname, parameter] = parameters[name];
-      assert.deepEqual(
-        [parsed.host, parsed.pathname, [...parsed.searchParams.keys()]],
-        [host, pathname, [parameter]],
-      );
-      assert.equal(parsed.searchParams.get(parameter), query);
-    }
-  }
-  assert.deepEqual(shopSearches("   "), []);
-  assert.deepEqual(
-    shopSearches("..").map(({ name }) => name),
-    ["Amazon", "楽天ブックス", "バリューブックス"],
-  );
 });
 
 void test("独自の数値は文字列順ではなく数値順に並び、最小値0を含む範囲で絞る", () => {

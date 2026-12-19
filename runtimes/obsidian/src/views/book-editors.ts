@@ -4,7 +4,7 @@ import type { Catalog, StoredBook } from "../catalog/catalog.ts";
 import { optionalField } from "../shared/optional-field.ts";
 import { actionMessage, validDate } from "./management-ui.ts";
 import { isOptionKey } from "./option-keys.ts";
-import { editionLabels, editionState } from "./shelf-fields.ts";
+import { editionLabels, editionName, editionState } from "./shelf-fields.ts";
 
 const editionFields = [
   ["label", "版"],
@@ -57,8 +57,10 @@ export class EditionEditor extends Modal {
   }
 
   override onOpen(): void {
-    this.setTitle(this.baseline ? "版を編集" : "版を追加");
-    let isbn = this.baseline?.isbns.join("、") ?? "";
+    const { baseline } = this;
+    const { id: bookId, editions } = this.target.book;
+    this.setTitle(baseline ? `版を編集：${editionName(baseline, editions)}` : "版を追加");
+    let isbn = baseline?.isbns.join("、") ?? "";
     const metadata: Partial<Record<EditionField, string>> = {};
     new Setting(this.contentEl).setName("ISBN").addText((field) => {
       field.inputEl.setAttribute("aria-label", "ISBN");
@@ -74,17 +76,16 @@ export class EditionEditor extends Modal {
         .setButtonText("版を保存")
         .setCta()
         .onClick(async () => {
-          const normalized = this.catalog.normalizeIsbns(
-            isbn
-              .split(/[、,]/)
-              .map((part) => part.trim())
-              .filter(Boolean),
-          );
+          const parts = isbn
+            .split(/[、,]/)
+            .map((part) => part.trim())
+            .filter(Boolean);
+          const normalized = this.catalog.normalizeIsbns(parts);
           if (normalized.kind === "invalid") {
             status.setText(`ISBNの確認数字を確認してください: ${normalized.input}`);
             return;
           }
-          const invalidDate = normalizeDates(metadata, this.baseline, (value) =>
+          const invalidDate = normalizeDates(metadata, baseline, (value) =>
             this.catalog.calendarDate(value),
           );
           if (invalidDate) {
@@ -101,23 +102,22 @@ export class EditionEditor extends Modal {
           }
           // この画面で編集しない書誌は、残るISBNに限って引き継ぐ。
           const retained = ({ isbn }: { isbn: string }) => normalized.values.includes(isbn);
-          const series = this.baseline?.series?.filter(retained);
-          const predecessors = this.baseline?.predecessors?.filter(retained);
+          const series = baseline?.series?.filter(retained);
+          const predecessors = baseline?.predecessors?.filter(retained);
           const value = {
             ...metadata,
-            id: this.baseline?.id ?? crypto.randomUUID(),
+            id: baseline?.id ?? crypto.randomUUID(),
             isbns: normalized.values,
             owned: this.state === "owned",
             ...optionalField("wanted", this.state === "wanted" ? true : undefined),
-            ...optionalField("archivedAt", this.baseline?.archivedAt),
+            ...optionalField("archivedAt", baseline?.archivedAt),
             ...optionalField("series", series?.length ? series : undefined),
             ...optionalField("predecessors", predecessors?.length ? predecessors : undefined),
           };
           button.setDisabled(true);
-          const bookId = this.target.book.id;
           const outcome = await this.catalog.manage(
-            this.baseline
-              ? { action: "editEdition", bookId, baseline: this.baseline, value }
+            baseline
+              ? { action: "editEdition", bookId, baseline, value }
               : { action: "addEdition", bookId, value },
           );
           status.setText(actionMessage[outcome]);

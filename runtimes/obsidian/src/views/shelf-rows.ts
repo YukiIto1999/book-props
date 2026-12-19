@@ -4,6 +4,7 @@ import type { FieldKey, ReadingStatus, ShelfTag } from "../core/catalog-core.ts"
 import { chosenStatus } from "./reading-draft.ts";
 import {
   editionLabels,
+  editionName,
   editionState,
   readingChoices,
   unspecifiedWishLabel,
@@ -112,15 +113,20 @@ function drawAuthors(row: HTMLElement, book: BookRecord, actions: RowActions): v
   }
 }
 
-function editionSummary(
+/** ISBNで版を区別するときは、ISBNの列を表示しても同じ番号を繰り返さない。 */
+export function editionSummary(
   edition: EditionRecord,
-  index: number,
+  editions: readonly EditionRecord[],
   columns: ReadonlySet<FieldKey>,
 ): string {
+  const name = columns.has("label") ? editionName(edition, editions) : undefined;
+  const isbn =
+    columns.has("isbn") && edition.isbns.length ? `ISBN ${edition.isbns.join("、")}` : undefined;
+  const namedByIsbn = isbn && name === edition.isbns[0];
   return [
-    columns.has("label") ? (edition.label ?? `版 ${index + 1}`) : undefined,
+    namedByIsbn ? isbn : name,
     editionLabels[editionState(edition)],
-    columns.has("isbn") && edition.isbns.length ? `ISBN ${edition.isbns.join("、")}` : undefined,
+    !namedByIsbn && isbn,
     columns.has("publishedOn") && edition.publishedOn && `出版日 ${edition.publishedOn}`,
     columns.has("purchasedOn") && edition.purchasedOn && `購入日 ${edition.purchasedOn}`,
     columns.has("purchasedFrom") && edition.purchasedFrom && `購入元 ${edition.purchasedFrom}`,
@@ -132,10 +138,10 @@ function editionSummary(
 function drawEdition(
   item: HTMLElement,
   edition: EditionRecord,
-  index: number,
+  editions: readonly EditionRecord[],
   { columns, showPublisher }: RowActions,
 ): void {
-  item.appendText(editionSummary(edition, index, columns));
+  item.appendText(editionSummary(edition, editions, columns));
   if (columns.has("cover") && edition.cover) item.appendText(` · 表紙: ${edition.cover}`);
   const publisher = edition.publisher;
   if (!columns.has("publisher") || publisher === undefined) return;
@@ -155,8 +161,7 @@ function drawEditions(
 ): void {
   if (!editions.length) return;
   const items = row.createEl("ul");
-  for (const [index, edition] of editions.entries())
-    drawEdition(items.createEl("li"), edition, index, actions);
+  for (const edition of editions) drawEdition(items.createEl("li"), edition, editions, actions);
 }
 
 function drawTags(

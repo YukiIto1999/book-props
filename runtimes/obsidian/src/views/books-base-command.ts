@@ -24,7 +24,7 @@ async function openBooksBase(
   }
   if (placed === "existing") {
     new Notice(
-      `「${booksBasePath}」はすでにあるため、書き換えずに開きました。作り直すときは、このファイルを削除してから実行してください。`,
+      `「${booksBasePath}」は書き換えずに開きます。新しい一覧を作るには、今のファイルの名前を変えてから「本の一覧を作る」を実行してください。`,
     );
   }
   await workspace.openLinkText(booksBasePath, "", false);

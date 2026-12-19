@@ -123,6 +123,26 @@ void test("一覧が参照するキーは、本ページの書式が書くキー
   for (const name of usedFormulas) assert.ok(formulas.has(name), `式 ${name}`);
 });
 
+void test("所持・欲しいの両列は現役の版を通して、前後のどちらかと同名ならISBNか通し番号を示す", () => {
+  const {
+    edition_labels: labels,
+    edition_names: names,
+    owned,
+    wanted,
+  } = parse(baseText("本")).formulas;
+  const active = 'note["book-props"].editions.filter(!value["archived-at"].isTruthy())';
+  const label = "formula.edition_labels[index]";
+  assert.equal(labels, `${active}.map(if(value.label, value.label.trim(), ""))`);
+  assert.equal(
+    names,
+    `${active}.map(if(${label} != "" && !formula.edition_labels.slice(0, index).contains(${label}) && !formula.edition_labels.slice(index + 1).contains(${label}), ${label}, if(value.isbns.length > 0, value.isbns[0], "版 " + (index + 1).toString())))`,
+  );
+  assert.ok(owned.startsWith(`${active}.map(if(value.owned, formula.edition_names[index], ""))`));
+  assert.ok(
+    wanted.startsWith(`[${active}.map(if(value.wanted, formula.edition_names[index], ""))`),
+  );
+});
+
 void test("読書状態は本棚と同じ表示名に変え、未設定は「未設定」にする", () => {
   const { reading } = parse(baseText("本")).formulas;
   for (const [value, label] of [

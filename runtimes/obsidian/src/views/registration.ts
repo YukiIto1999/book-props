@@ -29,7 +29,13 @@ import {
   productInputs,
   type ProductInput,
 } from "./registration-draft.ts";
-import { editionLabels, editionState, unspecifiedWishLabel } from "./shelf-fields.ts";
+import {
+  editionDetails,
+  editionLabels,
+  editionName,
+  editionState,
+  unspecifiedWishLabel,
+} from "./shelf-fields.ts";
 
 type Decision = Outcome["decision"];
 /** 登録画面が使う、目録・書誌の取得先・この端末の要求元ID。 */
@@ -170,12 +176,13 @@ class RegistrationForm {
       field.selectEl.setAttribute("aria-label", "対象の版");
       field.addOption("", "選択してください");
       if (newEdition) field.addOption("new", "別の版を追加");
-      for (const [index, id] of editionIds.entries()) {
+      for (const id of editionIds) {
         const edition = target.editions.find((item) => item.id === id);
         if (!edition || edition.archivedAt) continue;
-        const name =
-          [edition.label, ...edition.isbns].filter(Boolean).join(" / ") || `版 ${index + 1}`;
-        field.addOption(id, `${name}：${editionLabels[editionState(edition)]}`);
+        const name = editionName(edition, target.editions);
+        const details = editionDetails(edition, name);
+        const state = editionLabels[editionState(edition)];
+        field.addOption(id, `${name}：${state}${details ? ` / ${details}` : ""}`);
       }
       field.onChange((editionId) => {
         this.select(editionId ? { bookId: target.id, editionId } : { bookId: target.id });

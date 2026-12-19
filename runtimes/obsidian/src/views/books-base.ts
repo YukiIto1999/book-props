@@ -20,11 +20,16 @@ const publishers = `${editions}.filter(value.publisher && ${current}).map(value.
 const readingStatus = 'note["book-reading-status"]';
 const section = 'note["book-ndc-section"]';
 
-/** 先に現役の版に絞り、名前もISBNもない版には状態を問わず同じ通し番号を使う。 */
+// 入れ子のfilterはvalueとindexを置き換えるので、現在の版の前後に同じ表記がないかを調べる。
+const active = `${editions}.filter(${current})`;
+const labels = "formula.edition_labels";
+const label = `${labels}[index]`;
+const uniqueLabel = `${label} != "" && !${labels}.slice(0, index).contains(${label}) && !${labels}.slice(index + 1).contains(${label})`;
+const fallback = 'if(value.isbns.length > 0, value.isbns[0], "版 " + (index + 1).toString())';
+
+/** 現役の版全体で決めた名前と通し番号を、所持と購入希望の両方に使う。 */
 function editionNames(state: "owned" | "wanted"): string {
-  const name =
-    'if(value.label, value.label, if(value.isbns.length > 0, value.isbns[0], "版 " + (index + 1).toString()))';
-  return `${editions}.filter(${current}).map(if(value.${state}, ${name}, "")).filter(value != "").join("、")`;
+  return `${active}.map(if(value.${state}, formula.edition_names[index], "")).filter(value != "").join("、")`;
 }
 
 /** 読書状態の値を本棚と同じ表示名に変える。未設定や知らない値は「未設定」にする。 */
@@ -84,7 +89,9 @@ ${sort}
       note.book-authors: 240
       formula.publishers: 180
       formula.ndc_section: 200
-      formula.ndc_subsection: 240`;
+      formula.ndc_subsection: 240
+      formula.owned: 280
+      formula.wanted: 280`;
 }
 
 const bySection: Columns = { classification: "formula.ndc_section" };
@@ -178,6 +185,8 @@ formulas:
   cover: if(${withCover}.length > 0, ${withCover}[0].cover, "#c8c2b4")
   publishers: if(${publishers}.length > 0, ${publishers}.join("・"), "出版社なし")
   first_author: if(note["book-authors"], note["book-authors"][0], "著者なし")
+  edition_labels: ${active}.map(if(value.label, value.label.trim(), ""))
+  edition_names: ${active}.map(if(${uniqueLabel}, ${label}, ${fallback}))
   owned: ${editionNames("owned")}
   wanted: ${quoted(`[${editionNames("wanted")}, if(note["book-wanted"], "版未指定", "")].filter(value != "").join("、")`)}
   reading: ${readingFormula}

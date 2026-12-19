@@ -7,9 +7,13 @@ import type { EditionOptions } from "../core/catalog-core.ts";
 import { EditionEditor, FieldEditor, customKinds } from "./book-editors.ts";
 import { actionMessage, downloadText } from "./management-ui.ts";
 import { renderMoveCopies } from "./move-recovery-view.ts";
-import { editionLabels, editionState, unspecifiedWishLabel } from "./shelf-fields.ts";
-
-type EditionRow = Readonly<{ index: number; edition: EditionRecord; options: EditionOptions }>;
+import {
+  editionDetails,
+  editionLabels,
+  editionName,
+  editionState,
+  unspecifiedWishLabel,
+} from "./shelf-fields.ts";
 
 /** Names a book by title and authors, and by its page path so books with the same title and authors stay distinct. */
 function bookLabel({ path, book }: StoredBook): string {
@@ -179,16 +183,9 @@ export class LibraryTools extends Modal {
         new EditionEditor(this.app, this.catalog, selected, undefined, this.rerender).open();
       }),
     );
-    for (const [index, edition] of book.editions.entries()) {
+    for (const edition of book.editions) {
       const choices = options.editions.find(({ id }) => id === edition.id);
-      if (choices)
-        this.renderEdition(
-          content,
-          selected,
-          entries,
-          { index, edition, options: choices },
-          status,
-        );
+      if (choices) this.renderEdition(content, selected, entries, edition, choices, status);
     }
   }
 
@@ -228,16 +225,18 @@ export class LibraryTools extends Modal {
     content: HTMLElement,
     selected: StoredBook,
     entries: readonly StoredBook[],
-    { index, edition, options }: EditionRow,
+    edition: EditionRecord,
+    options: EditionOptions,
     status: HTMLElement,
   ): void {
     const bookId = selected.book.id;
     const { archived } = options;
+    const name = editionName(edition, selected.book.editions);
     const row = new Setting(content)
-      .setName(edition.label || `版 ${index + 1}`)
+      .setName(name)
       .setDesc(
         [
-          edition.isbns.join("、"),
+          editionDetails(edition, name),
           archived ? "アーカイブ済み" : editionLabels[editionState(edition)],
         ]
           .filter(Boolean)
@@ -266,7 +265,7 @@ export class LibraryTools extends Modal {
     new Setting(content)
       .setName("移動先")
       .addDropdown((field) => {
-        field.selectEl.setAttribute("aria-label", `版 ${index + 1} の移動先`);
+        field.selectEl.setAttribute("aria-label", `${name} の移動先`);
         field.addOption("", "別の本を選択");
         for (const destination of destinations)
           field.addOption(destination.book.id, bookLabel(destination));

@@ -1,3 +1,5 @@
+import { mainBook, schemaPage, type SchemaSite } from "./schema-book.ts";
+
 // Evidence read from a store page. Callers validate it against their own wire schema.
 type ProductEvidence = {
   title?: string;
@@ -8,7 +10,6 @@ type ProductEvidence = {
   publishedOn?: string;
   cover?: string;
 };
-type SchemaSite = "bookoff" | "valuebooks";
 
 export const sites = [
   { name: "Amazon", url: "https://www.amazon.co.jp/" },
@@ -28,10 +29,7 @@ export function siteOf(url: string): Site | undefined {
     )
       return "amazon";
     if (hostname === "books.rakuten.co.jp" && /^\/rb\/[0-9]+\/?$/.test(pathname)) return "rakuten";
-    if (hostname === "www.valuebooks.jp" && /\/bp\/VS[0-9]+\/?$/.test(pathname))
-      return "valuebooks";
-    if (hostname === "shopping.bookoff.co.jp" && /^\/(?:used|new)\/[0-9]+\/?$/.test(pathname))
-      return "bookoff";
+    return schemaPage(hostname, pathname)?.site;
   } catch {
     return undefined;
   }
@@ -124,23 +122,50 @@ function date(value?: string): string | undefined {
     : undefined;
 }
 
-function titleEvidence(input: string): { title: string; label?: string } {
-  const token = "改訂新版|増補改訂版|改訂版|増補版|新版|初版|第[０-９0-9]+版";
-  // \s also matches the ideographic space U+3000
-  const leading = new RegExp(`^(${token})\\s+`, "u").exec(input);
-  const trailing = new RegExp(`(?:\\s+|[（(])(${token})[）)]?$`, "u").exec(input);
-  return {
-    title: leading
-      ? input.slice(leading[0].length).trim()
-      : trailing
-        ? input.slice(0, trailing.index).trim()
-        : input,
-    ...optionalField("label", leading?.[1] ?? trailing?.[1]),
-  };
+const editionWord =
+  "改訂新版|増補改訂版|改訂増補版|新装改訂版|新装版|改訂版|増補版|新版|初版|(?:改訂)?第?[０-９0-9一二三四五六七八九十]+版";
+const editionInTitle = new RegExp(
+  `(?<!\\S)(${editionWord})(?!\\S)|[（(［\\[【〔](${editionWord})[）)］\\]】〕]`,
+  "gu",
+);
+
+function editionKey(label: string): string {
+  return label
+    .normalize("NFKC")
+    .replace(/^初版$/, "1版")
+    .replace(/^第(?=\d+版$)/, "");
+}
+
+// Discard contradictory evidence rather than stripping a title's edition and buying another.
+function titleEvidence(
+  input: string,
+  stated?: unknown,
+): { title: string; label?: string } | undefined {
+  let label: string | undefined;
+  for (const value of Array.isArray(stated) ? stated : [stated]) {
+    const text = typeof value === "string" ? clean(value) : undefined;
+    if (!text || /^(?:不明|なし|指定なし|N\/A|[-ー—]+)$/iu.test(text)) continue;
+    if (label && editionKey(label) !== editionKey(text)) return undefined;
+    label = text;
+  }
+  let conflict = false;
+  const stripped = input.replace(
+    editionInTitle,
+    (_, word: string | undefined, bracketed: string) => {
+      const token = word ?? bracketed;
+      if (label && editionKey(label) !== editionKey(token)) conflict = true;
+      label ??= token;
+      return "";
+    },
+  );
+  if (conflict) return undefined;
+  const title = stripped === input ? input : clean(stripped);
+  return title ? { title, ...optionalField("label", label) } : undefined;
 }
 
 function amazon(doc: Document, url: string): ProductEvidence | undefined {
-  const title = clean(doc.querySelector("#productTitle")?.textContent);
+  const name = clean(doc.querySelector("#productTitle")?.textContent);
+  const title = name && titleEvidence(name);
   if (!title) return undefined;
   // A linked name keeps the role Amazon writes beside the link, such as `(監修)`.
   const authors = names(
@@ -176,7 +201,7 @@ function amazon(doc: Document, url: string): ProductEvidence | undefined {
   if (!isbns.length && !authors.length && !doc.querySelector('[id^="rpi-attribute-book_details"]'))
     return undefined;
   return {
-    ...titleEvidence(title),
+    ...title,
     authors,
     isbns,
     ...optionalField("publisher", field("publisher")),
@@ -190,7 +215,8 @@ function amazon(doc: Document, url: string): ProductEvidence | undefined {
 
 function rakuten(doc: Document, url: string): ProductEvidence | undefined {
   const heading = doc.querySelector('h1[itemprop="name"]');
-  const title = direct(heading);
+  const name = direct(heading);
+  const title = name && titleEvidence(name);
   if (!title || !heading) return undefined;
   const fields = new Map(
     [...doc.querySelectorAll("li.productInfo")].map((row) => [
@@ -204,7 +230,7 @@ function rakuten(doc: Document, url: string): ProductEvidence | undefined {
   );
   if (!isbns.length && !authors.length) return undefined;
   return {
-    ...titleEvidence(title),
+    ...title,
     isbns,
     authors,
     // 楽天は出版社を「発行元」と表示する商品がある。「発売元」は販売を担う別の会社なので使わない。
@@ -215,24 +241,6 @@ function rakuten(doc: Document, url: string): ProductEvidence | undefined {
       httpsImage(doc.querySelector('meta[property="og:image"]')?.getAttribute("content"), url),
     ),
   };
-}
-
-function parseJson(text: string | null): unknown {
-  try {
-    return JSON.parse(text ?? "null");
-  } catch {
-    return undefined;
-  }
-}
-
-function isSchemaBook(item: unknown, site: SchemaSite): boolean {
-  if ([property(item, "@type")].flat().includes("Book")) return true;
-  const examples = property(item, "workExample");
-  return (
-    site === "bookoff" &&
-    Array.isArray(examples) &&
-    examples.some((example: unknown) => property(example, "@type") === "Book")
-  );
 }
 
 function releaseText(doc: Document, site: SchemaSite): string | undefined {
@@ -250,32 +258,24 @@ function releaseText(doc: Document, site: SchemaSite): string | undefined {
     .split(" ")[0];
 }
 
-function bookFromSchema(
-  item: unknown,
-  doc: Document,
-  site: SchemaSite,
-  url: string,
-): ProductEvidence | undefined {
-  if (!isSchemaBook(item, site)) return undefined;
-  const name = property(item, "name");
-  const title = typeof name === "string" ? clean(name) : undefined;
+function schemaBook(doc: Document, site: SchemaSite, url: string): ProductEvidence | undefined {
+  const book = mainBook(
+    url,
+    doc.querySelectorAll('script[type="application/ld+json"]'),
+    doc.querySelector('link[rel~="canonical"]')?.getAttribute("href"),
+  );
+  if (!book || typeof book.name !== "string") return undefined;
+  const name = clean(book.name);
+  const title = name && titleEvidence(name, book.bookEdition);
   if (!title) return undefined;
   return {
-    ...titleEvidence(title),
-    authors: names(property(item, "author")),
-    isbns: isbnFields(property(item, "isbn"), property(item, "gtin13")),
-    ...optionalField("publisher", names(property(item, "publisher") ?? property(item, "brand"))[0]),
+    ...title,
+    authors: names(book.author),
+    isbns: isbnFields(book.isbn, book.gtin13),
+    ...optionalField("publisher", names(book.publisher ?? book.brand)[0]),
     ...optionalField("publishedOn", date(releaseText(doc, site))),
-    ...optionalField("cover", httpsImage(property(item, "image"), url)),
+    ...optionalField("cover", httpsImage(book.image, url)),
   };
-}
-
-function schemaBook(doc: Document, site: SchemaSite, url: string): ProductEvidence | undefined {
-  for (const script of doc.querySelectorAll('script[type="application/ld+json"]')) {
-    const book = bookFromSchema(parseJson(script.textContent), doc, site, url);
-    if (book) return book;
-  }
-  return undefined;
 }
 
 // Returns unvalidated evidence; consumers must decode it with their wire schema before use.

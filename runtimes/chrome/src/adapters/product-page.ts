@@ -15,16 +15,19 @@ function productParts(url: string): string | undefined {
   }
 }
 
+// Mutation targets and children belong to the content script's own document.
+const isElement = (node: Node): node is Element => node instanceof Element;
+
 function containsProduct(nodes: NodeList, parts: string): boolean {
   for (const node of nodes) {
-    if (!(node instanceof Element)) continue;
+    if (!isElement(node)) continue;
     if (node.matches(parts) || (node.childElementCount && node.querySelector(parts))) return true;
   }
   return false;
 }
 
 function changesProduct(event: MutationRecord, parts: string): boolean {
-  const target = event.target instanceof Element ? event.target : event.target.parentElement;
+  const target = isElement(event.target) ? event.target : event.target.parentElement;
   if (event.type === "attributes") {
     if (target?.localName === "script") {
       return event.oldValue === "application/ld+json" || target.matches(parts);

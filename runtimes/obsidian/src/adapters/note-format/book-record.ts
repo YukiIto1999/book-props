@@ -1,3 +1,4 @@
+import type { EditionIdentifier } from "@book-props/vault-contract";
 import type { ReadingStatus } from "../../core/catalog-core.ts";
 import type { PlainMap } from "./edit.ts";
 
@@ -14,6 +15,8 @@ export type EditionRecord = Readonly<{
   /** この版の購入希望。項目がなければ希望なし。所持とは両立しない。 */
   wanted?: boolean;
   isbns: readonly string[];
+  /** ISBN以外の識別子。なければ項目を持たない。 */
+  identifiers?: readonly EditionIdentifier[];
   label?: string;
   publisher?: string;
   publishedOn?: string;

@@ -43,7 +43,7 @@ function mountSearch(parent: HTMLElement, { filter, update }: FilterControls): v
   new Setting(parent).setName("検索").addSearch((field) => {
     field.inputEl.setAttribute("aria-label", "本棚を検索");
     field
-      .setPlaceholder("書名、著者、出版社、タグ、ISBN、購入日")
+      .setPlaceholder("書名、著者、出版社、タグ、ISBNなどの識別子、購入日")
       .setValue(filter.text)
       .onChange((text) => update({ text }));
   });

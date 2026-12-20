@@ -67,7 +67,7 @@ export async function inputHash(input: Operation): Promise<string> {
     purchasedOn,
     purchasedFrom,
   } = input.product;
-  const stable = [
+  const stable: unknown[] = [
     input.action,
     input.purchase?.issuedAt,
     title,
@@ -83,6 +83,8 @@ export async function inputHash(input: Operation): Promise<string> {
   if (input.selection) stable.push(input.selection.bookId, input.selection.editionId);
   if (input.product.series !== undefined) stable.push(input.product.series);
   if (input.product.classification !== undefined) stable.push(input.product.classification);
+  if (input.product.identifiers?.length)
+    stable.push(input.product.identifiers.map(({ kind, value }) => [kind, value]));
   return sha256Hex(JSON.stringify(stable));
 }
 

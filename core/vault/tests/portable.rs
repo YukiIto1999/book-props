@@ -159,6 +159,52 @@ fn notes_travel_together_only_once_each_without_purchases_and_with_their_own_id(
 }
 
 #[test]
+fn notes_holding_the_same_edition_key_as_an_isbn_an_ean_or_an_asin_conflict() {
+    let holding = |book_id: &str, edition: Value| {
+        let mut note = readable(book_id, &[]);
+        note["editions"] = json!([edition]);
+        note
+    };
+    let isbn = json!({"id": "1", "owned": true, "isbns": ["9780306406157"]});
+    for (code, key) in [
+        (
+            json!({"kind": "ean", "value": "9780306406157"}),
+            "9780306406157",
+        ),
+        (
+            json!({"kind": "amazonAsin", "value": "0306406152"}),
+            "9780306406157",
+        ),
+    ] {
+        let other = json!({"id": "2", "owned": true, "isbns": [], "identifiers": [code]});
+        assert_eq!(
+            check(&[holding("a", isbn.clone()), holding("b", other)]),
+            json!({"kind": "conflictingIsbn", "position": 1, "isbn": key})
+        );
+    }
+    let asin = |id: &str| {
+        json!({"id": id, "owned": true, "isbns": [],
+            "identifiers": [{"kind": "amazonAsin", "value": "B0ABCDEF12"}]})
+    };
+    assert_eq!(
+        check(&[holding("a", asin("1")), holding("b", asin("2"))]),
+        json!({"kind": "conflictingIsbn", "position": 1, "isbn": "B0ABCDEF12"})
+    );
+    let own = json!({"id": "1", "owned": true, "isbns": ["9780306406157"],
+        "identifiers": [{"kind": "ean", "value": "9780306406157"}]});
+    assert_eq!(check(&[holding("a", own)]), Value::Null);
+    let shared = |id: &str| {
+        json!({"id": id, "owned": true, "isbns": [],
+            "identifiers": [{"kind": "magazine", "value": "12345"},
+                {"kind": "legacyBook", "value": "0095-200412-3104"}]})
+    };
+    assert_eq!(
+        check(&[holding("a", shared("1")), holding("b", shared("2"))]),
+        Value::Null
+    );
+}
+
+#[test]
 fn a_library_is_written_by_book_id_as_indented_json_that_reads_back() {
     let request: PortableExport = serde_json::from_value(json!({"notes": [
         {"bookId": "b", "markdown": "---\nB\n---\r\n本文\u{1f}"},

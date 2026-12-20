@@ -2,10 +2,12 @@
 //! confirmed, and the book or edition to write.
 
 use crate::bibliography::{WrittenEdition, pending_lookup};
+use crate::identity::added_identifiers;
 use crate::matching::evaluate;
 use crate::model::{
-    Action, Book, BookWrite, ChangePlan, ChangeRequest, Decision, Edition, EditionPatch,
-    EditionWrite, NewBook, Outcome, Product, ReceiptWrite, Reconciliation, SeriesEntry, WritePlan,
+    Action, Book, BookWrite, ChangePlan, ChangeRequest, Decision, Edition, EditionIdentifier,
+    EditionPatch, EditionWrite, NewBook, Outcome, Product, ReceiptWrite, Reconciliation,
+    SeriesEntry, WritePlan,
 };
 use crate::receipt::replay;
 use crate::text::trim;
@@ -133,6 +135,7 @@ fn write_plan(
             let edition = new_edition(
                 product,
                 &outcome.isbns,
+                &outcome.identifiers,
                 &request.new_edition_id,
                 action != Action::SetWish,
             );
@@ -164,7 +167,8 @@ fn write_plan(
         if books
             .iter()
             .any(|book| book.has_edition(&write.id) && (stored.is_none() || book.id != book_id))
-            || !crate::claims::placement(books, &write.id, &write.isbns, links).permits(&book_id)
+            || !crate::claims::placement(books, &write.id, &write.isbns, &write.identifiers, links)
+                .permits(&book_id)
         {
             return ChangePlan::Conflict;
         }
@@ -232,9 +236,16 @@ fn receipt(
     })
 }
 
-/// An edition with the product's ISBNs, its non-empty edition facts, and the series it states for
-/// those ISBNs. Only an owned edition takes the purchase date and shop: a wish records no purchase.
-fn new_edition(product: &Product, isbns: &[String], id: &str, owned: bool) -> EditionWrite {
+/// An edition with the product's ISBNs and other identifiers, its non-empty edition facts, and
+/// the series it states for those ISBNs. An EAN that repeats one of the ISBNs is not written
+/// again. Only an owned edition takes the purchase date and shop: a wish records no purchase.
+fn new_edition(
+    product: &Product,
+    isbns: &[String],
+    identifiers: &[EditionIdentifier],
+    id: &str,
+    owned: bool,
+) -> EditionWrite {
     let value = |value: Option<&String>| value.filter(|value| !value.is_empty()).cloned();
     let purchase = |field: Option<&String>| value(field.filter(|_| owned));
     let details = &product.details;
@@ -252,6 +263,7 @@ fn new_edition(product: &Product, isbns: &[String], id: &str, owned: bool) -> Ed
         owned,
         wanted: !owned,
         isbns: isbns.to_vec(),
+        identifiers: added_identifiers(identifiers, &[], isbns),
         label: value(product.label.as_ref()),
         publisher: value(details.publisher.as_ref()),
         published_on: value(details.published_on.as_ref()),
@@ -292,6 +304,7 @@ fn updated_edition(
         owned,
         wanted,
         isbns: stored.isbns.clone(),
+        identifiers: stored.identifiers.clone(),
         label: None,
         publisher: None,
         published_on: None,
@@ -302,6 +315,9 @@ fn updated_edition(
     };
     if let Some(patch) = patch {
         edition.isbns.extend(patch.isbns.iter().cloned());
+        edition
+            .identifiers
+            .extend(patch.identifiers.iter().cloned());
         edition.label.clone_from(&patch.label);
         edition.publisher.clone_from(&patch.publisher);
         edition.published_on.clone_from(&patch.published_on);

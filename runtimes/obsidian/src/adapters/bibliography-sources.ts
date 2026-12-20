@@ -202,6 +202,7 @@ export function chooseRecord(
   return items.find((item) => item.ndl && item.book && item.isbns.some(holds))?.record;
 }
 
+/** Chrome拡張と同じ書誌を登録画面に渡す。識別子の不備は入力欄で直せるようにする。 */
 async function lookupProduct(url: URL, signal: AbortSignal): Promise<Product | undefined> {
   if (!siteOf(url.href)) return undefined;
   url.search = "";

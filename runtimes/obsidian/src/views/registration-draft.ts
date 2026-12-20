@@ -1,3 +1,4 @@
+import type { EditionIdentifier } from "@book-props/vault-contract";
 import type { Catalog, Product } from "../catalog/catalog.ts";
 import { optionalField } from "../shared/optional-field.ts";
 
@@ -67,18 +68,25 @@ function namesSource(source: Product, entered: Product, catalog: IsbnReader): bo
  * 照合と保存で共有する現在の書誌入力
  * @param details - 出版日や表紙を含む取得済みの書誌
  * @param values - 画面に表示している入力値
+ * @param identifiers - 画面に表示しているISBN以外の識別子。空の行を除いたもの
  * @param catalog - ISBNの正規化に使う蔵書
  * @returns 取得元の版を引き続き指定している場合だけ表示していない項目を含む書誌
  */
-export function draftProduct(details: Product, values: DraftValues, catalog: IsbnReader): Product {
+export function draftProduct(
+  details: Product,
+  values: DraftValues,
+  identifiers: readonly EditionIdentifier[],
+  catalog: IsbnReader,
+): Product {
   const entered = {
     title: values.title.trim(),
     authors: listedValues(values.authors),
     isbns: listedValues(values.isbns),
+    ...optionalField("identifiers", identifiers.length ? [...identifiers] : undefined),
     ...optionalField("label", values.label.trim() || undefined),
     ...optionalField("publisher", values.publisher.trim() || undefined),
   };
   // 画面の入力欄にある項目は、空欄でも取得した書誌の値を引き継がない。
-  const { label: _label, publisher: _publisher, ...hidden } = details;
+  const { identifiers: _identifiers, label: _label, publisher: _publisher, ...hidden } = details;
   return namesSource(details, entered, catalog) ? { ...hidden, ...entered } : entered;
 }

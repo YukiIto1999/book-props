@@ -1,9 +1,11 @@
 //! Identity evidence: ISBNs, normalized titles and authors, and edition labels.
 
+use std::borrow::Cow;
+
 use unicode_normalization::UnicodeNormalization;
 
 use crate::bibliography::{author_keys, supporting, tidy, tidy_title};
-use crate::model::AuthorRole;
+use crate::model::{AuthorRole, Edition, EditionIdentifier, IdentifierKind};
 
 /// A label or other short text compared without width, case, or spacing differences.
 pub(crate) fn normalized(text: &str) -> String {
@@ -199,6 +201,165 @@ pub(crate) fn isbn13(text: &str) -> Option<String> {
     }
     bytes[12] = check;
     String::from_utf8(bytes.to_vec()).ok()
+}
+
+/// The check digit a GTIN takes after its other digits: weights 3 and 1 alternate from the right.
+fn gtin_check(digits: &[u8]) -> u8 {
+    let sum = digits
+        .iter()
+        .rev()
+        .zip([3u32, 1].into_iter().cycle())
+        .map(|(digit, weight)| u32::from(digit - b'0') * weight)
+        .sum::<u32>();
+    b'0' + ((10 - sum % 10) % 10) as u8
+}
+
+fn digits(value: &str, lengths: &[usize]) -> bool {
+    lengths.contains(&value.len()) && value.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+/// A legacy book code as printed: classification, title, and publisher, four digits, four to six,
+/// and four, joined by hyphens.
+fn legacy_book(value: &str) -> bool {
+    let mut parts = value.split('-');
+    let shape = [&[4][..], &[4, 5, 6], &[4]];
+    shape
+        .iter()
+        .all(|lengths| parts.next().is_some_and(|part| digits(part, lengths)))
+        && parts.next().is_none()
+}
+
+/// An EAN that names no edition: a store's own code starting with 2, or the second barcode of a
+/// Japanese book, starting with 191 or 192, which carries only its classification and price.
+fn names_no_edition(ean: &str) -> bool {
+    ean.starts_with('2') || ean.len() == 13 && (ean.starts_with("191") || ean.starts_with("192"))
+}
+
+/// Whether the value is the canonical form of an identifier of its kind.
+pub(crate) fn canonical_identifier(identifier: &EditionIdentifier) -> bool {
+    let value = identifier.value.as_str();
+    match identifier.kind {
+        IdentifierKind::Ean => {
+            let bytes = value.as_bytes();
+            digits(value, &[8, 13])
+                && !names_no_edition(value)
+                && bytes
+                    .split_last()
+                    .is_some_and(|(check, rest)| *check == gtin_check(rest))
+        }
+        IdentifierKind::AmazonAsin => {
+            value.len() == 10
+                && value
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || byte.is_ascii_uppercase())
+        }
+        IdentifierKind::Magazine => digits(value, &[5, 7]),
+        IdentifierKind::LegacyBook => legacy_book(value),
+    }
+}
+
+/// Whether each identifier is canonical and none repeats, as a stored edition holds them.
+pub(crate) fn valid_identifiers(identifiers: &[EditionIdentifier]) -> bool {
+    identifiers.iter().enumerate().all(|(index, identifier)| {
+        canonical_identifier(identifier) && !identifiers[..index].contains(identifier)
+    })
+}
+
+/// The canonical form of an identifier as a store or a person writes it: codes without hyphens
+/// or spaces, an ASIN in upper case, a legacy book code trimmed; `None` if not of its kind.
+fn normalize_identifier(identifier: &EditionIdentifier) -> Option<EditionIdentifier> {
+    let value = match identifier.kind {
+        IdentifierKind::Ean | IdentifierKind::Magazine => identifier
+            .value
+            .chars()
+            .filter(|c| *c != '-' && !c.is_whitespace())
+            .collect(),
+        IdentifierKind::AmazonAsin => identifier.value.trim().to_ascii_uppercase(),
+        IdentifierKind::LegacyBook => identifier.value.trim().to_owned(),
+    };
+    let normalized = EditionIdentifier {
+        kind: identifier.kind,
+        value,
+    };
+    canonical_identifier(&normalized).then_some(normalized)
+}
+
+/// Canonical identifiers of the inputs without duplicates, or the first input not of its kind.
+pub(crate) fn normalize_identifiers(
+    identifiers: &[EditionIdentifier],
+) -> Result<Vec<EditionIdentifier>, &EditionIdentifier> {
+    let mut normalized: Vec<EditionIdentifier> = Vec::with_capacity(identifiers.len());
+    for source in identifiers {
+        let identifier = normalize_identifier(source).ok_or(source)?;
+        if !normalized.contains(&identifier) {
+            normalized.push(identifier);
+        }
+    }
+    Ok(normalized)
+}
+
+/// The key an identifier names an edition by, compared with ISBN-13s: an EAN as written, which is
+/// the ISBN-13 itself when it starts with 978 or 979, and an ASIN that is an ISBN-10 as its
+/// ISBN-13. Magazine and legacy book codes name no single edition.
+pub(crate) fn identifier_key(identifier: &EditionIdentifier) -> Option<Cow<'_, str>> {
+    match identifier.kind {
+        IdentifierKind::Ean => Some(Cow::Borrowed(&identifier.value)),
+        IdentifierKind::AmazonAsin => Some(
+            isbn13(&identifier.value).map_or(Cow::Borrowed(identifier.value.as_str()), Cow::Owned),
+        ),
+        IdentifierKind::Magazine | IdentifierKind::LegacyBook => None,
+    }
+}
+
+/// The keys of the ISBNs and identifiers that each name one edition.
+pub(crate) fn identity_keys<'a>(
+    isbns: &'a [String],
+    identifiers: &'a [EditionIdentifier],
+) -> impl Iterator<Item = Cow<'a, str>> {
+    isbns
+        .iter()
+        .map(|isbn| Cow::Borrowed(isbn.as_str()))
+        .chain(identifiers.iter().filter_map(identifier_key))
+}
+
+/// Whether the ISBNs or identifiers hold a printed code: an ISBN, an EAN, or an ASIN that is an
+/// ISBN-10. Another ASIN may name a digital edition of the same printing.
+pub(crate) fn printed_code(isbns: &[String], identifiers: &[EditionIdentifier]) -> bool {
+    !isbns.is_empty()
+        || identifiers.iter().any(|identifier| match identifier.kind {
+            IdentifierKind::Ean => true,
+            IdentifierKind::AmazonAsin => isbn13(&identifier.value).is_some(),
+            IdentifierKind::Magazine | IdentifierKind::LegacyBook => false,
+        })
+}
+
+/// The product's identifiers a written edition takes: those it lacks, without an EAN that only
+/// repeats one of its ISBNs.
+pub(crate) fn added_identifiers(
+    source: &[EditionIdentifier],
+    stored: &[EditionIdentifier],
+    isbns: &[String],
+) -> Vec<EditionIdentifier> {
+    source
+        .iter()
+        .filter(|identifier| {
+            !stored.contains(identifier)
+                && !(identifier.kind == IdentifierKind::Ean && isbns.contains(&identifier.value))
+        })
+        .cloned()
+        .collect()
+}
+
+impl Edition {
+    /// The keys of the ISBNs and identifiers that name this edition.
+    pub(crate) fn keys(&self) -> impl Iterator<Item = Cow<'_, str>> {
+        identity_keys(&self.isbns, &self.identifiers)
+    }
+
+    /// Whether one of the ISBNs or identifiers that name this edition has the key.
+    pub(crate) fn has_key(&self, key: &str) -> bool {
+        self.keys().any(|known| known == key)
+    }
 }
 
 pub(crate) fn edition_number(label: &str) -> Option<u32> {

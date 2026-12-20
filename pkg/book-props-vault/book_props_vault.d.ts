@@ -8,6 +8,7 @@ export type FieldKey =
 | "finishedOn"
 | "label"
 | "isbn"
+| "identifiers"
 | "publisher"
 | "publishedOn"
 | "cover"
@@ -262,6 +263,10 @@ export interface Edition {
     owned: boolean;
     wanted?: boolean;
     isbns: string[];
+    /**
+     * Identifiers other than ISBNs, each in its canonical form.
+     */
+    identifiers?: EditionIdentifier[];
     archivedAt?: string;
     details?: Details;
     /**
@@ -291,6 +296,7 @@ export interface EditionWrite {
     owned: boolean;
     wanted: boolean;
     isbns: string[];
+    identifiers?: EditionIdentifier[];
     label?: string;
     publisher?: string;
     publishedOn?: string;
@@ -309,12 +315,26 @@ export interface Predecessor {
 }
 
 /**
+ * An identifier of an edition other than an ISBN. EANs and ASINs identify the edition as ISBNs
+ * do; magazine and legacy book codes are only searched and shown, as many issues or books share
+ * them.
+ */
+export interface EditionIdentifier {
+    kind: IdentifierKind;
+    value: string;
+}
+
+/**
  * Bibliographic evidence for the product.
  */
 export interface Product {
     title?: string;
     authors?: string[];
     isbns?: string[];
+    /**
+     * Identifiers other than ISBNs, normalised before matching.
+     */
+    identifiers?: EditionIdentifier[];
     label?: string;
     details?: Details;
     /**
@@ -774,6 +794,11 @@ export interface SeriesEntry {
 }
 
 /**
+ * The standard an edition identifier other than an ISBN follows.
+ */
+export type IdentifierKind = "ean" | "amazonAsin" | "magazine" | "legacyBook";
+
+/**
  * The two books of the move an edition was saved outside the Vault for.
  */
 export interface CopyPlace {
@@ -812,6 +837,7 @@ export interface BookWrite {
  */
 export interface EditionPatch {
     isbns?: string[];
+    identifiers?: EditionIdentifier[];
     label?: string;
     publisher?: string;
     publishedOn?: string;
@@ -907,7 +933,7 @@ export interface ShelfOverview {
  * A decision that asks the user to pick a book or an edition lists the picks the action allows:
  * the runtime only renders them.
  */
-export type Decision = { kind: "none" } | { kind: "invalidIsbn"; input: string } | { kind: "insufficientEvidence"; bookIds: string[]; newBook: boolean } | { kind: "conflictingEvidence" } | { kind: "chooseBook"; bookIds: string[]; newBook: boolean } | { kind: "chooseEdition"; editionIds: string[]; newEdition: boolean } | { kind: "createBook" } | { kind: "addEdition" } | { kind: "clearUnspecifiedWish" } | { kind: "update"; ownedAfter: boolean; wantedAfter: boolean; clearedWishes?: string[]; editionPatch?: EditionPatch };
+export type Decision = { kind: "none" } | { kind: "invalidIsbn"; input: string } | { kind: "invalidIdentifier"; identifierKind: IdentifierKind; input: string } | { kind: "insufficientEvidence"; bookIds: string[]; newBook: boolean } | { kind: "conflictingEvidence" } | { kind: "chooseBook"; bookIds: string[]; newBook: boolean } | { kind: "chooseEdition"; editionIds: string[]; newEdition: boolean } | { kind: "createBook" } | { kind: "addEdition" } | { kind: "clearUnspecifiedWish" } | { kind: "update"; ownedAfter: boolean; wantedAfter: boolean; clearedWishes?: string[]; editionPatch?: EditionPatch };
 
 /**
  * When each stored receipt was applied, to check against the retention period.
@@ -1265,6 +1291,12 @@ export function restoreTargets(request: string): RestoreTargets;
  */
 export function settleShelf(request: string): SettledShelf;
 
+/**
+ * Whether the identifiers a book note stores are canonical and without duplicates. A value that
+ * is no `EditionIdentifier` is not.
+ */
+export function validIdentifiers(identifiers: EditionIdentifier[]): boolean;
+
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 
 export interface InitOutput {
@@ -1301,6 +1333,7 @@ export interface InitOutput {
     readonly reconcile: (a: number, b: number) => [number, number, number];
     readonly restoreTargets: (a: number, b: number) => [number, number, number];
     readonly settleShelf: (a: number, b: number) => [number, number, number];
+    readonly validIdentifiers: (a: number, b: number) => number;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_externrefs: WebAssembly.Table;

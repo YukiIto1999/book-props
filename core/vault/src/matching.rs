@@ -2,13 +2,56 @@
 
 use crate::bibliography::before_known_series;
 use crate::identity::{
-    canonical_isbns, distinct_editions, edition_number, names_revision, normalized, same_authors,
-    same_label, title_key,
+    added_identifiers, canonical_isbns, distinct_editions, edition_number, identity_keys,
+    names_revision, normalize_identifiers, normalized, printed_code, same_authors, same_label,
+    title_key,
 };
 use crate::model::{
-    Action, Book, CatalogRequest, Decision, Edition, EditionPatch, Outcome, Ownership, Product,
-    Selection, SeriesEntry,
+    Action, Book, CatalogRequest, Decision, Edition, EditionIdentifier, EditionPatch, Outcome,
+    Ownership, Product, Selection, SeriesEntry,
 };
+
+/// The product's ISBNs and other identifiers in canonical form, and the keys they name editions
+/// by.
+struct Codes {
+    isbns: Vec<String>,
+    identifiers: Vec<EditionIdentifier>,
+    keys: Vec<String>,
+}
+
+impl Codes {
+    fn of(product: &Product) -> Result<Self, Decision> {
+        let isbns = canonical_isbns(&product.isbns).map_err(|input| Decision::InvalidIsbn {
+            input: input.to_owned(),
+        })?;
+        let identifiers = normalize_identifiers(&product.identifiers).map_err(|identifier| {
+            Decision::InvalidIdentifier {
+                identifier_kind: identifier.kind,
+                input: identifier.value.clone(),
+            }
+        })?;
+        let mut keys: Vec<String> = Vec::new();
+        for key in identity_keys(&isbns, &identifiers) {
+            if !keys.iter().any(|known| *known == key) {
+                keys.push(key.into_owned());
+            }
+        }
+        Ok(Self {
+            isbns,
+            identifiers,
+            keys,
+        })
+    }
+
+    fn names(&self, key: &str) -> bool {
+        self.keys.iter().any(|known| known == key)
+    }
+
+    /// Whether one of the edition's ISBNs or identifiers names the product.
+    fn identify(&self, edition: &Edition) -> bool {
+        edition.keys().any(|key| self.names(&key))
+    }
+}
 
 /// Evaluates catalog evidence and decides the state change without performing Vault I/O. The
 /// product is compared and written in the stored spelling.
@@ -19,19 +62,15 @@ pub fn inspect(request: &CatalogRequest) -> Outcome {
 
 /// Evaluates catalog evidence for a product already in the stored spelling.
 pub(crate) fn evaluate(request: &CatalogRequest, product: &Product) -> Outcome {
-    let isbns = match canonical_isbns(&product.isbns) {
-        Ok(isbns) => isbns,
-        Err(input) => {
-            return Outcome::undetermined(Decision::InvalidIsbn {
-                input: input.to_owned(),
-            });
-        }
+    let codes = match Codes::of(product) {
+        Ok(codes) => codes,
+        Err(invalid) => return Outcome::undetermined(invalid),
     };
     let inspect_only = request.action == Action::Inspect;
     let book = match locate_book(
         &request.books,
         product,
-        &isbns,
+        &codes,
         request.selection.as_ref(),
         request.action,
     ) {
@@ -39,7 +78,7 @@ pub(crate) fn evaluate(request: &CatalogRequest, product: &Product) -> Outcome {
         Err(reason) => return Outcome::undetermined(reason),
     };
     let Some(book) = book else {
-        return unknown_book(request, product, isbns);
+        return unknown_book(request, product, codes);
     };
     if book.archived_at.is_some() {
         return Outcome::undetermined(Decision::ConflictingEvidence);
@@ -53,7 +92,7 @@ pub(crate) fn evaluate(request: &CatalogRequest, product: &Product) -> Outcome {
         request,
         product,
         book,
-        isbns,
+        codes,
         label,
         inspect_only,
     }
@@ -77,20 +116,21 @@ fn same_title(book: &Book, product: &Product, key: &str) -> bool {
             .any(|title| title_key(title) == stored)
 }
 
-/// A direct reference identifies the book, but rules out the edition that cites it.
+/// A direct reference identifies the book, but rules out the edition that cites it: the cited
+/// ISBN is a key of the other side, which an EAN or ASIN of the same number also names.
 /// No inference through other books or through removed ISBNs.
-fn cites(edition: &Edition, isbns: &[String]) -> bool {
+fn cites(edition: &Edition, known: impl Fn(&str) -> bool) -> bool {
     edition.archived_at.is_none()
         && edition
             .predecessors
             .iter()
-            .any(|link| isbns.contains(&link.previous) && edition.isbns.contains(&link.isbn))
+            .any(|link| known(&link.previous) && edition.isbns.contains(&link.isbn))
 }
 
 fn locate_book<'a>(
     books: &'a [Book],
     product: &Product,
-    isbns: &[String],
+    codes: &Codes,
     selection: Option<&Selection>,
     action: Action,
 ) -> Result<Option<&'a Book>, Decision> {
@@ -101,7 +141,7 @@ fn locate_book<'a>(
             .authors
             .iter()
             .any(|author| !normalized(author).is_empty());
-    if selection.is_none() && !named && isbns.is_empty() {
+    if selection.is_none() && !named && codes.keys.is_empty() {
         return Err(insufficient_evidence(books, action));
     }
     let visible_books = || {
@@ -110,9 +150,9 @@ fn locate_book<'a>(
             .filter(|book| !inspect_only || book.archived_at.is_none())
     };
     let mut identified = visible_books().filter(|book| {
-        book.editions.iter().any(|edition| {
-            edition.isbns.iter().any(|isbn| isbns.contains(isbn)) || cites(edition, isbns)
-        })
+        book.editions
+            .iter()
+            .any(|edition| codes.identify(edition) || cites(edition, |key| codes.names(key)))
     });
     if let Some(selection) = selection {
         if identified.any(|book| book.id != selection.book_id) {
@@ -186,7 +226,7 @@ fn insufficient_evidence(books: &[Book], action: Action) -> Decision {
 }
 
 /// A new book starts with the edition the user wants or owns, even without an ISBN.
-fn unknown_book(request: &CatalogRequest, product: &Product, isbns: Vec<String>) -> Outcome {
+fn unknown_book(request: &CatalogRequest, product: &Product, codes: Codes) -> Outcome {
     let action = request.action;
     let decision = match action {
         _ if !creates_book(action) => Decision::None,
@@ -195,7 +235,8 @@ fn unknown_book(request: &CatalogRequest, product: &Product, isbns: Vec<String>)
     };
     Outcome {
         ownership: Ownership::Unowned,
-        isbns,
+        isbns: codes.isbns,
+        identifiers: codes.identifiers,
         ..Outcome::undetermined(decision)
     }
 }
@@ -208,7 +249,7 @@ struct Evidence<'a> {
     request: &'a CatalogRequest,
     product: &'a Product,
     book: &'a Book,
-    isbns: Vec<String>,
+    codes: Codes,
     label: Option<String>,
     inspect_only: bool,
 }
@@ -238,7 +279,8 @@ impl<'a> Evidence<'a> {
             book_id: Some(book.id.clone()),
             edition_id: edition.map(|item| item.id.clone()),
             decision: decision(&self, &matched, &active),
-            isbns: self.isbns,
+            isbns: self.codes.isbns,
+            identifiers: self.codes.identifiers,
             ..Outcome::undetermined(Decision::None)
         };
         if matches!(matched, EditionMatch::Uncertain | EditionMatch::SharedLabel) {
@@ -264,8 +306,8 @@ impl<'a> Evidence<'a> {
         !self.inspect_only || edition.archived_at.is_none()
     }
 
-    fn has_isbn(&self, edition: &Edition) -> bool {
-        edition.isbns.iter().any(|isbn| self.isbns.contains(isbn))
+    fn cited_by(&self, edition: &Edition) -> bool {
+        cites(edition, |key| self.codes.names(key))
     }
 
     fn has_label(&self, edition: &Edition) -> bool {
@@ -277,18 +319,23 @@ impl<'a> Evidence<'a> {
         })
     }
 
-    /// Compare editions only after identifying the book and ruling out shared ISBNs and labels.
-    /// An unlabelled ISBN counts as an earlier edition opposite a revision, on either side.
-    /// This does not give the unlabelled edition a number.
+    /// Compare editions only after identifying the book and ruling out shared keys and labels.
+    /// An unlabelled printed code counts as an earlier edition opposite a revision, on either
+    /// side; an ASIN that is no ISBN may name a digital edition and does not. This does not give
+    /// the unlabelled edition a number.
     fn distinct_from(&self, stored: &Edition) -> bool {
-        if cites(stored, &self.isbns) {
+        if self.cited_by(stored) {
             return true;
         }
         let label = stored.label.as_deref().map(normalized);
         match (self.label.as_deref(), label.as_deref()) {
             (Some(left), Some(right)) => distinct_editions(left, right),
-            (Some(revision), None) => !stored.isbns.is_empty() && names_revision(revision),
-            (None, Some(revision)) => !self.isbns.is_empty() && names_revision(revision),
+            (Some(revision), None) => {
+                printed_code(&stored.isbns, &stored.identifiers) && names_revision(revision)
+            }
+            (None, Some(revision)) => {
+                printed_code(&self.codes.isbns, &self.codes.identifiers) && names_revision(revision)
+            }
             (None, None) => false,
         }
     }
@@ -311,7 +358,7 @@ impl<'a> Evidence<'a> {
     }
 
     fn selectable(&self, edition: &Edition) -> bool {
-        edition.archived_at.is_none() && !cites(edition, &self.isbns)
+        edition.archived_at.is_none() && !self.cited_by(edition)
     }
 
     /// A shared label narrows the choice without identifying a single edition.
@@ -322,7 +369,7 @@ impl<'a> Evidence<'a> {
             .as_ref()
             .and_then(|selection| selection.edition_id.as_deref());
         let visible = || self.book.editions.iter().filter(|item| self.visible(item));
-        let mut identified = visible().filter(|item| self.has_isbn(item));
+        let mut identified = visible().filter(|item| self.codes.identify(item));
         let target = if let Some(known) = identified.next() {
             if identified.next().is_some() || selected.is_some_and(|id| id != known.id) {
                 return Err(Ambiguous);
@@ -440,7 +487,7 @@ fn decision(
                 evidence.product,
                 evidence.book,
                 edition,
-                &evidence.isbns,
+                &evidence.codes,
             ),
         },
     }
@@ -451,7 +498,7 @@ fn update(
     product: &Product,
     book: &Book,
     edition: &Edition,
-    isbns: &[String],
+    codes: &Codes,
 ) -> Decision {
     let takes_ownership = matches!(action, Action::Purchase | Action::RecordOwnership);
     let wants = action == Action::SetWish;
@@ -463,12 +510,12 @@ fn update(
         return Decision::None;
     }
     let patch = if takes_ownership || wants {
-        edition_patch(edition, product, isbns, takes_ownership)
+        edition_patch(edition, product, codes, takes_ownership)
     } else {
         None
     };
     let cleared_wishes = if action == Action::Purchase && edition.wanted {
-        older_wishes(book, edition, product, isbns)
+        older_wishes(book, edition, product, codes)
     } else {
         Vec::new()
     };
@@ -482,7 +529,7 @@ fn update(
 
 /// A different edition is not necessarily older. Only a direct citation or two comparable
 /// numbers establish order. A contrary citation or number vetoes removal of a wish.
-fn older_wishes(book: &Book, bought: &Edition, product: &Product, isbns: &[String]) -> Vec<String> {
+fn older_wishes(book: &Book, bought: &Edition, product: &Product, codes: &Codes) -> Vec<String> {
     let number = |label: &str| edition_number(&normalized(label));
     let purchased = bought
         .label
@@ -493,12 +540,12 @@ fn older_wishes(book: &Book, bought: &Edition, product: &Product, isbns: &[Strin
         .iter()
         .filter(|other| other.wanted && other.archived_at.is_none() && other.id != bought.id)
         .filter(|other| {
-            if cites(other, &bought.isbns) || cites(other, isbns) {
+            if cites(other, |key| bought.has_key(key) || codes.names(key)) {
                 return false;
             }
             match (purchased, other.label.as_deref().and_then(number)) {
                 (Some(new), Some(old)) => old < new,
-                _ => cites(bought, &other.isbns),
+                _ => cites(bought, |key| other.has_key(key)),
             }
         })
         .map(|edition| edition.id.clone())
@@ -519,16 +566,20 @@ fn fill(old: Option<&str>, source: Option<&str>) -> Option<String> {
 fn edition_patch(
     old: &Edition,
     source: &Product,
-    isbns: &[String],
+    codes: &Codes,
     takes_ownership: bool,
 ) -> Option<Box<EditionPatch>> {
     let (stored, found) = (&old.details, &source.details);
+    let isbns = &codes.isbns;
+    let added: Vec<String> = isbns
+        .iter()
+        .filter(|isbn| !old.isbns.contains(isbn))
+        .cloned()
+        .collect();
+    let written: Vec<String> = old.isbns.iter().chain(&added).cloned().collect();
     let patch = EditionPatch {
-        isbns: isbns
-            .iter()
-            .filter(|isbn| !old.isbns.contains(isbn))
-            .cloned()
-            .collect(),
+        isbns: added,
+        identifiers: added_identifiers(&codes.identifiers, &old.identifiers, &written),
         label: fill(old.label.as_deref(), source.label.as_deref()),
         publisher: fill(stored.publisher.as_deref(), found.publisher.as_deref()),
         published_on: fill(
@@ -547,6 +598,7 @@ fn edition_patch(
         series: product_series(&old.series, source, isbns),
     };
     (!patch.isbns.is_empty()
+        || !patch.identifiers.is_empty()
         || [
             &patch.label,
             &patch.publisher,

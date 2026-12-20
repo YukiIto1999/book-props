@@ -15,11 +15,18 @@ const ownership = z.enum([
   "unowned",
   "undetermined",
 ]);
+const editionIdentifier = z.strictObject({
+  kind: z.enum(["ean", "amazonAsin", "magazine", "legacyBook"]),
+  value: z.string().min(1).max(40),
+});
+export type EditionIdentifier = z.output<typeof editionIdentifier>;
+
 // An absent field has no key, so the inferred type matches the extension's and the plugin's own records.
 export const product = z.strictObject({
   title: text.exactOptional(),
   authors: z.array(text).max(24).exactOptional(),
   isbns: z.array(z.string().min(1).max(40)).max(12).exactOptional(),
+  identifiers: z.array(editionIdentifier).max(24).exactOptional(),
   label: text.exactOptional(),
   publisher: text.exactOptional(),
   publishedOn: text.exactOptional(),

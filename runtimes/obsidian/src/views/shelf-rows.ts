@@ -1,6 +1,7 @@
 import type { BookRecord, EditionRecord } from "../adapters/note-format/book-record.ts";
 import { customValue, type ShelfEntry, type ShelfRow } from "../catalog/shelf-query.ts";
 import type { FieldKey, ReadingStatus, ShelfTag } from "../core/catalog-core.ts";
+import { identifiersText } from "./edition-identifiers.ts";
 import { chosenStatus } from "./reading-draft.ts";
 import {
   editionLabels,
@@ -127,6 +128,7 @@ export function editionSummary(
     namedByIsbn ? isbn : name,
     editionLabels[editionState(edition)],
     !namedByIsbn && isbn,
+    columns.has("identifiers") && identifiersText(edition.identifiers),
     columns.has("publishedOn") && edition.publishedOn && `出版日 ${edition.publishedOn}`,
     columns.has("purchasedOn") && edition.purchasedOn && `購入日 ${edition.purchasedOn}`,
     columns.has("purchasedFrom") && edition.purchasedFrom && `購入元 ${edition.purchasedFrom}`,

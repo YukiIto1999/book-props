@@ -12,6 +12,7 @@ pub(super) enum Field<'k> {
     FinishedOn,
     Label,
     Isbn,
+    Identifiers,
     Publisher,
     PublishedOn,
     Cover,
@@ -23,12 +24,13 @@ pub(super) enum Field<'k> {
 }
 
 /// The standard fields and their keys, in the order the shelf shows them.
-pub(super) const STANDARD: [(&str, Field<'static>); 10] = [
+pub(super) const STANDARD: [(&str, Field<'static>); 11] = [
     ("title", Field::Title),
     ("author", Field::Author),
     ("finishedOn", Field::FinishedOn),
     ("label", Field::Label),
     ("isbn", Field::Isbn),
+    ("identifiers", Field::Identifiers),
     ("publisher", Field::Publisher),
     ("publishedOn", Field::PublishedOn),
     ("cover", Field::Cover),
@@ -123,6 +125,11 @@ impl<'k> Field<'k> {
                 .current()
                 .flat_map(|edition| &edition.isbns)
                 .map(|isbn| text(isbn))
+                .collect(),
+            Self::Identifiers => book
+                .current()
+                .flat_map(|edition| &edition.identifiers)
+                .map(|code| text(&code.value))
                 .collect(),
             Self::PublishedOn | Self::PurchasedOn => book
                 .current()

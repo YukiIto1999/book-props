@@ -1,5 +1,6 @@
 import type { Result } from "../catalog/catalog.ts";
 import type { Action, Outcome } from "../core/catalog-core.ts";
+import { identifierHint } from "./edition-identifiers.ts";
 import { unspecifiedWishLabel } from "./shelf-fields.ts";
 
 /** 登録画面から選べる操作。照合だけの操作は、拡張から届くときにしか使わない。 */
@@ -20,6 +21,7 @@ const choiceDecisions: readonly string[] = [
   "insufficientEvidence",
   "conflictingEvidence",
   "invalidIsbn",
+  "invalidIdentifier",
 ];
 export const unreadableChoices = "確認不可。書籍フォルダを確認して、もう一度照合してください。";
 export const changedDraft = "入力が変わりました。保存する前に照合結果を確認してください。";
@@ -90,10 +92,12 @@ export function resultMessage(catalogResult: Result, action: LocalAction): strin
   if (catalogResult.kind !== "needsInput") return operationMessages[catalogResult.kind];
   const decision = catalogResult.outcome.decision;
   if (decision.kind === "invalidIsbn") return `ISBNを確認してください: ${decision.input}`;
+  if (decision.kind === "invalidIdentifier")
+    return identifierHint(decision.identifierKind, decision.input);
   if (decision.kind === "chooseEdition") return "版を特定できません。対象の版を選んでください。";
   if (decision.kind === "chooseBook")
     return "本を一つに特定できません。候補から対象を選んでください。";
   if (decision.kind === "conflictingEvidence")
-    return "書誌と選択した記録が一致しません。対象やISBNを確認してください。";
+    return "書誌と選択した記録が一致しません。対象と、ISBNなどの識別子を確認してください。";
   return "書誌だけでは特定できません。書名を入力し、対象の本を選ぶこともできます。";
 }

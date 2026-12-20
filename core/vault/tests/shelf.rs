@@ -16,7 +16,7 @@ fn edition(id: &str, fields: &Value) -> Value {
     for (key, value) in fields.as_object().into_iter().flatten() {
         if matches!(
             key.as_str(),
-            "isbns" | "archivedAt" | "label" | "owned" | "wanted"
+            "isbns" | "identifiers" | "archivedAt" | "label" | "owned" | "wanted"
         ) {
             edition[key] = value.clone();
         } else {
@@ -134,6 +134,59 @@ fn an_isbn_word_names_current_editions_and_digits_match_part_of_an_isbn() {
     assert_eq!(titles(&books, &json!({"text": "978-4-87"})), ["Rust"]);
     assert!(titles(&books, &json!({"text": "9780306406157"})).is_empty());
     assert!(titles(&books, &json!({"text": "030640"})).is_empty());
+}
+
+#[test]
+fn identifiers_of_current_editions_are_searched_as_written_and_as_digits() {
+    let books = [
+        book(
+            "雑誌",
+            &json!({"editions": [edition("mag", &json!({"identifiers": [
+                {"kind": "magazine", "value": "1234501"},
+                {"kind": "ean", "value": "4901234567894"}]}))]}),
+        ),
+        book(
+            "古書",
+            &json!({"editions": [edition("old", &json!({"identifiers": [
+                {"kind": "legacyBook", "value": "0095-200412-3104"}]}))]}),
+        ),
+        book(
+            "通販",
+            &json!({"editions": [edition("asin", &json!({"identifiers": [
+                {"kind": "amazonAsin", "value": "B0ABCDEF12"},
+                {"kind": "amazonAsin", "value": "0306406152"}]}))]}),
+        ),
+        book(
+            "手放した",
+            &json!({"editions": [edition("gone", &json!({"identifiers": [
+                {"kind": "magazine", "value": "55555"}],
+                "archivedAt": "2026-11-01T00:00:00Z"}))]}),
+        ),
+    ];
+    for (text, title) in [
+        ("12345", "雑誌"),
+        ("4901-2345", "雑誌"),
+        ("0095-200412-3104", "古書"),
+        ("00952004123104", "古書"),
+        ("200412-31", "古書"),
+        ("b0abcdef12", "通販"),
+        // An ISBN names the edition whose ASIN is that ISBN-10.
+        ("978-0-306-40615-7", "通販"),
+    ] {
+        assert_eq!(titles(&books, &json!({ "text": text })), [title], "{text}");
+    }
+    assert!(titles(&books, &json!({"text": "55555"})).is_empty());
+    let shelf = open(&books);
+    assert_eq!(
+        shelf.collation_texts("identifiers"),
+        [
+            "1234501",
+            "4901234567894",
+            "0095-200412-3104",
+            "B0ABCDEF12",
+            "0306406152"
+        ]
+    );
 }
 
 #[test]
@@ -419,6 +472,7 @@ fn the_shelf_offers_standard_fields_then_added_fields_with_their_ranges() {
         ("finishedOn", json!("date")),
         ("label", Value::Null),
         ("isbn", Value::Null),
+        ("identifiers", Value::Null),
         ("publisher", Value::Null),
         ("publishedOn", json!("date")),
         ("cover", Value::Null),
@@ -431,7 +485,7 @@ fn the_shelf_offers_standard_fields_then_added_fields_with_their_ranges() {
     ]
     .map(|(key, range)| (key.to_owned(), range));
     assert_eq!(fields, expected);
-    assert_eq!(overview["fields"][10]["name"], json!("評価"));
+    assert_eq!(overview["fields"][11]["name"], json!("評価"));
     assert_eq!(
         overview["tags"],
         json!([{"name": "技術", "key": "技術"}, {"name": "Rust", "key": "rust"}])

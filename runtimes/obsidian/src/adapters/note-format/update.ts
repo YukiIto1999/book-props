@@ -16,7 +16,10 @@ function supplement(stored: string | undefined, requested: string | undefined): 
   return stored === undefined ? requested : undefined;
 }
 
-/** 登録済みの版は所持と購入希望を変え、ISBNの追加と空欄の補完をする。利用者が書いた書誌は上書きしない。 */
+/**
+ * 登録済みの版は所持と購入希望を変え、ISBNと識別子の追加と空欄の補完をする。利用者が書いた書誌は
+ * 上書きしない。
+ */
 function editionEdits({ header, editions, book }: ParsedNote, requested: EditionRecord): Edit[] {
   const index = book.editions.findIndex(({ id }) => id === requested.id);
   const target = book.editions[index];
@@ -28,10 +31,17 @@ function editionEdits({ header, editions, book }: ParsedNote, requested: Edition
   const series = (requested.series ?? []).filter(
     ({ isbn }) => !stated.some((entry) => entry.isbn === isbn),
   );
+  const known = target.identifiers ?? [];
+  const identifiers = (requested.identifiers ?? []).filter(
+    ({ kind, value }) => !known.some((entry) => entry.kind === kind && entry.value === value),
+  );
   const fields = {
     owned: requested.owned !== target.owned ? requested.owned : undefined,
     wanted: wanted !== (target.wanted ?? false) ? wanted : undefined,
     isbns: additions.length ? additions : undefined,
+    identifiers: identifiers.length
+      ? [...known, ...identifiers].map(({ kind, value }) => ({ kind, value }))
+      : undefined,
     label: supplement(target.label, requested.label),
     publisher: supplement(target.publisher, requested.publisher),
     "published-on": supplement(target.publishedOn, requested.publishedOn),
@@ -80,13 +90,16 @@ export function updateEdits(note: ParsedNote, input: BookUpdate, rules: SectionR
   return edits;
 }
 
-/** 指定した版の所持、購入希望、ISBNが保存されたか。 */
+/** 指定した版の所持、購入希望、ISBN、識別子が保存されたか。 */
 export function confirmsEdition(saved: EditionRecord, edition: EditionRecord): boolean {
   return (
     saved.id === edition.id &&
     saved.owned === edition.owned &&
     (saved.wanted ?? false) === (edition.wanted ?? false) &&
-    edition.isbns.every((isbn) => saved.isbns.includes(isbn))
+    edition.isbns.every((isbn) => saved.isbns.includes(isbn)) &&
+    (edition.identifiers ?? []).every(({ kind, value }) =>
+      (saved.identifiers ?? []).some((entry) => entry.kind === kind && entry.value === value),
+    )
   );
 }
 

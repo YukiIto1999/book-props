@@ -1,4 +1,4 @@
-import type { Product as WireProduct } from "@book-props/vault-contract";
+import type { EditionIdentifier, Product as WireProduct } from "@book-props/vault-contract";
 import type { BookRecord } from "../adapters/note-format/book-record.ts";
 import type { NoteFormat } from "../adapters/note-format/note-format.ts";
 import type { Action, BookOptions, CatalogCore, IsbnList, Outcome } from "../core/catalog-core.ts";
@@ -23,7 +23,8 @@ import {
 } from "./purchase.ts";
 import { readCatalog, readEntries, readEntry, readFailure, readStable } from "./read.ts";
 import { ReadingRecords } from "./reading-records.ts";
-import { bookUpdate, CatalogRules, newBookRecord, type Commit, type Stamp } from "./rules.ts";
+import { bookUpdate, newBookRecord } from "./book-write.ts";
+import { CatalogRules, type Commit, type Stamp } from "./rules.ts";
 import { ShelfQuery } from "./shelf-query.ts";
 
 /**
@@ -128,6 +129,10 @@ export class Catalog {
     } catch (error: unknown) {
       return readFailure(error) ?? { kind: "unavailable" };
     }
+  }
+
+  validIdentifiers(identifiers: readonly EditionIdentifier[]): boolean {
+    return this.core.validIdentifiers([...identifiers]);
   }
 
   normalizeIsbns(isbns: readonly string[]): IsbnList {

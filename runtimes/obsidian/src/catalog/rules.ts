@@ -1,7 +1,6 @@
 import type {
   AppliedPurchase,
   BookRecord,
-  BookUpdate,
   CustomField,
   EditionRecord,
   PendingMove,
@@ -15,7 +14,6 @@ import type {
   BookOptions,
   BooksRequest,
   BookStep,
-  BookWrite,
   CatalogCore,
   CatalogRequest,
   CatalogueRecord,
@@ -40,13 +38,11 @@ import type {
   MoveMarker,
   MovePlan,
   MoveRequest,
-  NewBook,
   OptionsRequest,
   Outcome,
   PortableNote,
   PresentNote,
   ReceiptExpiry,
-  ReceiptWrite,
   ReconcileRequest,
   Reconciliation,
   RestoreRequest,
@@ -68,6 +64,7 @@ export function catalogEdition({
   owned,
   wanted,
   isbns,
+  identifiers,
   label,
   archivedAt,
   series,
@@ -79,6 +76,7 @@ export function catalogEdition({
     owned,
     ...optionalField("wanted", wanted || undefined),
     isbns: [...isbns],
+    ...optionalField("identifiers", identifiers && [...identifiers]),
     ...optionalField("label", label),
     ...optionalField("archivedAt", archivedAt),
     details,
@@ -152,36 +150,6 @@ function managementCommand(command: Management): ManagementCommand {
   }
 }
 
-function appliedPurchase({ appliedAtMs, ...receipt }: ReceiptWrite): AppliedPurchase {
-  return { ...receipt, appliedAt: new Date(appliedAtMs).toISOString() };
-}
-
-/**
- * coreが立てた書き込みを、本ページに書く値にする。時刻の書き方は本ページの形式が決める。
- * @param pendingLookup - 書き込みの後に本が待つ国立国会図書館サーチへの照会の記録
- */
-export function bookUpdate(
-  { wanted, edition, clearedWishes, receipt, classification }: BookWrite,
-  pendingLookup: string | undefined,
-): BookUpdate {
-  return {
-    wanted,
-    ...optionalField("edition", edition),
-    ...optionalField("clearedWishes", clearedWishes),
-    ...optionalField("receipt", receipt && appliedPurchase(receipt)),
-    ...optionalField("pendingLookup", pendingLookup),
-    ...optionalField("classification", classification),
-  };
-}
-
-export function newBookRecord(book: NewBook, pendingLookup: string | undefined): BookRecord {
-  return {
-    ...book,
-    appliedPurchases: book.appliedPurchases.map(appliedPurchase),
-    ...optionalField("pendingLookup", pendingLookup),
-  };
-}
-
 /**
  * 目録の規則を判定するcoreへの要求を、本ページから読んだ本で作って渡す。
  * 要求はJSONの文字列で渡す。本ごとに項目を変換して境界を越えるより、一度の解析のほうが速い。
@@ -204,13 +172,15 @@ export class CatalogRules {
     { action, product, selection }: Operation,
     entries: readonly StoredBook[],
   ): CatalogRequest {
-    const { title, authors, isbns, label, series, classification, ...details } = product;
+    const { title, authors, isbns, identifiers, label, series, classification, ...details } =
+      product;
     return {
       action,
       product: {
         ...optionalField("title", title),
         ...optionalField("authors", authors),
         ...optionalField("isbns", isbns),
+        ...optionalField("identifiers", identifiers),
         ...optionalField("label", label),
         ...optionalField("series", series),
         ...optionalField("classification", classification),

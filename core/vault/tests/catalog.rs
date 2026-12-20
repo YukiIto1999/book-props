@@ -1,4 +1,6 @@
-use book_props_vault::{CatalogRequest, inspect, normalize_isbns};
+use book_props_vault::{
+    CatalogRequest, EditionIdentifier, inspect, normalize_isbns, valid_identifier_list,
+};
 use serde_json::{Value, json};
 
 fn catalog() -> Value {
@@ -42,6 +44,171 @@ fn isbns_are_canonical_isbn13_without_duplicates_or_name_the_first_invalid_input
         isbns(&["9780306406157", "9780306406158", "x"]),
         json!({"kind":"invalid", "input":"9780306406158"})
     );
+}
+
+fn identifiers(values: &Value) -> Vec<EditionIdentifier> {
+    serde_json::from_value(values.clone()).expect("decode identifiers")
+}
+
+#[test]
+fn stored_identifiers_are_canonical_for_their_kind_and_do_not_repeat() {
+    let valid = |kind: &str, value: &str| {
+        valid_identifier_list(&identifiers(&json!([{"kind": kind, "value": value}])))
+    };
+    for (kind, value) in [
+        ("ean", "4901234567894"),
+        ("ean", "49123456"),
+        ("ean", "9780306406157"),
+        ("ean", "9771234567898"),
+        ("amazonAsin", "B0ABCDEF12"),
+        ("amazonAsin", "0306406152"),
+        ("magazine", "12345"),
+        ("magazine", "1234567"),
+        ("legacyBook", "0095-2004-3104"),
+        ("legacyBook", "0095-20041-3104"),
+        ("legacyBook", "0095-200412-3104"),
+    ] {
+        assert!(valid(kind, value), "{kind} {value}");
+    }
+    for (kind, value) in [
+        ("ean", "4901234567895"),
+        ("ean", "490-1234567894"),
+        ("ean", "490123456789"),
+        // A store's own code and the second barcode of a Japanese book name no edition.
+        ("ean", "2000000000008"),
+        ("ean", "20000011"),
+        ("ean", "1919876543216"),
+        ("ean", "1923456789017"),
+        ("amazonAsin", "b0abcdef12"),
+        ("amazonAsin", "B0ABCDEF1"),
+        ("amazonAsin", " B0ABCDEF12"),
+        ("magazine", "123456"),
+        ("magazine", "12345-67"),
+        ("legacyBook", "0095-200-3104"),
+        ("legacyBook", "0095-2004123-3104"),
+        ("legacyBook", "00952004123104"),
+        ("legacyBook", " 0095-200412-3104"),
+        ("legacyBook", "0095-200412-3104-1"),
+    ] {
+        assert!(!valid(kind, value), "{kind} {value}");
+    }
+    assert!(valid_identifier_list(&[]));
+    assert!(!valid_identifier_list(&identifiers(&json!([
+        {"kind": "magazine", "value": "12345"}, {"kind": "magazine", "value": "12345"}
+    ]))));
+    assert!(valid_identifier_list(&identifiers(&json!([
+        {"kind": "magazine", "value": "12345"}, {"kind": "magazine", "value": "1234501"}
+    ]))));
+}
+
+#[test]
+fn an_ean_or_an_asin_of_an_isbn_names_the_edition_holding_that_isbn() {
+    for product in [
+        json!({"identifiers": [{"kind": "ean", "value": "978-0306406157"}]}),
+        json!({"identifiers": [{"kind": "amazonAsin", "value": "0306406152"}]}),
+    ] {
+        let matched = request("inspect", product, catalog());
+        assert_eq!(matched["ownership"], "sameEdition");
+        assert_eq!(matched["editionId"], "first");
+    }
+}
+
+#[test]
+fn a_stored_asin_or_ean_names_its_edition_as_a_store_writes_it() {
+    let mut books = catalog();
+    books[0]["editions"][1]["identifiers"] = json!([
+        {"kind": "amazonAsin", "value": "B0ABCDEF12"},
+        {"kind": "ean", "value": "4901234567894"}
+    ]);
+    for code in [
+        json!({"kind": "amazonAsin", "value": " b0abcdef12 "}),
+        json!({"kind": "ean", "value": "4901-2345-67894"}),
+    ] {
+        let matched = request("inspect", json!({"identifiers": [code]}), books.clone());
+        assert_eq!(matched["ownership"], "otherEdition");
+        assert_eq!(matched["editionId"], "second");
+    }
+}
+
+#[test]
+fn magazine_and_legacy_book_codes_never_identify_a_book() {
+    let mut books = catalog();
+    books[0]["editions"][0]["identifiers"] = json!([
+        {"kind": "magazine", "value": "12345"},
+        {"kind": "legacyBook", "value": "0095-200412-3104"}
+    ]);
+    let product = json!({"identifiers": [
+        {"kind": "magazine", "value": "12345"},
+        {"kind": "legacyBook", "value": "0095-200412-3104"}
+    ]});
+    let unknown = request("inspect", product, books);
+    assert_eq!(unknown["ownership"], "undetermined");
+    assert_eq!(unknown["decision"]["kind"], "insufficientEvidence");
+}
+
+#[test]
+fn an_identifier_not_of_its_kind_is_called_out() {
+    for (code, input) in [
+        (
+            json!({"kind": "ean", "value": "4901234567895"}),
+            "4901234567895",
+        ),
+        (
+            json!({"kind": "ean", "value": "1923456789017"}),
+            "1923456789017",
+        ),
+        (
+            json!({"kind": "amazonAsin", "value": "B0-ABCDEF12"}),
+            "B0-ABCDEF12",
+        ),
+        (json!({"kind": "magazine", "value": "1234"}), "1234"),
+    ] {
+        let kind = code["kind"].clone();
+        let invalid = request(
+            "inspect",
+            json!({"isbns": ["9780306406157"], "identifiers": [code]}),
+            catalog(),
+        );
+        assert_eq!(
+            invalid["decision"],
+            json!({"kind": "invalidIdentifier", "identifierKind": kind, "input": input})
+        );
+    }
+}
+
+#[test]
+fn an_isbn_and_an_asin_naming_different_editions_conflict() {
+    let product = json!({"isbns": ["9780306406157"],
+        "identifiers": [{"kind": "amazonAsin", "value": "0201633612"}]});
+    for action in ["inspect", "purchase", "setWish"] {
+        let result = request(action, product.clone(), catalog());
+        assert_eq!(
+            result["decision"]["kind"], "conflictingEvidence",
+            "{action}"
+        );
+    }
+}
+
+#[test]
+fn an_unlabelled_ean_is_an_earlier_edition_opposite_a_revision_but_a_digital_asin_is_not() {
+    let book = |code: Value| {
+        json!([{"id": "book", "title": "設計入門", "authors": ["山田 太郎"], "wanted": false,
+            "editions": [{"id": "first", "owned": true, "isbns": [], "identifiers": [code]}]}])
+    };
+    let revised = json!({"title": "設計入門", "authors": ["山田 太郎"], "label": "第2版",
+        "isbns": ["9780201633610"]});
+    let printed = request(
+        "inspect",
+        revised.clone(),
+        book(json!({"kind": "ean", "value": "4901234567894"})),
+    );
+    assert_eq!(printed["ownership"], "otherEdition");
+    let digital = request(
+        "inspect",
+        revised,
+        book(json!({"kind": "amazonAsin", "value": "B0ABCDEF12"})),
+    );
+    assert_eq!(digital["ownership"], "unknownEdition");
 }
 
 #[test]

@@ -104,7 +104,7 @@ function failure(problem: PortableProblem, readings: readonly Reading[]): Portab
     case "conflictingIsbn":
       return new PortableLibraryError(
         "invalid-note",
-        `${place(problem.position)}のISBN ${problem.isbn} が、別の版のISBNか旧版の参照と矛盾しています。`,
+        `${place(problem.position)}の識別子 ${problem.isbn} が、別の版の識別子か旧版の参照と矛盾しています。`,
       );
     case "inconsistentId":
       return new PortableLibraryError(
@@ -137,7 +137,7 @@ export class PortableLibrary {
     this.notes = notes;
   }
 
-  /** 本・版のIDやISBNが矛盾せず、処理中の記録がない本ページだけを一緒に運ぶ。 */
+  /** 本・版の識別子が矛盾せず、処理中の記録がない本ページだけを一緒に運ぶ。 */
   private check(readings: readonly Reading[]): readonly PortableNote[] {
     const request: PortableNotes = { notes: readings.map(({ facts }) => facts) };
     const { problem } = this.core.checkPortableNotes(JSON.stringify(request));

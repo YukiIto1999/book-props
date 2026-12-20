@@ -1,6 +1,7 @@
 import { Setting, type ButtonComponent } from "obsidian";
 import type { BibliographySources, SearchProgress } from "../adapters/bibliography-sources.ts";
 import type { Catalog, Product } from "../catalog/catalog.ts";
+import { identifiersText } from "./edition-identifiers.ts";
 import { mountNdlCredit } from "./ndl-credit.ts";
 import { isOptionKey } from "./option-keys.ts";
 
@@ -80,6 +81,7 @@ function showCandidates(
       candidate.authors?.join("、"),
       candidate.label,
       candidate.isbns?.join("、"),
+      identifiersText(candidate.identifiers),
       candidate.publisher,
     ];
     new Setting(results).setName(parts.filter(Boolean).join(" ／ ")).addButton((button) =>

@@ -28,6 +28,7 @@ import {
   reconcile,
   restoreTargets,
   settleShelf,
+  validIdentifiers,
 } from "../../../../pkg/book-props-vault/book_props_vault.js";
 
 export type {
@@ -103,6 +104,7 @@ export type CatalogCore = Readonly<{
   inspect: typeof inspect;
   normalizeIsbns: typeof normalizeIsbns;
   isCanonicalIsbnList: typeof isCanonicalIsbnList;
+  validIdentifiers: typeof validIdentifiers;
   admits: typeof admits;
   planChange: typeof planChange;
   reconcile: typeof reconcile;
@@ -136,6 +138,7 @@ export function startCatalogCore(): CatalogCore {
     inspect,
     normalizeIsbns,
     isCanonicalIsbnList,
+    validIdentifiers,
     admits,
     planChange,
     reconcile,

@@ -59,6 +59,7 @@ impl Product {
             title,
             authors: people.iter().map(|person| person.name.clone()).collect(),
             isbns: self.isbns.clone(),
+            identifiers: self.identifiers.clone(),
             label,
             details: Details {
                 publisher: present(self.details.publisher.as_deref()),
@@ -246,6 +247,7 @@ mod tests {
             title: "はじめての言語ゲーム (講談社現代新書 2004)".to_owned(),
             authors: texts(&["島田 浩二（翻訳）", "トレバ-・フォシェ"]),
             isbns: texts(&["9784062880046"]),
+            identifiers: Vec::new(),
             label: Some("　".to_owned()),
             details: Details {
                 publisher: Some("オライリー・ジャパン ".to_owned()),

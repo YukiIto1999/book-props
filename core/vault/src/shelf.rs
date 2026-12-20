@@ -7,6 +7,7 @@
 
 mod field;
 
+use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -55,6 +56,9 @@ struct Book {
     wanted: bool,
     /// Folded texts a search word may be part of.
     words: Vec<String>,
+    /// Digit strings a search number may be part of: the ISBNs and the keys of other identifiers
+    /// of the current editions, and every identifier without hyphens.
+    codes: Vec<String>,
     tags: Vec<String>,
     authors: Vec<String>,
     publishers: Vec<String>,
@@ -69,6 +73,7 @@ fn search_texts(record: &ShelfRecord, tags: &[String], current: &[&Edition]) -> 
         EDITION_TEXTS
             .iter()
             .filter_map(|field| field.detail(edition))
+            .chain(edition.identifiers.iter().map(|code| code.value.as_str()))
     });
     std::iter::once(record.title.as_str())
         .chain(record.authors.iter().map(String::as_str))
@@ -79,6 +84,22 @@ fn search_texts(record: &ShelfRecord, tags: &[String], current: &[&Edition]) -> 
         .filter(|text| !text.is_empty())
         .map(fold)
         .collect()
+}
+
+fn search_codes(current: &[&Edition]) -> Vec<String> {
+    let mut codes: Vec<String> = Vec::new();
+    for edition in current {
+        let plain = edition
+            .identifiers
+            .iter()
+            .map(|code| code.value.replace('-', ""));
+        for code in edition.keys().map(Cow::into_owned).chain(plain) {
+            if !codes.contains(&code) {
+                codes.push(code);
+            }
+        }
+    }
+    codes
 }
 
 impl Book {
@@ -92,6 +113,7 @@ impl Book {
             .collect();
         let tags: Vec<String> = record.tags.iter().map(|tag| tag_key(tag)).collect();
         let words = search_texts(&record, &tags, &current);
+        let codes = search_codes(&current);
         let publishers = current
             .iter()
             .filter_map(|edition| edition.details.publisher.as_deref())
@@ -106,6 +128,7 @@ impl Book {
             owned,
             wanted,
             words,
+            codes,
             tags,
             authors,
             publishers,
@@ -124,8 +147,9 @@ impl Book {
 enum Word {
     /// A word with `#` matches that tag only.
     Tag(String),
-    /// Every other word searches fields as written. ISBNs also match their canonical form,
-    /// and shorter digit strings match part of an ISBN.
+    /// Every other word searches fields as written. ISBNs also match their canonical form and an
+    /// EAN or ASIN of the same number, and shorter digit strings match part of an ISBN or another
+    /// identifier, whatever hyphens either holds.
     Part {
         needle: String,
         digits: Option<String>,
@@ -160,9 +184,7 @@ impl Word {
             Self::Part { needle, digits } => {
                 book.words.iter().any(|text| text.contains(needle.as_str()))
                     || digits.as_ref().is_some_and(|digits| {
-                        book.current()
-                            .flat_map(|edition| &edition.isbns)
-                            .any(|isbn| isbn.contains(digits.as_str()))
+                        book.codes.iter().any(|code| code.contains(digits.as_str()))
                     })
             }
         }

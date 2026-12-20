@@ -72,6 +72,10 @@ pub struct Product {
     pub(crate) authors: Vec<String>,
     #[serde(default)]
     pub(crate) isbns: Vec<String>,
+    /// Identifiers other than ISBNs, normalised before matching.
+    #[serde(default)]
+    #[tsify(optional)]
+    pub(crate) identifiers: Vec<EditionIdentifier>,
     #[tsify(optional)]
     pub(crate) label: Option<String>,
     #[serde(default)]
@@ -177,6 +181,10 @@ pub struct Edition {
     #[tsify(optional)]
     pub(crate) wanted: bool,
     pub(crate) isbns: Vec<String>,
+    /// Identifiers other than ISBNs, each in its canonical form.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[tsify(optional)]
+    pub(crate) identifiers: Vec<EditionIdentifier>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[tsify(optional)]
     pub(crate) archived_at: Option<String>,
@@ -190,6 +198,33 @@ pub struct Edition {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[tsify(optional)]
     pub(crate) predecessors: Vec<Predecessor>,
+}
+
+/// The standard an edition identifier other than an ISBN follows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
+#[serde(rename_all = "camelCase")]
+pub enum IdentifierKind {
+    /// A JAN or EAN barcode: 8 or 13 digits with a valid check digit. One that starts with 978 or
+    /// 979 is the ISBN-13 of the same number. A store's own code, starting with 2, and the second
+    /// barcode of a Japanese book, starting with 191 or 192, name no edition and are refused.
+    Ean,
+    /// An Amazon ASIN: 10 upper-case letters or digits. A printed book's ASIN is its ISBN-10.
+    AmazonAsin,
+    /// A Japanese magazine code: 5 digits, or 7 with the issue.
+    Magazine,
+    /// A Japanese book code from before ISBNs, as printed: 4 digits of classification, 4 to 6 of
+    /// title, and 4 of publisher joined by hyphens, as `0095-200412-3104`.
+    LegacyBook,
+}
+
+/// An identifier of an edition other than an ISBN. EANs and ASINs identify the edition as ISBNs
+/// do; magazine and legacy book codes are only searched and shown, as many issues or books share
+/// them.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
+#[serde(rename_all = "camelCase")]
+pub struct EditionIdentifier {
+    pub(crate) kind: IdentifierKind,
+    pub(crate) value: String,
 }
 
 /// Edition facts that only fill gaps; they never identify an edition.
@@ -220,6 +255,9 @@ pub struct EditionPatch {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     #[tsify(optional)]
     pub(crate) isbns: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[tsify(optional)]
+    pub(crate) identifiers: Vec<EditionIdentifier>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) label: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -261,6 +299,11 @@ pub enum Ownership {
 pub enum Decision {
     None,
     InvalidIsbn {
+        input: String,
+    },
+    /// A product identifier other than an ISBN is not of its kind.
+    InvalidIdentifier {
+        identifier_kind: IdentifierKind,
         input: String,
     },
     /// The product names no book; the user may pick any unarchived book.
@@ -315,6 +358,9 @@ pub struct Outcome {
     pub(crate) edition_id: Option<String>,
     pub(crate) decision: Decision,
     pub(crate) isbns: Vec<String>,
+    /// The product's other identifiers in canonical form, for the edition a change writes.
+    #[serde(skip)]
+    pub(crate) identifiers: Vec<EditionIdentifier>,
 }
 
 impl Outcome {
@@ -330,6 +376,7 @@ impl Outcome {
             edition_id: None,
             decision,
             isbns: Vec::new(),
+            identifiers: Vec::new(),
         }
     }
 }
@@ -511,6 +558,9 @@ pub struct EditionWrite {
     pub(crate) owned: bool,
     pub(crate) wanted: bool,
     pub(crate) isbns: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[tsify(optional)]
+    pub(crate) identifiers: Vec<EditionIdentifier>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[tsify(optional)]
     pub(crate) label: Option<String>,

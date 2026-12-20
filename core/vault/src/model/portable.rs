@@ -70,6 +70,8 @@ pub enum PortableProblem {
     CarriesPendingWork {
         position: usize,
     },
+    /// The note claims an ISBN another note holds or cites incompatibly. `isbn` is an ISBN-13,
+    /// an EAN, or an ASIN; an ASIN that is an ISBN-10 is named as its ISBN-13.
     ConflictingIsbn {
         position: usize,
         isbn: String,

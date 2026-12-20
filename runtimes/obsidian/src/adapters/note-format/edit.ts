@@ -48,6 +48,9 @@ export function storeEdition(edition: EditionRecord): StoredEdition {
     id: edition.id,
     label: edition.label,
     isbns: edition.isbns,
+    identifiers: edition.identifiers?.length
+      ? edition.identifiers.map(({ kind, value }) => ({ kind, value }))
+      : undefined,
     owned: edition.owned,
     wanted: edition.wanted || undefined,
     publisher: edition.publisher,

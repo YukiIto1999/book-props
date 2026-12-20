@@ -1,5 +1,6 @@
 import type { EditionRecord } from "../adapters/note-format/book-record.ts";
 import type { FieldKey, RangeKind, ReadingStatus, ShelfField } from "../core/catalog-core.ts";
+import { identifiersLabel, identifierText } from "./edition-identifiers.ts";
 
 type StandardKey = Exclude<FieldKey, `custom:${string}`>;
 export type ShelfFields = Readonly<{
@@ -41,11 +42,21 @@ export function editionName(edition: EditionRecord, editions: readonly EditionRe
   return archived ? `アーカイブ版 ${ordinal}` : `版 ${ordinal}`;
 }
 
-/** 版を選ぶとき、名前として使わなかった版の表記とISBNも確認できるようにする。 */
+/** 版を選ぶとき、名前として使わなかった版の表記とISBN、ISBN以外の識別子も確認できるようにする。 */
 export function editionDetails(edition: EditionRecord, name: string): string {
-  return [edition.label?.trim(), ...edition.isbns]
+  const identifiers = (edition.identifiers ?? []).map(identifierText);
+  return [edition.label?.trim(), ...edition.isbns, ...identifiers]
     .filter((part) => part && part !== name)
     .join("、");
+}
+
+/** 本を選ぶ候補に添える、現役の版の最初のISBN。ISBNのない本は最初のISBN以外の識別子を使う。 */
+export function bookCode(book: { editions: readonly EditionRecord[] }): string | undefined {
+  const current = book.editions.filter((edition) => !edition.archivedAt);
+  const isbn = current.find((edition) => edition.isbns.length)?.isbns[0];
+  if (isbn !== undefined) return isbn;
+  const identifier = current.find((edition) => edition.identifiers?.length)?.identifiers?.[0];
+  return identifier && identifierText(identifier);
 }
 
 export const readingLabels: Record<ReadingStatus, string> = {
@@ -67,6 +78,7 @@ const standardLabels: Record<StandardKey, string> = {
   finishedOn: "読了日",
   label: "版",
   isbn: "ISBN",
+  identifiers: identifiersLabel,
   publisher: "出版社",
   publishedOn: "出版日",
   cover: "表紙",
@@ -77,6 +89,7 @@ export const defaultColumns: readonly StandardKey[] = [
   "author",
   "label",
   "isbn",
+  "identifiers",
   "publisher",
   "purchasedOn",
 ];

@@ -2,45 +2,12 @@ import { Modal, Setting, type App } from "obsidian";
 import type { CustomField, EditionRecord } from "../adapters/note-format/book-record.ts";
 import type { Catalog, StoredBook } from "../catalog/catalog.ts";
 import { optionalField } from "../shared/optional-field.ts";
+import { editionFields, isDateField, normalizeDates, type EditionField } from "./edition-fields.ts";
+import { identifierProblem } from "./edition-identifiers.ts";
+import { mountIdentifierInput } from "./identifier-input.ts";
 import { actionMessage, validDate } from "./management-ui.ts";
 import { isOptionKey } from "./option-keys.ts";
 import { editionLabels, editionName, editionState } from "./shelf-fields.ts";
-
-const editionFields = [
-  ["label", "版"],
-  ["publisher", "出版社"],
-  ["publishedOn", "出版日"],
-  ["cover", "表紙URL"],
-  ["purchasedOn", "購入日"],
-  ["purchasedFrom", "購入元"],
-] as const;
-type EditionField = (typeof editionFields)[number][0];
-
-function isDateField(key: EditionField): boolean {
-  return key === "publishedOn" || key === "purchasedOn";
-}
-
-/**
- * 編集した日付だけを保存形式に正規化するための検査
- * @param metadata - 保存する版の入力値
- * @param baseline - 編集を開始した時点の版
- * @param calendarDate - 実在する日付をYYYY-MM-DDにする、coreの日付の規則
- * @returns 最初の日付のエラー
- */
-function normalizeDates(
-  metadata: Partial<Record<EditionField, string>>,
-  baseline: EditionRecord | undefined,
-  calendarDate: (value: string) => string | undefined,
-): string | undefined {
-  for (const [key, label] of editionFields) {
-    const value = metadata[key];
-    if (!isDateField(key) || value === undefined || value === baseline?.[key]) continue;
-    const day = calendarDate(value);
-    if (!day) return `${label}に実在する日付を入力してください: ${value}`;
-    metadata[key] = day;
-  }
-  return undefined;
-}
 
 export class EditionEditor extends Modal {
   private state: keyof typeof editionLabels;
@@ -68,6 +35,7 @@ export class EditionEditor extends Modal {
         isbn = value;
       });
     });
+    const identifierInput = mountIdentifierInput(this.contentEl, baseline?.identifiers);
     this.mountMetadata(metadata);
     this.mountState();
     const status = this.contentEl.createEl("p", { attr: { role: "status" } });
@@ -83,6 +51,12 @@ export class EditionEditor extends Modal {
           const normalized = this.catalog.normalizeIsbns(parts);
           if (normalized.kind === "invalid") {
             status.setText(`ISBNの確認数字を確認してください: ${normalized.input}`);
+            return;
+          }
+          const identifiers = identifierInput.values();
+          const invalidIdentifier = identifierProblem(this.catalog, identifiers);
+          if (invalidIdentifier) {
+            status.setText(invalidIdentifier);
             return;
           }
           const invalidDate = normalizeDates(metadata, baseline, (value) =>
@@ -108,6 +82,7 @@ export class EditionEditor extends Modal {
             ...metadata,
             id: baseline?.id ?? crypto.randomUUID(),
             isbns: normalized.values,
+            ...optionalField("identifiers", identifiers.length ? identifiers : undefined),
             owned: this.state === "owned",
             ...optionalField("wanted", this.state === "wanted" ? true : undefined),
             ...optionalField("archivedAt", baseline?.archivedAt),

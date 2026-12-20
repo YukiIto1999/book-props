@@ -296,7 +296,7 @@ pub(super) fn add_predecessors<'a>(
         else {
             continue;
         };
-        if edition.isbns.contains(previous)
+        if edition.has_key(previous)
             || crate::identity::isbn13(previous).as_ref() != Some(previous)
             || edition
                 .predecessors

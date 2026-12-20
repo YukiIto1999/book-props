@@ -26,16 +26,17 @@ pub use model::{
     Action, Admission, AuthorRole, BibliographyRequest, BibliographyRevision, Book, BookOptions,
     BookStep, BookWrite, BooksRequest, CatalogRequest, CatalogueRecord, ChangePlan, ChangeRequest,
     CopiesRequest, CopyPlace, CustomField, Decision, DescribedRecord, Details, Edition,
-    EditionOptions, EditionPatch, EditionText, EditionWrite, EnrichmentPlan, ExpiryRequest,
-    ImportPlan, ImportRequest, IsbnList, LookupAnswer, ManagementCommand, ManagementPlan,
-    ManagementRequest, MissingCopies, MoveBackup, MoveCopy, MoveMarker, MovePlan, MoveRequest,
-    MoveSource, MoveStage, NewBook, NoteFacts, OptionsRequest, Outcome, Ownership, OwnershipFilter,
-    Person, PortableEnvelope, PortableExport, PortableNote, PortableNotes, PortableProblem,
-    PortableVerdict, Predecessor, PresentNote, Product, PurchaseKey, RangeKind, Reading,
-    ReadingStatus, Receipt, ReceiptExpiry, ReceiptWrite, ReconcileRequest, Reconciliation,
-    RestoreRequest, RestoreTargets, Selection, SeriesEntry, SettledShelf, ShelfBook, ShelfBound,
-    ShelfField, ShelfOverview, ShelfQuery, ShelfRange, ShelfRecord, ShelfRequest, ShelfSelection,
-    ShelfTag, ShelfValue, ShelfView, StatedNdc, StepRequest, WishFilter, WritePlan,
+    EditionIdentifier, EditionOptions, EditionPatch, EditionText, EditionWrite, EnrichmentPlan,
+    ExpiryRequest, IdentifierKind, ImportPlan, ImportRequest, IsbnList, LookupAnswer,
+    ManagementCommand, ManagementPlan, ManagementRequest, MissingCopies, MoveBackup, MoveCopy,
+    MoveMarker, MovePlan, MoveRequest, MoveSource, MoveStage, NewBook, NoteFacts, OptionsRequest,
+    Outcome, Ownership, OwnershipFilter, Person, PortableEnvelope, PortableExport, PortableNote,
+    PortableNotes, PortableProblem, PortableVerdict, Predecessor, PresentNote, Product,
+    PurchaseKey, RangeKind, Reading, ReadingStatus, Receipt, ReceiptExpiry, ReceiptWrite,
+    ReconcileRequest, Reconciliation, RestoreRequest, RestoreTargets, Selection, SeriesEntry,
+    SettledShelf, ShelfBook, ShelfBound, ShelfField, ShelfOverview, ShelfQuery, ShelfRange,
+    ShelfRecord, ShelfRequest, ShelfSelection, ShelfTag, ShelfValue, ShelfView, StatedNdc,
+    StepRequest, WishFilter, WritePlan,
 };
 pub use moving::{missing_move_copies, plan_move, settle_shelf};
 pub use portable::{
@@ -135,6 +136,27 @@ pub fn normalize_isbn_values(values: Vec<String>) -> Result<Ts<IsbnList>, JsErro
 #[must_use]
 pub fn canonical_isbn_values(values: Vec<String>) -> bool {
     canonical_isbn_list(&values)
+}
+
+/// Whether stored edition identifiers are each canonical for their kind and none repeats: an EAN
+/// of 8 or 13 digits with its check digit, other than a store's own code (starting with 2) or a
+/// Japanese book's second barcode (191, 192), an ASIN of 10 upper-case letters or digits, a magazine
+/// code of 5 or 7 digits, a legacy book code of 4, 4 to 6, and 4 digits joined by hyphens.
+#[must_use]
+pub fn valid_identifier_list(identifiers: &[EditionIdentifier]) -> bool {
+    identity::valid_identifiers(identifiers)
+}
+
+/// Whether the identifiers a book note stores are canonical and without duplicates. A value that
+/// is no `EditionIdentifier` is not.
+#[wasm_bindgen(js_name = validIdentifiers)]
+#[must_use]
+pub fn valid_identifier_values(identifiers: Vec<Ts<EditionIdentifier>>) -> bool {
+    identifiers
+        .iter()
+        .map(Ts::to_rust)
+        .collect::<Result<Vec<_>, _>>()
+        .is_ok_and(|identifiers| valid_identifier_list(&identifiers))
 }
 
 /// Whether an operation may start before the catalog is read: a purchase needs a well-formed key

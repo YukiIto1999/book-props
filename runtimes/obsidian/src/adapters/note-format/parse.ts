@@ -13,16 +13,20 @@ import type {
   SeriesEntry,
 } from "./book-record.ts";
 import { classificationKey } from "./classification.ts";
+import { readIdentifiers } from "./identifiers.ts";
 import { finishedOnKey, readingStatusKey } from "./reading.ts";
 import type { Frontmatter } from "./edit.ts";
 import { BookNoteError, unreadable } from "./error.ts";
-import { decodeCustomFields, plainMap, text } from "./values.ts";
+import { absent, decodeCustomFields, plainMap, seq, text } from "./values.ts";
 
 /**
- * 本ページの書式が使うcoreの規則。保存済みのISBNが正規のISBN-13かを決め、日本十進分類法の番号から
- * 要目と細目の名前を作る。
+ * 本ページの書式が使うcoreの規則。保存済みのISBNが正規のISBN-13か、ISBN以外の識別子が正しい形式かを
+ * 決め、日本十進分類法の番号から要目と細目の名前を作る。
  */
-export type NoteRules = Pick<CatalogCore, "isCanonicalIsbnList" | "ndcSection" | "ndcSubsection">;
+export type NoteRules = Pick<
+  CatalogCore,
+  "isCanonicalIsbnList" | "validIdentifiers" | "ndcSection" | "ndcSubsection"
+>;
 
 /** 読み取った本と、書き換えに使うYAMLのノード。 */
 export type ParsedNote = Readonly<{
@@ -65,10 +69,6 @@ export function map(node: unknown, field: string): YAMLMap {
   return isMap(node) ? node : unreadable(`${field} はYAMLのマップではありません。`);
 }
 
-function seq(node: unknown, field: string): YAMLSeq {
-  return isSeq(node) ? node : unreadable(`${field} はYAMLのリストではありません。`);
-}
-
 function readId(node: unknown, field: string): string {
   const value = text(node, field);
   return uuid.test(value) ? value : unreadable(`${field} のIDを読み取れません。`);
@@ -84,10 +84,6 @@ function flag(node: unknown, field: string): boolean {
   return isScalar(node) && typeof node.value === "boolean"
     ? node.value
     : unreadable(`${field} はtrueかfalseで指定してください。`);
-}
-
-function absent(node: unknown): boolean {
-  return node === undefined || (isScalar(node) && node.value === null);
 }
 
 function texts(record: YAMLMap, field: string): string[] {
@@ -156,6 +152,7 @@ function readEdition(node: unknown, rules: NoteRules): EditionRecord {
     owned,
     ...optionalField("wanted", wanted || undefined),
     isbns,
+    ...optionalField("identifiers", readIdentifiers(edition, rules)),
     ...optionalField("label", optionalText(edition, "label")),
     ...optionalField("publisher", optionalText(edition, "publisher")),
     ...optionalField("publishedOn", optionalText(edition, "published-on")),

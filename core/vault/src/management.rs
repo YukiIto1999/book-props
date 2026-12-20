@@ -1,5 +1,6 @@
 //! Which management commands the stored books accept, and the change each one writes.
 
+use crate::identity::valid_identifiers;
 use crate::model::{
     Book, BookOptions, BookStep, CustomField, Edition, EditionOptions, ManagementCommand,
     ManagementPlan, ManagementRequest, MoveCopy, MoveStage, OptionsRequest, Reading,
@@ -82,14 +83,14 @@ fn step(
     }
 }
 
-/// Another edition of the book shares an ISBN with the edition.
+/// Another edition of the book shares an ISBN, EAN or ASIN with the edition, as a key.
 pub(crate) fn collides(book: &Book, edition: &Edition) -> bool {
-    book.editions.iter().any(|other| {
-        other.id != edition.id && other.isbns.iter().any(|isbn| edition.isbns.contains(isbn))
-    })
+    book.editions
+        .iter()
+        .any(|other| other.id != edition.id && other.keys().any(|key| edition.has_key(&key)))
 }
 
-/// The book holds the edition, or another edition with one of its ISBNs.
+/// The book holds the edition, or another edition with one of its keys.
 fn clashes(book: &Book, edition: &Edition) -> bool {
     book.has_edition(&edition.id) || collides(book, edition)
 }
@@ -99,11 +100,13 @@ const fn open(book: &Book) -> bool {
     book.archived_at.is_none() && !book.moving()
 }
 
-/// A new edition needs an unarchived book, and no book may hold it or one of its ISBNs.
+/// A new edition needs an unarchived book and canonical identifiers, and no book may hold it or
+/// one of its keys.
 fn add_edition(books: &[Book], source: &Book, value: &Edition) -> Option<BookStep> {
     let refused = source.archived_at.is_some()
         || value.wanted && (value.owned || source.wanted)
         || value.archived_at.is_some()
+        || !valid_identifiers(&value.identifiers)
         || books.iter().any(|book| book.has_edition(&value.id))
         || !value.placement(books).permits(&source.id);
     (!refused).then(|| BookStep::AddEdition {
@@ -111,7 +114,8 @@ fn add_edition(books: &[Book], source: &Book, value: &Edition) -> Option<BookSte
     })
 }
 
-/// An edit keeps the edition's id and archive, and gives it no ISBN another edition has.
+/// An edit keeps the edition's id and archive, gives it no key another edition has, and writes
+/// identifiers only in canonical form; identifiers it leaves as they were may stay as stored.
 fn edit_edition(
     books: &[Book],
     source: &Book,
@@ -122,6 +126,7 @@ fn edit_edition(
         || value.wanted && (value.owned || baseline.owned || source.wanted && !baseline.wanted)
         || baseline.id != value.id
         || baseline.archived_at != value.archived_at
+        || value.identifiers != baseline.identifiers && !valid_identifiers(&value.identifiers)
         || books
             .iter()
             .any(|book| book.id != source.id && book.has_edition(&value.id))

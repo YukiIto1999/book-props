@@ -150,7 +150,7 @@ fn check_note<'n>(
         if let Some(isbn) = claims.include(book_id, edition) {
             return Err(PortableProblem::ConflictingIsbn {
                 position,
-                isbn: isbn.to_owned(),
+                isbn: isbn.into_owned(),
             });
         }
     }

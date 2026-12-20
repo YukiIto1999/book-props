@@ -16,6 +16,7 @@ export type FieldKey =
   | "finishedOn"
   | "label"
   | "isbn"
+  | "identifiers"
   | "publisher"
   | "publishedOn"
   | "cover"

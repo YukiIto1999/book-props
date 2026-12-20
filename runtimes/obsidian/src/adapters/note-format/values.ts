@@ -1,4 +1,4 @@
-import { isMap, isScalar, isSeq, type YAMLMap } from "yaml";
+import { isMap, isScalar, isSeq, type YAMLMap, type YAMLSeq } from "yaml";
 import { isJsonObject } from "../../shared/json-object.ts";
 import type { CustomField } from "./book-record.ts";
 import {
@@ -13,6 +13,15 @@ import {
   type PlainMap,
 } from "./edit.ts";
 import { unreadable } from "./error.ts";
+
+export function seq(node: unknown, field: string): YAMLSeq {
+  return isSeq(node) ? node : unreadable(`${field} はYAMLのリストではありません。`);
+}
+
+/** 項目がないか、値が空(`null`)か。 */
+export function absent(node: unknown): boolean {
+  return node === undefined || (isScalar(node) && node.value === null);
+}
 
 export function text(node: unknown, field: string): string {
   return isScalar(node) && typeof node.value === "string" && node.value.trim() !== ""

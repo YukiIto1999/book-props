@@ -6,6 +6,34 @@ import { notes as noteFormat } from "./core.mjs";
 const createBookNote = (book) => noteFormat.create(book);
 const readBookNote = (raw) => noteFormat.read(raw);
 
+void test("a purchase without an ISBN survives reload and its receipt distinguishes other listings", async () => {
+  const { catalog, notes, lookup } = scope();
+  const ean = { kind: "ean", value: "4580281270560" };
+  const asin = { kind: "amazonAsin", value: "B012345678" };
+  const item = { title: "混沌ロマンス", identifiers: [ean, asin] };
+  const operation = { action: "purchase", product: item, purchase: key(), lookup: true };
+  const saved = await catalog.execute(operation);
+  assert.equal(saved.kind, "saved");
+  const [raw] = notes.values();
+  const [edition] = readBookNote(raw).book.editions;
+  assert.deepEqual(edition.isbns, []);
+  assert.deepEqual(edition.identifiers, [ean, asin]);
+  assert.deepEqual(lookup.calls, []);
+
+  const reopened = scope(raw).catalog;
+  for (const identifier of [ean, asin]) {
+    const found = await reopened.execute({
+      action: "inspect",
+      product: { title: "迷宮キングダム シナリオ集 混沌ロマンス", identifiers: [identifier] },
+    });
+    assert.equal(found.outcome.ownership, "sameEdition");
+    assert.equal(found.outcome.editionId, saved.editionId);
+  }
+  assert.equal((await reopened.reconcile(operation)).kind, "replayed");
+  const changed = { ...item, identifiers: [ean, { ...asin, value: "B012345679" }] };
+  assert.equal((await reopened.reconcile({ ...operation, product: changed })).kind, "conflict");
+});
+
 void test("concurrent requests for an unregistered edition converge to one page and one edition", async () => {
   const { notes, catalog } = scope();
   const [a, b] = await Promise.all(

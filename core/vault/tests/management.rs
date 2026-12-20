@@ -203,6 +203,75 @@ fn an_added_or_edited_edition_never_shares_an_isbn_with_another_edition() {
 }
 
 #[test]
+fn an_added_edition_needs_canonical_identifiers_whose_keys_no_other_edition_holds() {
+    let books = shelf();
+    let with = |isbn: &str, codes: Value| {
+        let mut value = edition("new", isbn);
+        value["identifiers"] = codes;
+        value
+    };
+    let add = |value: Value| {
+        plan(
+            json!({"action": "addEdition", "bookId": "destination", "value": value}),
+            &books,
+        )
+    };
+    let added = add(with(
+        "9780262033848",
+        json!([{"kind": "amazonAsin", "value": "B0ABCDEF12"},
+            {"kind": "legacyBook", "value": "0095-200412-3104"}]),
+    ));
+    assert_eq!(added["step"]["kind"], "addEdition");
+    for codes in [
+        json!([{"kind": "amazonAsin", "value": "b0abcdef12"}]),
+        json!([{"kind": "ean", "value": "2000000000008"}]),
+        json!([{"kind": "magazine", "value": "12345"}, {"kind": "magazine", "value": "12345"}]),
+        // Another book holds the ISBN this EAN or this ASIN names.
+        json!([{"kind": "ean", "value": "9780306406157"}]),
+        json!([{"kind": "amazonAsin", "value": "0306406152"}]),
+    ] {
+        assert_eq!(
+            add(with("9780262033848", codes.clone())),
+            conflict(),
+            "{codes}"
+        );
+    }
+    let mut taken = books[1].clone();
+    let mut holder = edition("other", "9780131103627");
+    holder["identifiers"] = json!([{"kind": "ean", "value": "9780262033848"}]);
+    taken["editions"] = json!([holder]);
+    assert!(!allows(&taken, &added["step"]));
+    let mut shared_code = books[1].clone();
+    let mut magazine = edition("other", "9780131103627");
+    magazine["identifiers"] = json!([{"kind": "legacyBook", "value": "0095-200412-3104"}]);
+    shared_code["editions"] = json!([magazine]);
+    assert!(allows(&shared_code, &added["step"]));
+}
+
+#[test]
+fn an_edit_may_keep_stored_identifiers_but_writes_only_canonical_ones() {
+    let mut baseline = edition("first", "9780306406157");
+    baseline["identifiers"] = json!([{"kind": "legacyBook", "value": "0095-200-3104"}]);
+    let mut books = shelf();
+    books[0]["editions"] = json!([baseline.clone()]);
+    let edit = |value: Value| {
+        plan(
+            json!({"action": "editEdition", "bookId": "source", "baseline": baseline, "value": value}),
+            &books,
+        )
+    };
+    let mut renamed = baseline.clone();
+    renamed["details"]["publisher"] = json!("新社");
+    assert_eq!(edit(renamed.clone())["step"]["kind"], "editEdition");
+    let mut fixed = renamed.clone();
+    fixed["identifiers"] = json!([{"kind": "legacyBook", "value": "0095-200412-3104"}]);
+    assert_eq!(edit(fixed)["step"]["kind"], "editEdition");
+    let mut broken = renamed;
+    broken["identifiers"] = json!([{"kind": "legacyBook", "value": "0095-2004-31"}]);
+    assert_eq!(edit(broken), conflict());
+}
+
+#[test]
 fn a_custom_field_changes_only_as_read_and_keeps_names_unique() {
     let rating = json!({"name": "評価", "kind": "number", "value": 4});
     let shelf_kind =

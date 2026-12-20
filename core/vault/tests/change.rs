@@ -264,6 +264,73 @@ fn a_wish_keeps_the_isbn_of_its_page_as_an_unowned_edition_without_a_purchase() 
 }
 
 #[test]
+fn a_new_edition_takes_the_identifiers_of_its_page_without_an_ean_repeating_its_isbn() {
+    let product = json!({"title": "欲しい本", "authors": ["誰か"], "isbns": ["978-0-262-03384-8"],
+    "identifiers": [
+        {"kind": "ean", "value": "9780262033848"},
+        {"kind": "amazonAsin", "value": "b0abcdef12"},
+        {"kind": "magazine", "value": "12345"},
+        {"kind": "magazine", "value": "123-45"}
+    ]});
+    let wish = change("setWish", product, json!([]), None, None);
+    assert_eq!(
+        wish["change"]["edition"]["identifiers"],
+        json!([
+            {"kind": "amazonAsin", "value": "B0ABCDEF12"},
+            {"kind": "magazine", "value": "12345"}
+        ])
+    );
+    let plain = change(
+        "setWish",
+        json!({"title": "欲しい本", "authors": ["誰か"], "isbns": ["9780262033848"]}),
+        json!([]),
+        None,
+        None,
+    );
+    assert_eq!(plain["change"]["edition"].get("identifiers"), None);
+}
+
+#[test]
+fn an_edition_named_by_its_asin_keeps_its_identifiers_and_takes_the_missing_ones() {
+    let mut books = json!([book(json!([]), false)]);
+    books[0]["editions"][1]["identifiers"] = json!([{"kind": "amazonAsin", "value": "B0ABCDEF12"}]);
+    let page = json!({"identifiers": [
+        {"kind": "amazonAsin", "value": "B0ABCDEF12"},
+        {"kind": "ean", "value": "4901234567894"}
+    ]});
+    let bought = purchase(page.clone(), books.clone(), None);
+    assert_eq!(bought["editionId"], "second");
+    assert_eq!(
+        bought["change"]["edition"]["isbns"],
+        json!(["9780201633610"])
+    );
+    assert_eq!(
+        bought["change"]["edition"]["identifiers"],
+        json!([
+            {"kind": "amazonAsin", "value": "B0ABCDEF12"},
+            {"kind": "ean", "value": "4901234567894"}
+        ])
+    );
+    books[0]["wanted"] = json!(false);
+    books[0]["editions"][1]["wanted"] = json!(true);
+    books[0]["editions"][1]["identifiers"] = page["identifiers"].clone();
+    assert_eq!(
+        change("setWish", page, books, None, None)["kind"],
+        "observed"
+    );
+}
+
+#[test]
+fn a_new_edition_with_an_ean_another_edition_holds_as_its_isbn_is_not_written() {
+    let books = json!([book(json!([]), false)]);
+    let product = json!({"title": "設計入門", "authors": ["山田 太郎"], "label": "第3版",
+        "isbns": ["9780262033848"], "identifiers": [{"kind": "ean", "value": "9780306406157"}]});
+    let result = change("setWish", product, books, None, None);
+    assert_eq!(result["kind"], "needsInput");
+    assert_eq!(result["outcome"]["decision"]["kind"], "conflictingEvidence");
+}
+
+#[test]
 fn a_wish_change_that_leaves_the_edition_as_stored_writes_nothing() {
     let mut books = json!([book(json!([]), false)]);
     books[0]["wanted"] = json!(false);

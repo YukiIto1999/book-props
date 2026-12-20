@@ -12,6 +12,7 @@ import type { Catalog, Operation, Product, Selection, StoredBook } from "../cata
 import type { Outcome } from "../core/catalog-core.ts";
 import { optionalField } from "../shared/optional-field.ts";
 import { mountBibliography } from "./bibliography-form.ts";
+import { mountIdentifierInput, type IdentifierInput } from "./identifier-input.ts";
 import { isOptionKey } from "./option-keys.ts";
 import {
   actionLabels,
@@ -30,6 +31,7 @@ import {
   type ProductInput,
 } from "./registration-draft.ts";
 import {
+  bookCode,
   editionDetails,
   editionLabels,
   editionName,
@@ -38,6 +40,8 @@ import {
 } from "./shelf-fields.ts";
 
 type Decision = Outcome["decision"];
+/** 対象の本や版を選んで続けられる判定。他の判定は入力を直すまで選ぶものがない。 */
+const correctable: readonly string[] = ["chooseBook", "chooseEdition", "insufficientEvidence"];
 /** 登録画面が使う、目録・書誌の取得先・この端末の要求元ID。 */
 export type RegistrationServices = Readonly<{
   catalog: Catalog;
@@ -62,6 +66,8 @@ class RegistrationForm {
   private shown: number | undefined;
   private readonly values: Record<ProductInput, string>;
   private readonly inputs: Partial<Record<ProductInput, TextComponent>> = {};
+  /** ISBN以外の識別子の入力欄。ISBNの欄を置いたときに作る。 */
+  private codes: IdentifierInput | undefined;
   private readonly bookChoice: HTMLElement;
   private readonly editionChoice: HTMLElement;
   private saveButton?: ButtonComponent;
@@ -114,7 +120,8 @@ class RegistrationForm {
         .setCta()
         .onClick(() => this.save(button));
     });
-    if (this.initial.title || this.initial.isbns?.length) void this.preview();
+    const { title, isbns, identifiers } = this.initial;
+    if (title || isbns?.length || identifiers?.length) void this.preview();
   }
 
   private mountInput(name: ProductInput): void {
@@ -126,6 +133,9 @@ class RegistrationForm {
         this.change();
       });
     });
+    // ISBN以外の識別子もISBNと同じく版を見分ける番号なので、ISBNの欄に続けて置く。
+    if (name === "isbns")
+      this.codes = mountIdentifierInput(this.parent, this.initial.identifiers, () => this.change());
   }
 
   /** Starts a new draft: the chosen record and the shown result described the previous entry. */
@@ -150,12 +160,14 @@ class RegistrationForm {
     this.details = product;
     Object.assign(this.values, inputValues(product));
     for (const key of productInputs) this.inputs[key]?.setValue(this.values[key]);
+    this.codes?.replace(product.identifiers);
     this.change();
     void this.preview();
   }
 
   private operation(): Operation {
-    const product = draftProduct(this.details, this.values, this.context.catalog);
+    const codes = this.codes?.values() ?? [];
+    const product = draftProduct(this.details, this.values, codes, this.context.catalog);
     return { action: this.action, product, ...optionalField("selection", this.selection) };
   }
 
@@ -204,10 +216,9 @@ class RegistrationForm {
       const candidates = new Set(bookIds);
       for (const { book } of entries) {
         if (book.archivedAt || !candidates.has(book.id)) continue;
-        const isbn = book.editions.find((item) => !item.archivedAt && item.isbns.length)?.isbns[0];
         field.addOption(
           book.id,
-          [book.title, ...book.authors, isbn, book.wanted && unspecifiedWishLabel]
+          [book.title, ...book.authors, bookCode(book), book.wanted && unspecifiedWishLabel]
             .filter(Boolean)
             .join(" / "),
         );
@@ -221,7 +232,7 @@ class RegistrationForm {
 
   private async showChoices(outcome: Outcome, current: () => boolean): Promise<void> {
     const decision = outcome.decision;
-    if (decision.kind === "invalidIsbn" || decision.kind === "conflictingEvidence") return;
+    if (!correctable.includes(decision.kind)) return;
     const entries = await this.context.catalog.entries().catch(() => undefined);
     if (!current()) return;
     if (!entries) {

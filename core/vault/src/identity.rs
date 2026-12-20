@@ -75,6 +75,24 @@ fn title_parts(tidied: &str) -> impl Iterator<Item = (&str, Option<&str>)> {
     })
 }
 
+fn title_characters(text: &str) -> impl Iterator<Item = char> {
+    text.nfkc()
+        .flat_map(char::to_lowercase)
+        .filter(|character| {
+            !matches!(character, '—' | '―' | '─' | '━') && !character.is_whitespace()
+        })
+}
+
+/// Keep word boundaries so a store listing can surround, but not truncate, a title.
+pub(crate) fn listing_words(text: &str) -> String {
+    let mut words = String::with_capacity(text.len());
+    for (word, _) in title_parts(&tidy_title(text)) {
+        words.extend(title_characters(word));
+        words.push(' ');
+    }
+    words
+}
+
 /// The key a title names its book by: the title in the stored spelling without width, case, or
 /// spaces, without subtitle separators or dashes, and without the words that only name an edition.
 /// Stores and the National Diet Library space and split one title differently, and some write the
@@ -82,12 +100,7 @@ fn title_parts(tidied: &str) -> impl Iterator<Item = (&str, Option<&str>)> {
 /// tells books apart.
 pub(crate) fn title_key(text: &str) -> String {
     title_parts(&tidy_title(text))
-        .flat_map(|(word, _)| word.chars())
-        .nfkc()
-        .flat_map(char::to_lowercase)
-        .filter(|character| {
-            !matches!(character, '—' | '―' | '─' | '━') && !character.is_whitespace()
-        })
+        .flat_map(|(word, _)| title_characters(word))
         .collect()
 }
 

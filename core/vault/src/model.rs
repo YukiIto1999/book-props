@@ -313,7 +313,7 @@ pub enum Decision {
         new_book: bool,
     },
     ConflictingEvidence,
-    /// Several books match the product; the user may pick an unarchived one among them.
+    /// One or more candidates need confirmation; the user may pick an unarchived one.
     ChooseBook {
         book_ids: Vec<String>,
         /// The action may record the product as a book not stored yet.

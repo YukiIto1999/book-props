@@ -33,6 +33,26 @@ void test("a rulebook in Toys & Games is identified by its description, not its 
   }
 });
 
+void test("binding and extent describe a book in the toy department, not an included booklet", () => {
+  const listing = (description) => amazonBook(page({ asin: "B09TSTMDCG", description }));
+  for (const description of [
+    "ハードカバー456頁フルカラー",
+    "この商品について A4ハードカバー432頁フルカラー、5eルールブック(A4 200ページ)付属",
+    "[セット内容]ハードカバー192頁フルカラー(Amazon.co.jpより)",
+    "仕様：Ｂ５判 ソフトカバー ２４０ページ",
+  ]) {
+    assert.deepEqual(listing(description), { isbns: [], identifiers: [asin("B09TSTMDCG")] });
+  }
+  for (const description of [
+    "カードゲーム ハードカバー24頁の解説書付き",
+    "ハードカバー 32ページ付属",
+    "ハードカバーの本に対応。最大456頁まで",
+    "プレイ時間60分 カードとルールブックが入っています。",
+  ]) {
+    assert.equal(listing(description), undefined, description);
+  }
+});
+
 void test("a book without an ISBN keeps its JAN and ASIN, and a toy with the same numbers is not a book", () => {
   const numbers = { asin: "B0ABCDEFGH", rows: [["JAN", "4981932025278"]] };
   assert.deepEqual(amazonBook(page({ ...numbers, description: "本書では、冒険の遊び方を…" })), {

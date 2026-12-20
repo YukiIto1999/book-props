@@ -131,6 +131,127 @@ fn a_stored_asin_or_ean_names_its_edition_as_a_store_writes_it() {
 }
 
 #[test]
+fn a_store_title_can_prompt_a_choice_but_cannot_link_an_unseen_asin() {
+    let title = "ダンジョンズ&ドラゴンズ ザナサーの百科全書";
+    let ean = json!({"kind":"ean","value":"9780786968916"});
+    let asin = json!({"kind":"amazonAsin","value":"B0BJCS1R56"});
+    let mut books = json!([{"id":"guide","title":title,"authors":[],"wanted":false,
+        "editions":[{"id":"ja","label":"第5版 日本語版","isbns":[],"owned":true,"identifiers":[ean]}]}]);
+    let page = json!({"title":"ウィザーズ・オブ・ザ・コースト(Wizards of the Coast) ダンジョンズ＆ドラゴンズ ザナサーの百科全書 D&D RPG ロールプレイングゲーム ウィザーズ・オブ・ザ・コースト C22091400",
+        "authors":[],"identifiers":[asin]});
+    for action in ["inspect", "purchase", "recordOwnership", "setWish"] {
+        let result = request(action, page.clone(), books.clone());
+        assert_eq!(result["ownership"], "undetermined");
+        assert_eq!(
+            result["decision"],
+            json!({"kind":"chooseBook","bookIds":["guide"],"newBook":action != "inspect"})
+        );
+    }
+    let selected = |choice| decide("recordOwnership", page.clone(), books.clone(), Some(choice));
+    assert_eq!(
+        selected(json!({"bookId":"guide"}))["decision"]["kind"],
+        "chooseEdition"
+    );
+    assert_eq!(
+        selected(json!({"bookId":"new"}))["decision"]["kind"],
+        "createBook"
+    );
+    let confirmed = selected(json!({"bookId":"guide","editionId":"ja"}));
+    let added = &confirmed["decision"]["editionPatch"]["identifiers"];
+    assert_eq!(added, &json!([asin]));
+    books[0]["editions"][0]["identifiers"] = json!([ean, added[0]]);
+    for product in [page, json!({"identifiers":[ean]})] {
+        let result = request("inspect", product, books.clone());
+        assert_eq!(result["ownership"], "sameEdition");
+        assert_eq!(result["editionId"], "ja");
+    }
+}
+
+#[test]
+fn listing_candidates_use_the_same_subtitle_and_edition_rules_as_book_titles() {
+    let mut books = catalog();
+    books[0]["title"] = json!("設計入門 : 実践編");
+    books[0]["authors"] = json!([]);
+    for title in [
+        "技術社 設計入門 : 実践編 ABC123",
+        "技術社 設計入門 第2版 - 実践編 ABC123",
+    ] {
+        let page =
+            json!({"title":title,"identifiers":[{"kind":"amazonAsin","value":"B0ABCDEF12"}]});
+        let result = request("inspect", page, books.clone());
+        assert_eq!(result["ownership"], "undetermined", "{title}");
+        assert_eq!(result["decision"]["bookIds"], json!(["book"]));
+    }
+    books[0]["title"] = json!("技術社 設計入門 第2版 : 実践編 ABC123");
+    books[0]["editions"][0]["identifiers"] = json!([{"kind":"amazonAsin","value":"B0ABCDEF12"}]);
+    let page =
+        json!({"title":"設計入門 : 実践編","identifiers":[{"kind":"ean","value":"4901234567894"}]});
+    assert_eq!(request("inspect", page, books)["ownership"], "undetermined");
+}
+
+#[test]
+fn a_barcode_listing_can_find_a_title_registered_with_an_amazon_model_number() {
+    let mut books = catalog();
+    books[0]["title"] = json!("技術社 設計 入門 ABC123");
+    books[0]["authors"] = json!([]);
+    books[0]["editions"][0]["identifiers"] = json!([{"kind":"amazonAsin","value":"B0ABCDEF12"}]);
+    let page = json!({"title":"設計入門","identifiers":[{"kind":"ean","value":"4901234567894"}]});
+    let proposed = request("setWish", page.clone(), books.clone());
+    assert_eq!(proposed["ownership"], "undetermined");
+    assert_eq!(
+        proposed["decision"],
+        json!({"kind":"chooseBook","bookIds":["book"],"newBook":true})
+    );
+    books[0]["editions"][0]["archivedAt"] = json!("2025-01-01");
+    assert_eq!(request("inspect", page, books)["ownership"], "unowned");
+}
+
+#[test]
+fn a_missing_author_only_suggests_active_candidates_and_never_beats_a_known_code() {
+    let mut books = catalog();
+    let mut other = books[0].clone();
+    other["id"] = json!("other");
+    other["editions"] = json!([]);
+    let mut hidden = other.clone();
+    hidden["id"] = json!("hidden");
+    hidden["archivedAt"] = json!("2026-01-01");
+    books.as_array_mut().expect("books").extend([other, hidden]);
+    let mut page = json!({"title":"設計 入門","isbns":["9780262033848"]});
+    assert_eq!(
+        request("inspect", page.clone(), books.clone())["decision"]["bookIds"],
+        json!(["book", "other"])
+    );
+    page["authors"] = json!(["別人"]);
+    assert_eq!(
+        request("inspect", page.clone(), books.clone())["ownership"],
+        "unowned"
+    );
+    books[0]["authors"] = json!([]);
+    assert_eq!(
+        request("inspect", page.clone(), books.clone())["decision"]["bookIds"],
+        json!(["book"])
+    );
+    page["isbns"] = json!(["9780306406157"]);
+    assert_eq!(request("inspect", page, books)["ownership"], "sameEdition");
+}
+
+#[test]
+fn a_store_listing_is_not_a_substring_search_for_a_volume_or_similar_title() {
+    let mut books = catalog();
+    books[0]["title"] = json!("設計入門 上");
+    for title in ["設計入門 下", "設計入門 上級", "新設計入門 上", "設計入門"]
+    {
+        let page =
+            json!({"title":title,"identifiers":[{"kind":"amazonAsin","value":"B0ABCDEF12"}]});
+        assert_eq!(
+            request("inspect", page, books.clone())["ownership"],
+            "unowned",
+            "{title}"
+        );
+    }
+}
+
+#[test]
 fn magazine_and_legacy_book_codes_never_identify_a_book() {
     let mut books = catalog();
     books[0]["editions"][0]["identifiers"] = json!([

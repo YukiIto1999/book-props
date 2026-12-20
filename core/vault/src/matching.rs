@@ -7,8 +7,8 @@ use crate::identity::{
     title_key,
 };
 use crate::model::{
-    Action, Book, CatalogRequest, Decision, Edition, EditionIdentifier, EditionPatch, Outcome,
-    Ownership, Product, Selection, SeriesEntry,
+    Action, Book, CatalogRequest, Decision, Edition, EditionIdentifier, EditionPatch,
+    IdentifierKind, Outcome, Ownership, Product, Selection, SeriesEntry,
 };
 
 /// The product's ISBNs and other identifiers in canonical form, and the keys they name editions
@@ -100,13 +100,12 @@ pub(crate) fn evaluate(request: &CatalogRequest, product: &Product) -> Outcome {
 }
 
 /// Only this candidate's active editions can explain a series appended to a store title.
-fn same_title(book: &Book, product: &Product, key: &str) -> bool {
-    let stored = title_key(&book.title);
+fn same_title(book: &Book, product: &Product, key: &str, stored: &str) -> bool {
     if stored == key {
         return true;
     }
     !stored.is_empty()
-        && key.starts_with(&stored)
+        && key.starts_with(stored)
         && book
             .editions
             .iter()
@@ -114,6 +113,55 @@ fn same_title(book: &Book, product: &Product, key: &str) -> bool {
             .flat_map(|edition| &edition.series)
             .filter_map(|series| before_known_series(&product.title, &series.name))
             .any(|title| title_key(title) == stored)
+}
+
+/// A listing may surround a complete title with a brand and a model number. This is only
+/// evidence for asking the user, never for identifying a book or changing an edition.
+fn contains_title(listing: &str, key: &str) -> bool {
+    let mut starts = listing.split_whitespace();
+    while let Some(first) = starts.next() {
+        let Some(mut rest) = key.strip_prefix(first) else {
+            continue;
+        };
+        for word in starts.clone() {
+            let Some(next) = rest.strip_prefix(word) else {
+                break;
+            };
+            rest = next;
+        }
+        if rest.is_empty() {
+            return true;
+        }
+    }
+    false
+}
+
+fn has_asin(identifiers: &[EditionIdentifier]) -> bool {
+    identifiers
+        .iter()
+        .any(|id| id.kind == IdentifierKind::AmazonAsin)
+}
+
+fn title_candidates(books: &[Book], product: &Product, key: &str, has_author: bool) -> Vec<String> {
+    let listing =
+        has_asin(&product.identifiers).then(|| crate::identity::listing_words(&product.title));
+    books
+        .iter()
+        .filter(|book| book.archived_at.is_none() && (!has_author || book.authors.is_empty()))
+        .filter(|book| {
+            let stored = title_key(&book.title);
+            same_title(book, product, key, &stored)
+                || listing
+                    .as_ref()
+                    .is_some_and(|name| contains_title(name, &stored))
+                || (book
+                    .editions
+                    .iter()
+                    .any(|edition| edition.archived_at.is_none() && has_asin(&edition.identifiers))
+                    && contains_title(&crate::identity::listing_words(&book.title), key))
+        })
+        .map(|book| book.id.clone())
+        .collect()
 }
 
 /// A direct reference identifies the book, but rules out the edition that cites it: the cited
@@ -169,7 +217,8 @@ fn locate_book<'a>(
     let named_books = || {
         visible_books().filter(|book| {
             named
-                && same_title(book, product, &title)
+                && !book.authors.is_empty()
+                && same_title(book, product, &title, &title_key(&book.title))
                 && same_authors(
                     (&book.authors, &book.author_roles),
                     (&product.authors, &product.roles),
@@ -195,6 +244,15 @@ fn locate_book<'a>(
             book_ids: unarchived_ids([first, second].into_iter().chain(matches)),
             new_book: creates_book(action),
         });
+    }
+    if first.is_none() && !title.is_empty() {
+        let book_ids = title_candidates(books, product, &title, named);
+        if !book_ids.is_empty() {
+            return Err(Decision::ChooseBook {
+                book_ids,
+                new_book: creates_book(action),
+            });
+        }
     }
     Ok(first)
 }

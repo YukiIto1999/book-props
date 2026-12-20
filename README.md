@@ -9,6 +9,7 @@ Keep your books in Obsidian, one note per book, and see on bookstore pages wheth
 - One Markdown note per book. A revised edition counts as a separate edition; print and digital copies with the same content count as one edition. You can own the first edition and want the second, or want both.
 - Register and edit books, browse and filter your shelf, move editions between books, archive and restore records, and import or export JSON, all from Obsidian commands.
 - Look up bibliographic data by ISBN or title in the National Diet Library Search, or from a supported product page.
+- Register books without an ISBN. Record and search for JAN/EAN, Amazon ASIN, Japanese magazine codes and legacy Japanese book codes by edition. Magazine and legacy codes alone do not identify an edition.
 - On supported product pages (Amazon.co.jp, Rakuten Books, VALUE BOOKS, BOOKOFF Online), the extension shows whether you own or want the edition on the page and lists other editions separately. From its popup you can record a purchase or a wish, or open the note in Obsidian.
 
 The interface is in Japanese.
@@ -62,7 +63,7 @@ Wishes saved without an edition in earlier versions appear as **欲しい（版�
 - **Connection to the browser extension.** The plugin listens only on `127.0.0.1` and accepts the extension on the same computer. Book data travels inside TLS 1.3. Book Props has no server of its own.
 - **Files outside the vault.** The connection folder `~/Book Props/<vault name>/` holds the local address, an opaque identifier of the books folder, the current TLS trust anchor, and one-time pairing proofs. It holds no books, keys, or session tokens, and is deleted when you unpair or change the books folder. Moving an edition between books keeps a recovery copy of the moved edition in `%LOCALAPPDATA%\BookProps\edition-moves\` on Windows or `$XDG_DATA_HOME/BookProps/edition-moves/` on Linux (`~/.local/share` when unset).
 - **External program.** On Windows, the plugin runs the built-in Windows PowerShell to check that only your account can write to the connection folder.
-- **Browser extension.** After you agree in its settings, the extension reads the page address and the book's title, authors, ISBN, edition label, publisher, publication date, and cover image address on supported product pages. The page address stays inside the extension; the book details go only to Obsidian on the same computer. See the [privacy policy](PRIVACY.md).
+- **Browser extension.** After you agree in its settings, the extension checks whether a supported product page describes a book. It sends book details and identifiers only to Obsidian on the same computer, never the page address or description. See the [privacy policy](PRIVACY.md).
 
 Book Props has no telemetry, ads, accounts, or payments.
 

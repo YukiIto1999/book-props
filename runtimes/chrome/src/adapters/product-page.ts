@@ -1,19 +1,6 @@
-import { extractProduct, siteOf } from "@book-props/book-products";
+import { extractProduct, productParts, siteOf } from "@book-props/book-products";
 import { product } from "@book-props/vault-contract";
 import type { PageChanges, ProductPage } from "../extension/page-watch.ts";
-
-// Watch the same parts of the page the site's extractor uses, not every redraw or our own toast.
-function productParts(url: string): string | undefined {
-  switch (siteOf(url)) {
-    case "amazon":
-      return '#productTitle, #bylineInfo, #detailBullets_feature_div, [id^="rpi-attribute-book_details"]';
-    case "rakuten":
-      return 'h1[itemprop="name"], li.productInfo';
-    case "valuebooks":
-    case "bookoff":
-      return 'script[type="application/ld+json"], link[rel~="canonical"], .productInformation__title, .productDetail__table';
-  }
-}
 
 // Mutation targets and children belong to the content script's own document.
 const isElement = (node: Node): node is Element => node instanceof Element;
@@ -59,6 +46,7 @@ export const productPage: ProductPage = {
 /** Calls `changed` when the page navigates within itself or redraws its product details, until stopped. */
 export const watchProductPage: PageChanges = (changed) => {
   let lastUrl = location.href;
+  // Watch the same parts of the page the site's extractor uses, not every redraw or our own toast.
   let parts = productParts(lastUrl);
   const navigated = () => {
     lastUrl = location.href;

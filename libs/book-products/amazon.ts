@@ -9,8 +9,9 @@ import {
   type ProductEvidence,
 } from "./page-text.ts";
 
-/** The parts of an Amazon product page the extractor reads. */
-export const amazonParts =
+import { querySearch, type Store } from "./store.ts";
+
+const amazonParts =
   '#productTitle, #bylineInfo, #detailBullets_feature_div, [id^="rpi-attribute-"], #prodDetails, #productDetails_feature_div, #wayfinding-breadcrumbs_feature_div, #nav-subnav, #productDescription, #feature-bullets, #bookDescription_feature_div, #ASIN';
 
 function rowLabel(text?: string | null): string | undefined {
@@ -41,12 +42,17 @@ function bookCategory(doc: Document): boolean {
   return department === "books" || department === "english-books" || top === "本" || top === "洋書";
 }
 
-function pageAsin(doc: Document, url: string): string | undefined {
-  const input = doc.querySelector("input#ASIN")?.getAttribute("value")?.trim();
-  return input || /\/(?:dp|gp\/product)\/([A-Z0-9]{10})(?:\/|$)/.exec(new URL(url).pathname)?.[1];
-}
+export const amazon: Store = {
+  name: "Amazon",
+  url: "https://www.amazon.co.jp/",
+  patterns: ["https://www.amazon.co.jp/*dp/*", "https://www.amazon.co.jp/*gp/product/*"],
+  product: /\/(?:dp|gp\/product)\/([A-Z0-9]{10})(?:\/|$)/,
+  parts: { selector: amazonParts },
+  search: querySearch("s", "k"),
+  extract,
+};
 
-export function amazon(doc: Document, url: string): ProductEvidence | undefined {
+function extract(doc: Document, page: URL, id: string): ProductEvidence | undefined {
   const name = clean(doc.querySelector("#productTitle")?.textContent);
   const title = name && titleEvidence(name);
   if (!title) return undefined;
@@ -70,7 +76,7 @@ export function amazon(doc: Document, url: string): ProductEvidence | undefined 
       "",
     );
   const codes = amazonBook({
-    asin: pageAsin(doc, url),
+    asin: doc.querySelector("input#ASIN")?.getAttribute("value")?.trim() || id,
     rows: [
       ...[field("isbn13"), field("isbn10")].flatMap((isbn): Row[] =>
         isbn ? [["ISBN", isbn]] : [],
@@ -97,7 +103,7 @@ export function amazon(doc: Document, url: string): ProductEvidence | undefined 
     ...optionalField("publishedOn", date(field("publication_date"))),
     ...optionalField(
       "cover",
-      httpsImage(doc.querySelector("#imgBlkFront,#landingImage")?.getAttribute("src"), url),
+      httpsImage(doc.querySelector("#imgBlkFront,#landingImage")?.getAttribute("src"), page.href),
     ),
   };
 }

@@ -1,4 +1,4 @@
-import { siteOf } from "@book-props/book-products";
+import { siteOf, sites } from "@book-props/book-products";
 
 const checkMenuId = "book-props-check";
 
@@ -9,14 +9,7 @@ export function offerRecheck(recheck: (tabId: number, pageUrl: string) => Promis
       id: checkMenuId,
       title: "Book Props: 所有と購入希望を再確認",
       contexts: ["page"],
-      documentUrlPatterns: [
-        "https://www.amazon.co.jp/*dp/*",
-        "https://www.amazon.co.jp/*gp/product/*",
-        "https://books.rakuten.co.jp/rb/*",
-        "https://www.valuebooks.jp/*/bp/*",
-        "https://shopping.bookoff.co.jp/used/*",
-        "https://shopping.bookoff.co.jp/new/*",
-      ],
+      documentUrlPatterns: sites.flatMap((site) => site.patterns),
     });
   });
   chrome.contextMenus.onClicked.addListener((clicked, tab) => {

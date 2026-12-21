@@ -1,14 +1,19 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mainBook } from "../../../libs/book-products/schema-book.ts";
+import { bookoff, mainBook, valuebooks } from "../../../libs/book-products/schema-book.ts";
+import { productOf } from "../../../libs/book-products/store.ts";
 
 const page = "https://shopping.bookoff.co.jp/used/123?source=list";
 const other = { "@type": "Book", name: "関連本", url: "/used/456" };
 const book = { "@type": ["Book", "Product"], name: "本編", isbn: "9784101010014" };
 
 function select(url, entries, canonical) {
+  const link = new URL(url);
+  const store = [bookoff, valuebooks].find((site) => productOf(site, link));
   return mainBook(
-    url,
+    store,
+    link,
+    productOf(store, link),
     entries.map((entry) => ({ textContent: JSON.stringify(entry) })),
     canonical,
   );
@@ -47,6 +52,11 @@ void test("a page URL may be in an ID or an inverse mainEntityOfPage link", () =
   assert.deepEqual(select(page, [identified, other]), identified);
   assert.deepEqual(select(page, [primary, { ...other, url: "/used/123" }]), primary);
   assert.equal(select(page, [{ ...book, "@id": other.url }]), undefined);
+  const foreign = { ...book, "@id": "https://www.valuebooks.jp/bp/VS123" };
+  assert.equal(
+    select(page, [{ "@type": "WebPage", mainEntity: foreign["@id"] }, foreign]),
+    undefined,
+  );
   assert.equal(select(page, [{ ...book, "@id": "#recommendation" }]), undefined);
   const pageDeclaringAnotherProduct = { "@type": "WebPage", mainEntity: { "@id": other.url } };
   assert.equal(

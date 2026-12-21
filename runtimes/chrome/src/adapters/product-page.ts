@@ -1,4 +1,4 @@
-import { extractProduct, productParts, siteOf } from "@book-props/book-products";
+import { extractProduct, productParts } from "@book-props/book-products";
 import { product } from "@book-props/vault-contract";
 import type { PageChanges, ProductPage } from "../extension/page-watch.ts";
 
@@ -48,27 +48,28 @@ export const watchProductPage: PageChanges = (changed) => {
   let lastUrl = location.href;
   // Watch the same parts of the page the site's extractor uses, not every redraw or our own toast.
   let parts = productParts(lastUrl);
-  const navigated = () => {
-    lastUrl = location.href;
-    parts = productParts(lastUrl);
-    changed();
-  };
   const watch = new MutationObserver((events) => {
     if (location.href !== lastUrl) return navigated();
-    const selector = parts;
+    const selector = parts?.selector;
     if (selector && events.some((event) => changesProduct(event, selector))) changed();
   });
-  // JSON-LD often lives in the head. Text.data changes target a Text node, not the script.
-  const site = siteOf(lastUrl);
-  const observeMetadata = site === "bookoff" || site === "valuebooks";
-  watch.observe(document, {
-    childList: true,
-    characterData: true,
-    subtree: true,
-    ...(observeMetadata
-      ? { attributeFilter: ["href", "type", "rel"], attributeOldValue: true }
-      : {}),
-  });
+  const observe = () => {
+    const attributes = parts?.attributes;
+    watch.observe(document, {
+      childList: true,
+      characterData: true,
+      subtree: true,
+      ...(attributes ? { attributeFilter: [...attributes], attributeOldValue: true } : {}),
+    });
+  };
+  function navigated() {
+    lastUrl = location.href;
+    const previousAttributes = parts?.attributes;
+    parts = productParts(lastUrl);
+    if (parts?.attributes !== previousAttributes) observe();
+    changed();
+  }
+  observe();
   window.addEventListener("popstate", navigated);
   return () => {
     watch.disconnect();

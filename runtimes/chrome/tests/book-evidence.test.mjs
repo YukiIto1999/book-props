@@ -2,6 +2,23 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { Codes } from "../../../libs/book-products/codes.ts";
 import { amazonBook, rakutenBook } from "../../../libs/book-products/evidence.ts";
+import { titleEvidence } from "../../../libs/book-products/page-text.ts";
+
+void test("presentation annotations neither hide a revision nor supply one", () => {
+  for (const title of [
+    "設計入門 第2版［固定版］ 実践編",
+    "設計入門 第2版（リフロー版） 実践編",
+    "設計入門 第2版 実践編 文庫版",
+    "設計入門 第2版 実践編",
+  ]) {
+    assert.deepEqual(titleEvidence(title), { title: "設計入門 実践編", label: "第2版" });
+    assert.equal(titleEvidence(title, "第3版"), undefined);
+  }
+  assert.deepEqual(titleEvidence("設計入門 (上)", "電子版"), { title: "設計入門 (上)" });
+  for (const title of ["設計入門［発展編］", "設計入門 新装合本版", "電子版の作り方"]) {
+    assert.deepEqual(titleEvidence(title), { title });
+  }
+});
 
 // An Amazon page that says nothing about being a book; each test adds what its page shows.
 const page = (facts) => ({

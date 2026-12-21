@@ -1,12 +1,10 @@
-import type { EditionIdentifier } from "./codes.ts";
+import type { BookCodes } from "./codes.ts";
 
-// Evidence read from a store page. Callers validate it against their own wire schema.
-export type ProductEvidence = {
-  title?: string;
+// A recognized book has a title, but may have neither authors nor numbers.
+export type ProductEvidence = BookCodes & {
+  title: string;
   label?: string;
-  authors?: string[];
-  isbns?: string[];
-  identifiers?: EditionIdentifier[];
+  authors: string[];
   publisher?: string;
   publishedOn?: string;
   cover?: string;
@@ -83,6 +81,15 @@ export function date(value?: string): string | undefined {
     : undefined;
 }
 
+// A layout or binding annotation can touch an edition statement. Remove only
+// complete annotations, never arbitrary words ending in 版 or a volume number.
+const presentation = "固定(?:レイアウト)?版|リフロー版|電子(?:書籍)?版|紙版|文庫版|単行本版";
+const presentationNote = new RegExp(
+  `[（(［\\[【〔](?:${presentation})[）)］\\]】〕]|\\s+(?:${presentation})$`,
+  "gu",
+);
+const presentationOnly = new RegExp(`^(?:${presentation})$`, "u");
+
 const editionWord =
   "改訂新版|増補改訂版|改訂増補版|新装改訂版|新装版|改訂版|増補版|新版|初版|(?:改訂)?第?[０-９0-9一二三四五六七八九十]+版";
 const editionInTitle = new RegExp(
@@ -104,21 +111,26 @@ export function titleEvidence(
 ): { title: string; label?: string } | undefined {
   let label: string | undefined;
   for (const value of Array.isArray(stated) ? stated : [stated]) {
-    const text = typeof value === "string" ? clean(value) : undefined;
-    if (!text || /^(?:不明|なし|指定なし|N\/A|[-ー—]+)$/iu.test(text)) continue;
+    const text =
+      typeof value === "string" ? clean(value.replace(presentationNote, " ")) : undefined;
+    if (
+      !text ||
+      presentationOnly.test(text) ||
+      /^(?:不明|なし|指定なし|N\/A|[-ー—]+)$/iu.test(text)
+    )
+      continue;
     if (label && editionKey(label) !== editionKey(text)) return undefined;
     label = text;
   }
   let conflict = false;
-  const stripped = input.replace(
-    editionInTitle,
-    (_, word: string | undefined, bracketed: string) => {
+  const stripped = input
+    .replace(presentationNote, " ")
+    .replace(editionInTitle, (_, word: string | undefined, bracketed: string) => {
       const token = word ?? bracketed;
       if (label && editionKey(label) !== editionKey(token)) conflict = true;
       label ??= token;
       return "";
-    },
-  );
+    });
   if (conflict) return undefined;
   const title = stripped === input ? input : clean(stripped);
   return title ? { title, ...optionalField("label", label) } : undefined;

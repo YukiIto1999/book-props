@@ -102,6 +102,8 @@ class Feed {
   item(source: string): NdlItem | undefined {
     const [title] = this.texts(source, dc, "title");
     if (!title) return undefined;
+    const [volume] = this.texts(source, dcndl, "volume");
+    const [partTitle] = this.texts(source, dcndl, "volumeTitle");
     const creators = this.texts(source, dc, "creator");
     const [author] = this.texts(source, undefined, "author");
     // <author> lists the catalogue forms, then the responsibility statement.
@@ -115,6 +117,8 @@ class Feed {
       .map(({ inner }) => decode(inner).trim());
     const record: CatalogueRecord = {
       title,
+      ...optionalField("volume", volume),
+      ...optionalField("partTitle", partTitle),
       creators,
       ...optionalField("statement", statement),
       publishers: this.texts(source, dc, "publisher"),

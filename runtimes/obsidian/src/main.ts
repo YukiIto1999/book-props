@@ -74,7 +74,12 @@ export default class BookProps extends Plugin {
   /** 書籍フォルダの本を扱う目録を、Vaultのファイルと起動済みのcoreで組み立てる。 */
   private openCatalog(folder: string, { core, notes, sources }: Runtime): Catalog {
     const files = new VaultFiles(this.app, folder, this.fileVersion);
-    const catalog = new Catalog(files, core, notes, sources);
+    const catalog = new Catalog(files, core, notes, sources, ({ path, title, incoming }) => {
+      new Notice(
+        `巻次または部編名が異なるため、書名は変更しませんでした。\n本ページ：${title}\n国立国会図書館サーチ：${incoming}\n${path}`,
+        10000,
+      );
+    });
     catalog.bibliography.setAutomaticPredecessors(this.automaticPredecessors);
     return catalog;
   }

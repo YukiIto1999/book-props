@@ -283,6 +283,8 @@ fn new_book(
     NewBook {
         id: id.to_owned(),
         title: trim(&product.title).to_owned(),
+        volume: product.volume.clone(),
+        part_title: product.part_title.clone(),
         authors: product.authors.clone(),
         wanted: false,
         editions: vec![edition],

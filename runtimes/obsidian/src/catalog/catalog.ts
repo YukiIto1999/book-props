@@ -3,8 +3,8 @@ import type { BookRecord } from "../adapters/note-format/book-record.ts";
 import type { NoteFormat } from "../adapters/note-format/note-format.ts";
 import type { Action, BookOptions, CatalogCore, IsbnList, Outcome } from "../core/catalog-core.ts";
 import { optionalField } from "../shared/optional-field.ts";
-import { LibraryLookups } from "./bibliography.ts";
-import type { BookContext } from "./book-change.ts";
+import { LibraryLookups, type TitleConflict } from "./bibliography.ts";
+import type { BookContext, Serial } from "./book-change.ts";
 import { missingMoveCopies, settledShelf, type MissingCopy } from "./edition-recovery.ts";
 import { importNotes, maintainBooks, type ImportResult } from "./maintenance.ts";
 import { manageBooks, type Management, type ManagementResult } from "./management.ts";
@@ -36,6 +36,8 @@ export type Product = Readonly<
   WireProduct & {
     purchasedOn?: string;
     purchasedFrom?: string;
+    volume?: string;
+    partTitle?: string;
     series?: string;
     classification?: string;
   }
@@ -79,23 +81,22 @@ export class Catalog {
   /** 本の読書状態と読了日の記録。 */
   readonly reading: ReadingRecords;
 
-  constructor(files: BookFiles, core: CatalogCore, notes: NoteFormat, library: BibliographyLookup) {
+  constructor(
+    files: BookFiles,
+    core: CatalogCore,
+    notes: NoteFormat,
+    library: BibliographyLookup,
+    onTitleConflict?: (conflict: TitleConflict) => void,
+  ) {
     this.core = core;
     const rules = new CatalogRules(core, notes);
     this.context = { files, notes, rules, active: () => this.accepting };
     this.inspections = new InspectionIndex(this.context);
     this.portable = new PortableLibrary(core, notes);
-    this.bibliography = new LibraryLookups(this.context, library, (work) => this.serial(work));
-    this.noteNames = new NoteNames(this.context, (work) => this.serial(work));
-    this.reading = new ReadingRecords(this.context, (work) => this.serial(work));
-  }
-
-  private get files(): BookFiles {
-    return this.context.files;
-  }
-
-  private get rules(): CatalogRules {
-    return this.context.rules;
+    const serial: Serial = (work) => this.serial(work);
+    this.bibliography = new LibraryLookups(this.context, library, serial, onTitleConflict);
+    this.noteNames = new NoteNames(this.context, serial);
+    this.reading = new ReadingRecords(this.context, serial);
   }
 
   async entries(): Promise<StoredBook[]> {
@@ -107,14 +108,14 @@ export class Catalog {
   }
   /** 一冊の本に、どの管理の操作を勧めるか。 */
   bookOptions(entries: readonly StoredBook[], bookId: string): BookOptions {
-    return this.rules.options(entries, bookId);
+    return this.context.rules.options(entries, bookId);
   }
   shelf(): Promise<{ entries: StoredBook[]; moving: boolean }> {
     return this.serial(async () => {
       if (!this.accepting) throw new Refuse("unavailable");
-      const versions = this.files.versions();
+      const versions = this.context.files.versions();
       const entries = await readEntries(this.context, versions.keys());
-      assertUnchanged(versions, this.files.versions());
+      assertUnchanged(versions, this.context.files.versions());
       return settledShelf(this.context, entries);
     });
   }
@@ -133,12 +134,12 @@ export class Catalog {
   }
 
   normalizeIsbns(isbns: readonly string[]): IsbnList {
-    return this.rules.normalizeIsbns(isbns);
+    return this.context.rules.normalizeIsbns(isbns);
   }
 
   /** 人が書いた実在する日付をYYYY-MM-DDにする。実在しない日付なら`undefined`。 */
   calendarDate(value: string): string | undefined {
-    return this.rules.calendarDate(value);
+    return this.context.rules.calendarDate(value);
   }
 
   async reconcile(operation: Operation, signal?: AbortSignal): Promise<Result> {
@@ -147,14 +148,14 @@ export class Catalog {
       this.halted(signal) ||
       operation.action !== "purchase" ||
       !purchase ||
-      !this.rules.admits(operation)
+      !this.context.rules.admits(operation)
     )
       return { kind: "unknown" };
     try {
       const { value: entries } = await readCatalog(this.context, signal);
       const hash = await inputHash(operation);
       if (this.halted(signal)) return { kind: "unknown" };
-      return this.rules.reconcile(purchase, hash, entries);
+      return this.context.rules.reconcile(purchase, hash, entries);
     } catch {
       return { kind: "unknown" };
     }
@@ -173,10 +174,10 @@ export class Catalog {
   exportLibrary(): Promise<string> {
     return this.serial(async () => {
       if (!this.accepting) throw new Refuse("unavailable");
-      const { value: markdown } = await readStable(this.files, async (versions) => {
+      const { value: markdown } = await readStable(this.context.files, async (versions) => {
         const entries = await readEntries(this.context, versions.keys());
         if (hasPendingMove(entries)) throw new Refuse("conflict");
-        return Promise.all(entries.map(({ path }) => this.files.read(path)));
+        return Promise.all(entries.map(({ path }) => this.context.files.read(path)));
       });
       return this.portable.encode(markdown);
     });
@@ -223,7 +224,7 @@ export class Catalog {
   private async run(operation: Operation, signal?: AbortSignal): Promise<Result> {
     const progress: WriteProgress = { started: false };
     try {
-      if (this.halted(signal) || !this.rules.admits(operation)) return { kind: "notSaved" };
+      if (this.halted(signal) || !this.context.rules.admits(operation)) return { kind: "notSaved" };
       const hash = operation.purchase && (await inputHash(operation));
       const step = await this.prepare({ operation, signal, hash });
       if (step.kind !== "write") return step;
@@ -265,7 +266,7 @@ export class Catalog {
       newBookId: crypto.randomUUID(),
       newEditionId: crypto.randomUUID(),
     };
-    const plan = this.rules.plan(operation, entries, hash, stamp);
+    const plan = this.context.rules.plan(operation, entries, hash, stamp);
     if (plan.kind === "observed" && operation.action === "inspect") {
       const path = entries.find(({ book }) => book.id === plan.outcome.bookId)?.path;
       return { ...plan, path };
@@ -282,7 +283,7 @@ export class Catalog {
     if (this.halted(signal)) return { kind: "notSaved" };
     const { value: fresh, versions } = await readCatalog(this.context, signal);
     const commit = { ...planned, now: Date.now() };
-    const plan = this.rules.plan(operation, fresh, hash, commit);
+    const plan = this.context.rules.plan(operation, fresh, hash, commit);
     if (plan.kind !== "write") return plan;
     if (this.halted(signal)) return { kind: "notSaved" };
     const target = plan.newBook ? undefined : fresh.find(({ book }) => book.id === plan.bookId);
@@ -303,15 +304,15 @@ export class Catalog {
     if (this.halted(step.signal)) throw new Refuse("notSaved");
     const { target, plan } = step;
     const fileName = plan.newBook && (await noteNaming(plan.newBook.title, plan.bookId));
-    assertUnchanged(step.versions, this.files.versions(), target?.path, target?.path);
+    assertUnchanged(step.versions, this.context.files.versions(), target?.path, target?.path);
     if (plan.newBook && fileName) {
       const raw = this.context.notes.create(newBookRecord(plan.newBook, plan.pendingLookup));
       progress.change = plan.change;
       progress.started = true;
-      return this.files.create(fileName, raw);
+      return this.context.files.create(fileName, raw);
     }
     if (!target) throw new Refuse("conflict");
-    return this.files.process(target.path, (raw, currentPath) =>
+    return this.context.files.process(target.path, (raw, currentPath) =>
       this.applyUpdate(step, progress, raw, currentPath),
     );
   }
@@ -325,15 +326,15 @@ export class Catalog {
   ): string {
     const { bookId } = step.plan;
     if (this.halted(step.signal)) throw new Refuse("notSaved");
-    if (!this.files.canUpdate(currentPath, raw)) throw new Refuse("unavailable");
+    if (!this.context.files.canUpdate(currentPath, raw)) throw new Refuse("unavailable");
     const latest = readEntry(this.context.notes, currentPath, raw);
     if (latest?.id !== bookId) throw new Refuse("conflict");
     const updated = step.fresh.map((entry) =>
       entry.book.id === bookId ? { path: currentPath, book: latest } : entry,
     );
-    const verified = this.rules.plan(step.operation, updated, step.hash, step.commit);
+    const verified = this.context.rules.plan(step.operation, updated, step.hash, step.commit);
     if (verified.kind !== "write" || verified.newBook) throw new Refuse("conflict");
-    assertUnchanged(step.versions, this.files.versions(), step.target?.path, currentPath);
+    assertUnchanged(step.versions, this.context.files.versions(), step.target?.path, currentPath);
     const written = this.context.notes.writeUpdate(
       raw,
       bookUpdate(verified.change, verified.pendingLookup),

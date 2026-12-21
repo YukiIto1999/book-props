@@ -113,6 +113,8 @@ function catalogBook(book: BookRecord, notes: NoteFormat): Book {
   return {
     id: book.id,
     title: book.title,
+    ...optionalField("volume", book.volume),
+    ...optionalField("partTitle", book.partTitle),
     authors: [...book.authors],
     authorRoles: (book.authorRoles ?? []).map((role) => ({ ...role })),
     wanted: book.wanted,
@@ -175,6 +177,8 @@ export class CatalogRules {
     // 同じ本の別の商品の番号は照合の手掛かりにだけ渡し、版に書く`details`へ混ぜない。
     const {
       title,
+      volume,
+      partTitle,
       authors,
       isbns,
       identifiers,
@@ -189,6 +193,8 @@ export class CatalogRules {
       action,
       product: {
         ...optionalField("title", title),
+        ...optionalField("volume", volume),
+        ...optionalField("partTitle", partTitle),
         ...optionalField("authors", authors),
         ...optionalField("isbns", isbns),
         ...optionalField("identifiers", identifiers),

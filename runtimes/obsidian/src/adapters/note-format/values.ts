@@ -23,10 +23,30 @@ export function absent(node: unknown): boolean {
   return node === undefined || (isScalar(node) && node.value === null);
 }
 
+export function flag(node: unknown, field: string): boolean {
+  return isScalar(node) && typeof node.value === "boolean"
+    ? node.value
+    : unreadable(`${field} はtrueかfalseで指定してください。`);
+}
+
 export function text(node: unknown, field: string): string {
   return isScalar(node) && typeof node.value === "string" && node.value.trim() !== ""
     ? node.value
     : unreadable(`${field} は空でない文字列で指定してください。`);
+}
+
+export function optionalText(record: YAMLMap, field: string): string | undefined {
+  const node = record.get(field, true);
+  const blank = isScalar(node) && (node.value === null || node.value === "");
+  return node === undefined || blank ? undefined : text(node, field);
+}
+
+// 手入力で引用符を省いた巻次も、先頭のゼロを含めて書いたとおりに読む。
+export function readVolume(root: YAMLMap): string | undefined {
+  const node = root.get("book-volume", true);
+  return isScalar(node) && typeof node.value === "number"
+    ? node.source
+    : optionalText(root, "book-volume");
 }
 
 function isPlainScalar(value: unknown): value is string | number | boolean | null {

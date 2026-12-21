@@ -82,6 +82,25 @@ void test("初めて調べるISBNに国立国会図書館サーチが45秒かか
   );
 });
 
+void test("検索候補は書名に含まれる巻次と部編名を重ねず、個別の値も登録に渡す", async (t) => {
+  const ndl = slowNdl(t);
+  const found = bibliographySources(core).search("isbn", isbn, new AbortController().signal);
+  await settle();
+  const xml = answer
+    .toString()
+    .replace(
+      "</dc:title>",
+      " 2 : 応用編</dc:title><dcndl:volume>2</dcndl:volume><dcndl:volumeTitle>応用編</dcndl:volumeTitle>",
+    );
+  ndl.asked[0].respond(200, Buffer.from(xml));
+  const outcome = await found;
+  assert.equal(outcome.kind, "found");
+  const [candidate] = outcome.candidates;
+  assert.equal(candidate.title, "夜廻三 2 : 応用編");
+  assert.equal(candidate.volume, "2");
+  assert.equal(candidate.partTitle, "応用編");
+});
+
 void test("待っている検索は、画面を閉じると答えを待たずにやめる", async (t) => {
   const ndl = slowNdl(t);
   const closing = new AbortController();

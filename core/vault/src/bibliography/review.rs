@@ -154,8 +154,11 @@ pub fn plan_review(request: &BibliographyRequest) -> BibliographyRevision {
         .collect();
     let primary = speaking_order(book).find_map(|edition| first_record(edition, &records));
     let mut people = normalized_people(book);
-    let title = match primary {
-        Some(found) if !found.title.is_empty() => found.title.clone(),
+    let mut revision = BibliographyRevision::default();
+    match primary {
+        Some(found) if !found.title.is_empty() => {
+            super::title::reconcile(book, &book.title, Some(found), &mut revision)
+        }
         _ => {
             let series: Vec<&str> = book
                 .editions
@@ -163,7 +166,9 @@ pub fn plan_review(request: &BibliographyRequest) -> BibliographyRevision {
                 .flat_map(|edition| edition.series.iter().map(|entry| entry.name.as_str()))
                 .chain(records.values().filter_map(|found| found.series.as_deref()))
                 .collect();
-            without_series(&tidy_title(&book.title), &series).to_owned()
+            let tidied = tidy_title(&book.title);
+            let title = without_series(&tidied, &series);
+            super::title::reconcile(book, title, None, &mut revision);
         }
     };
     if let Some(found) = primary.filter(|found| !found.people.is_empty()) {
@@ -173,7 +178,6 @@ pub fn plan_review(request: &BibliographyRequest) -> BibliographyRevision {
     let author_roles = roles(&people);
     let authors_change = names != book.authors || author_roles != kept_roles(book);
     let mut revision = BibliographyRevision {
-        title: (title != book.title && !title.is_empty()).then_some(title),
         authors: authors_change.then_some(names),
         author_roles: authors_change.then_some(author_roles),
         classification: classification(book, &records),
@@ -182,7 +186,7 @@ pub fn plan_review(request: &BibliographyRequest) -> BibliographyRevision {
             .iter()
             .filter_map(|edition| revised_edition(edition, &records))
             .collect(),
-        ends_lookups: false,
+        ..revision
     };
     add_predecessors(book, &request.answers, &mut revision);
     revision

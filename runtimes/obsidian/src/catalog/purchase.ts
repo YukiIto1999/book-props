@@ -82,6 +82,8 @@ export async function inputHash(input: Operation): Promise<string> {
   ];
   if (input.selection) stable.push(input.selection.bookId, input.selection.editionId);
   if (input.product.series !== undefined) stable.push(input.product.series);
+  const { volume, partTitle } = input.product;
+  if (volume || partTitle) stable.push({ volume, partTitle });
   if (input.product.classification !== undefined) stable.push(input.product.classification);
   if (input.product.identifiers?.length)
     stable.push(input.product.identifiers.map(({ kind, value }) => [kind, value]));

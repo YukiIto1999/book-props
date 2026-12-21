@@ -67,6 +67,8 @@ export class NoteFormat {
     const source = stringify(
       {
         "book-title": book.title,
+        "book-volume": book.volume,
+        "book-part-title": book.partTitle,
         "book-authors": book.authors.length ? book.authors : undefined,
         "book-wanted": book.wanted,
         [readingStatusKey]: book.readingStatus,

@@ -84,6 +84,266 @@ fn a_referenced_work_distinguishes_identical_catalogue_titles_but_not_editions()
 }
 
 #[test]
+fn a_repeated_series_or_imprint_after_a_volume_preserves_the_print_reference() {
+    for (title, volume, part, listing, wrong) in [
+        (
+            "冒険ルールブック 1",
+            "1",
+            None,
+            "冒険ルールブック(1) 冒険ルールブック (冒険文庫)",
+            "冒険ルールブック(2) 冒険ルールブック (冒険文庫)",
+        ),
+        (
+            "冒険ルールブック Ⅱ",
+            "Ⅱ",
+            None,
+            "冒険ルールブックII 冒険ルールブック (冒険文庫)",
+            "冒険ルールブックIII 冒険ルールブック (冒険文庫)",
+        ),
+        (
+            "冒険クイズ 2",
+            "2",
+            Some("竜の城"),
+            "冒険クイズ2 竜の城 (冒険文庫)",
+            "冒険クイズ3 竜の城 (冒険文庫)",
+        ),
+    ] {
+        let books = json!([{"id":"a","title":title,"volume":volume,"partTitle":part,"authors":["山田"],"wanted":false,
+            "editions":[{"id":"copy","owned":true,"isbns":["9780306406157"]}]}]);
+        for (name, expected) in [(listing, true), (wrong, false)] {
+            let page = json!({"title":name,"authors":["山田"],"workIsbns":["9780306406157"]});
+            let found = request("inspect", page, books.clone());
+            assert_eq!(found["editionId"] == "copy", expected, "{name}: {found}");
+        }
+    }
+}
+
+#[test]
+fn volume_spelling_is_independent_of_the_edition_and_the_source() {
+    for stored in [
+        json!({"title":"設計入門","volume":"第2巻", "partTitle":"実践編"}),
+        json!({"title":"設計入門 Ⅱ : 実践編"}),
+    ] {
+        let mut books = catalog();
+        books[0]
+            .as_object_mut()
+            .unwrap()
+            .extend(stored.as_object().unwrap().clone());
+        for name in ["第2巻", "Vol.2", "VOL. 02", "Ⅱ", "II", "(2)", "第二巻"] {
+            let page =
+                json!({"title":format!("設計入門 {name} : 実践編"), "authors":["山田 太郎"]});
+            assert_eq!(
+                request("inspect", page, books.clone())["bookId"],
+                "book",
+                "{name}"
+            );
+        }
+        for name in [
+            "第3巻 : 実践編",
+            "第2版 : 実践編",
+            "Ⅱ : 理論編",
+            "Vol.20 : 実践編",
+        ] {
+            let page = json!({"title":format!("設計入門 {name}"),"authors":["山田 太郎"]});
+            assert_eq!(
+                request("inspect", page, books.clone())["bookId"],
+                Value::Null,
+                "{name}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_number_inside_a_named_volume_is_still_a_volume_marker() {
+    let mut books = catalog();
+    books[0]["volume"] = json!("総集編[7]");
+    for (title, expected) in [
+        ("設計入門 総集編[7]", json!("book")),
+        ("設計入門 総集編[8]", Value::Null),
+    ] {
+        let page = json!({"title":title, "authors":["山田 太郎"]});
+        assert_eq!(
+            request("inspect", page, books.clone())["bookId"],
+            expected,
+            "{title}"
+        );
+    }
+}
+
+#[test]
+fn uncoded_listings_reconcile_joint_credits_and_imprints_only_on_inspection() {
+    let books = json!([{"id":"a","title":"冒険の手引き (探検文庫)","authors":["山田","探検会"],"wanted":false,
+        "editions":[{"id":"copy","owned":true,"isbns":["9780306406157"],"details":{"publisher":"北社"}}]}]);
+    let mut page =
+        json!({"title":"冒険の手引き","authors":["山田と探検会"],"details":{"publisher":"北社"}});
+    assert_eq!(
+        request("inspect", page.clone(), books.clone())["editionId"],
+        "copy"
+    );
+    assert_ne!(
+        request("purchase", page.clone(), books.clone())["editionId"],
+        "copy"
+    );
+    page["details"]["publisher"] = json!("南社");
+    assert_ne!(
+        request("inspect", page.clone(), books.clone())["editionId"],
+        "copy"
+    );
+    page["details"]["publisher"] = json!("北社");
+    page["authors"] = json!(["山田と別人"]);
+    assert_eq!(request("inspect", page, books)["ownership"], "unowned");
+}
+
+#[test]
+fn omitted_embedded_part_still_requires_the_same_volume() {
+    let books = json!([{"id":"a","title":"資料事典 第17巻 索引","volume":"第17巻","partTitle":"索引","authors":["編集会"],"wanted":false,
+        "editions":[{"id":"copy","owned":true,"isbns":[]}]}]);
+    for (title, expected) in [
+        ("資料事典 (17)", true),
+        ("資料事典 (1)", false),
+        ("資料事典", false),
+        ("資料事典 (17) 補遺", false),
+    ] {
+        let page = json!({"title":title,"authors":["編集会"]});
+        assert_eq!(
+            request("inspect", page, books.clone())["bookId"] == "a",
+            expected,
+            "{title}"
+        );
+    }
+}
+
+#[test]
+fn manufacturer_and_model_can_name_a_book_but_not_a_revision() {
+    let book = json!({"id":"a","title":"冒険の世界 竜の宝物庫","authors":[],"wanted":false,
+        "editions":[{"id":"copy","owned":true,"label":"第5版","isbns":[],"details":{"publisher":"北社"}}]});
+    let page = json!({"title":"北社(North) 冒険の世界 竜の宝物庫 RPG 北社 A1234"});
+    let found = request("inspect", page.clone(), json!([book]));
+    assert_eq!(found["bookId"], "a");
+    assert_eq!(found["ownership"], "unknownEdition");
+    let mut other = book.clone();
+    other["id"] = json!("b");
+    assert_eq!(
+        request("inspect", page, json!([book, other]))["ownership"],
+        "undetermined"
+    );
+    let next = json!({"title":"北社(North) 冒険の世界 竜の宝物庫 2 RPG 北社 A1234"});
+    assert_eq!(
+        request("inspect", next, json!([book]))["ownership"],
+        "unowned"
+    );
+}
+
+#[test]
+fn revision_year_and_imprint_distinguish_a_revised_listing_from_the_original() {
+    let original = json!({"id":"old","title":"戦術の手引き","authors":["山田","佐藤"],"wanted":false,
+        "editions":[{"id":"first","owned":true,"label":"改訂前","isbns":[],"details":{"publisher":"北社"}}]});
+    let mut revised = original.clone();
+    revised["id"] = json!("new");
+    revised["editions"][0]["label"] = json!("改訂版（2020年）");
+    let mut page = json!({"title":"戦術の手引き (戦略文庫)","authors":["山田"],"label":"改訂版","details":{"publisher":"北社","publishedOn":"2020-05-01"}});
+    assert_eq!(
+        request("inspect", page.clone(), json!([original]))["ownership"],
+        "otherEdition"
+    );
+    for books in [json!([original, revised]), json!([revised, original])] {
+        let result = request("inspect", page.clone(), books);
+        assert_eq!(result["bookId"], "new");
+        assert_eq!(result["ownership"], "sameEdition");
+    }
+    page["details"]["publishedOn"] = json!("2022-05-01");
+    assert_ne!(
+        request("inspect", page, json!([revised]))["ownership"],
+        "sameEdition"
+    );
+}
+
+#[test]
+fn system_and_distributor_wrappers_do_not_prove_edition_or_hide_other_volumes() {
+    let books = json!([{"id":"a","title":"冒険RPG 海底の迷宮","authors":[],"wanted":false,
+        "editions":[{"id":"copy","owned":true,"isbns":["9780306406157"],"details":{"publisher":"北社"}}]}]);
+    for (title, expected) in [
+        ("北社 海底の迷宮 ドラゴンの世界TRPG", true),
+        ("北社 海底の迷宮 2 ドラゴンの世界TRPG", false),
+        ("南社 海底の迷宮 ドラゴンの世界TRPG", false),
+    ] {
+        let outcome = request("inspect", json!({"title":title}), books.clone());
+        assert_eq!(outcome["bookId"] == "a", expected, "{title}");
+        assert_ne!(outcome["ownership"], "sameEdition");
+    }
+    let set = json!([{"id":"s","title":"物語の世界 3冊セット","authors":["山田"],"wanted":false,
+        "editions":[{"id":"copy","owned":true,"label":"2021年版（南社発売）","isbns":[],"details":{"publisher":"北社"}}]}]);
+    for (publisher, expected) in [("南社", true), ("別社", false)] {
+        let page = json!({"title":"物語の世界 ルールブック","authors":["山田"],"details":{"publisher":publisher,"publishedOn":"2021-10-01"}});
+        let outcome = request("inspect", page, set.clone());
+        assert_eq!(outcome["bookId"] == "s", expected);
+        assert_ne!(outcome["ownership"], "sameEdition");
+    }
+}
+
+#[test]
+fn a_named_catalogue_volume_matches_its_spelling_but_not_the_base_title() {
+    let mut books = catalog();
+    books[0]["volume"] = json!("実践編");
+    for (title, expected) in [
+        ("設計入門 実践編", json!("book")),
+        ("設計入門 入門編", Value::Null),
+        ("設計入門", Value::Null),
+    ] {
+        let page = json!({"title":title, "authors":["山田 太郎"]});
+        assert_eq!(
+            request("inspect", page, books.clone())["bookId"],
+            expected,
+            "{title}"
+        );
+    }
+}
+
+#[test]
+fn a_numbered_listing_can_omit_a_catalogue_part_but_not_change_it() {
+    let mut books = catalog();
+    books[0]["title"] = json!("設計入門 2");
+    books[0]["volume"] = json!("2");
+    books[0]["partTitle"] = json!("実践編");
+    for (title, expected) in [
+        ("設計入門 2", json!("book")),
+        ("設計入門 第2巻", json!("book")),
+        ("設計入門", Value::Null),
+        ("設計入門 3", Value::Null),
+        ("設計入門 2 : 理論編", Value::Null),
+    ] {
+        let page = json!({"title":title, "authors":["山田 太郎"]});
+        assert_eq!(
+            request("inspect", page, books.clone())["bookId"],
+            expected,
+            "{title}"
+        );
+    }
+}
+
+#[test]
+fn recording_a_volume_already_in_the_title_keeps_the_same_identifier_free_match() {
+    for (title, volume) in [
+        ("物語 RED", "RED"),
+        ("物語 : 霧の城 : 上", "上"),
+        ("ルールブック2 (文庫)", "2"),
+        ("物語 Vol.04(特典付き)", "Vol.04"),
+    ] {
+        let mut books = catalog();
+        books[0]["title"] = json!(title);
+        books[0]["volume"] = json!(volume);
+        let page = json!({"title":title,"authors":["山田 太郎"]});
+        assert_eq!(request("inspect", page, books)["bookId"], "book", "{title}");
+    }
+    let mut books = catalog();
+    books[0]["title"] = json!("1Q84");
+    books[0]["volume"] = json!("1");
+    let page = json!({"title":"1Q84","authors":["山田 太郎"]});
+    assert_eq!(request("inspect", page, books)["bookId"], Value::Null);
+}
+
+#[test]
 fn references_neither_override_volume_numbers_nor_replace_the_products_own_identifier() {
     let mut books = catalog();
     let mut page = json!({"title":"設計入門 10","authors":["山田太郎"],"workIsbns":["0306406152"]});
@@ -841,6 +1101,12 @@ fn supporting_credits_alone_only_suggest_a_book_even_when_the_titles_match() {
 #[test]
 fn a_store_listing_is_not_a_substring_search_for_a_volume_or_similar_title() {
     let mut books = catalog();
+    books[0]["title"] = json!("6");
+    let listing = json!({"title":"世界の事典 (6)","identifiers":[{"kind":"amazonAsin","value":"B0ABCDEF12"}]});
+    assert_eq!(
+        request("inspect", listing, books.clone())["ownership"],
+        "unowned"
+    );
     books[0]["title"] = json!("設計入門 上");
     for title in [
         "設計入門 下",

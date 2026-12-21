@@ -1,11 +1,11 @@
 //! Matching a product to a stored book and edition, and deciding the state change.
 
 mod resolution;
-use crate::bibliography::{before_known_series, name_key};
+use crate::bibliography::{before_known_series, heading_key, name_key};
 use crate::identity::{
     added_identifiers, canonical_isbns, distinct_editions, edition_number, has_author,
     identity_keys, is_isbn_key, names_revision, normalize_identifiers, normalized, same_authors,
-    same_label, title_key,
+    same_label,
 };
 use crate::model::MatchReason as R;
 use crate::model::{
@@ -114,9 +114,34 @@ pub(crate) fn evaluate(request: &CatalogRequest, product: &Product) -> Outcome {
     .outcome(reasons)
 }
 
+fn stored_key(book: &Book) -> String {
+    heading_key(
+        &book.title,
+        book.volume.as_deref(),
+        book.part_title.as_deref(),
+    )
+}
+
+fn product_key(product: &Product) -> String {
+    heading_key(
+        &product.title,
+        product.volume.as_deref(),
+        product.part_title.as_deref(),
+    )
+}
+
 /// Only this candidate's active editions can explain a series appended to a store title.
 fn same_title(book: &Book, product: &Product, key: &str, stored: &str) -> bool {
     if stored == key {
+        return true;
+    }
+    // A catalogue may supply a part name omitted by the store. Only drop
+    // that extra field if the listing still identifies the same volume.
+    if book.part_title.is_some()
+        && product.part_title.is_none()
+        && let Some(volume) = book.volume.as_deref()
+        && heading_key(&book.title, Some(volume), None) == key
+    {
         return true;
     }
     !stored.is_empty()
@@ -127,12 +152,22 @@ fn same_title(book: &Book, product: &Product, key: &str, stored: &str) -> bool {
             .filter(|edition| edition.archived_at.is_none())
             .flat_map(|edition| &edition.series)
             .filter_map(|series| before_known_series(&product.title, &series.name))
-            .any(|title| title_key(title) == stored)
+            .any(|title| {
+                heading_key(
+                    title,
+                    product.volume.as_deref(),
+                    product.part_title.as_deref(),
+                ) == stored
+            })
 }
 
 /// A listing may surround a complete title with a brand and a model number. This is only
 /// evidence for asking the user, never for identifying a book or changing an edition.
 fn contains_title(listing: &str, key: &str) -> bool {
+    // A volume or model number alone isn't an embedded book title.
+    if key.chars().all(|c| c.is_numeric()) {
+        return false;
+    }
     let mut starts = listing.split_whitespace();
     while let Some(first) = starts.next() {
         let Some(mut rest) = key.strip_prefix(first) else {
@@ -167,7 +202,8 @@ fn cites(edition: &Edition, known: impl Fn(&str) -> bool) -> bool {
 fn volume_suffix(key: &str) -> Option<(&str, &str)> {
     let number = |c: char| c.is_ascii_digit() || "ivxlcdm".contains(c);
     if let Some((stem, part)) = key.strip_suffix(')').and_then(|s| s.rsplit_once('('))
-        && (matches!(part, "上" | "中" | "下") || !part.is_empty() && part.chars().all(number))
+        && (matches!(part, "上" | "中" | "下" | "前" | "後")
+            || !part.is_empty() && part.chars().all(number))
     {
         return Some((stem, part));
     }
@@ -182,16 +218,47 @@ fn contradictory_volume(stored: &str, title: &str) -> bool {
     }
 }
 
+// Stores append a repeated series title or a parenthesized imprint. The
+// heading parser moves the volume behind those words, not before them.
+fn referenced_heading(book: &Book, stem: &str, volume: &str, title: &str) -> Option<bool> {
+    let listing_tail = |rest: &str| {
+        let note = rest.strip_prefix(stem).unwrap_or(rest);
+        note.is_empty()
+            || note.starts_with('(') && note.ends_with(')') && volume_suffix(note).is_none()
+    };
+    if let Some((main, number)) = volume_suffix(title)
+        && let Some(rest) = main.strip_prefix(stem)
+        && listing_tail(rest)
+    {
+        return Some(number == volume);
+    }
+    // A Latin numeral touching a word is not a general volume marker.
+    // The repeated stem delimits it independently here.
+    let rest = title.strip_prefix(stem)?;
+    let (roman, tail) = rest.split_once(stem)?;
+    if roman.is_empty() || !roman.chars().all(|c| "ivxlcdm".contains(c)) || !listing_tail(tail) {
+        return None;
+    }
+    Some(
+        book.volume
+            .as_deref()
+            .is_some_and(|v| crate::identity::title_key(v) == roman),
+    )
+}
+
 /// Require independent support for a work reference. The catalogue can omit a
 /// subtitle or a volume; it must not contradict a volume it actually names.
 fn corroborated(book: &Book, product: &Product, title: &str) -> bool {
-    let stored = title_key(&book.title);
+    let stored = stored_key(book);
     if stored.is_empty() {
         return false;
     }
     if let Some((stem, volume)) = volume_suffix(&stored)
         && let Some(rest) = title.strip_prefix(stem)
     {
+        if let Some(matches) = referenced_heading(book, stem, volume, title) {
+            return matches;
+        }
         let part = rest.strip_prefix('(').unwrap_or(rest);
         return part.strip_prefix(volume).is_some_and(|tail| {
             !tail.starts_with(|c: char| c.is_ascii_digit() || "ivxlcdm".contains(c))
@@ -227,7 +294,7 @@ fn locate_book<'a>(
     reasons: &mut Vec<R>,
 ) -> Result<Option<&'a Book>, Decision> {
     let inspect_only = action == Action::Inspect;
-    let title = title_key(&product.title);
+    let title = product_key(product);
     let named = !title.is_empty() && has_author(&product.authors, &product.roles);
     let publication = !title.is_empty()
         && product.details.publisher.is_some()
@@ -263,7 +330,7 @@ fn locate_book<'a>(
         visible_books().filter(|book| {
             named
                 && !book.authors.is_empty()
-                && same_title(book, product, &title, &title_key(&book.title))
+                && same_title(book, product, &title, &stored_key(book))
                 && same_authors(
                     (&book.authors, &book.author_roles),
                     (&product.authors, &product.roles),
@@ -279,7 +346,7 @@ fn locate_book<'a>(
     if let Some(book) = identified.next() {
         if identified.next().is_some()
             || contradicts_title(book)
-            || contradictory_volume(&title_key(&book.title), &title)
+            || contradictory_volume(&stored_key(book), &title)
         {
             return Err(Decision::ConflictingEvidence);
         }

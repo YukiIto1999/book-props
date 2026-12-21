@@ -13,8 +13,13 @@ import { Busy, Pacer, retryAfter, type Priority } from "./ndl-pacer.ts";
 
 const api = "https://ndlsearch.ndl.go.jp/api/opensearch";
 
-/** 書誌の候補。国立国会図書館サーチの書誌には、そのISBNのシリーズと日本十進分類法の番号を添える。 */
-type FoundProduct = Product & { series?: string; classification?: string };
+/** 登録候補。国立国会図書館サーチから得た巻次・部編名・シリーズ・分類も引き継ぐ。 */
+type FoundProduct = Product & {
+  volume?: string;
+  partTitle?: string;
+  series?: string;
+  classification?: string;
+};
 
 /**
  * 画面からの検索の進み具合。`asking`は国立国会図書館サーチに問い合わせを送ったこと、`busy`は
@@ -180,6 +185,8 @@ function candidate(rules: SourceRules, item: NdlItem): FoundProduct[] {
   return [
     {
       ...parsed.data,
+      ...optionalField("volume", described.volume),
+      ...optionalField("partTitle", described.partTitle),
       ...optionalField("series", described.series),
       ...optionalField("classification", described.classification),
     },

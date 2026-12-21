@@ -1,15 +1,17 @@
 //! Only independent observations may corroborate each other. Compare candidates by
 //! confidence bands, never by adding points for repeated names, codes or editions.
 use super::{
-    EditionMatch, Evidence, contains_title, creates_book, listing_words_for_book, same_title,
-    unarchived_ids,
+    EditionMatch, Evidence, contains_title, creates_book, listing_words_for_book, product_key,
+    same_title, stored_key, unarchived_ids,
 };
 use crate::bibliography::name_key;
 use crate::identity::{
-    edition_number, is_isbn_key, listing_words, normalized, same_label, title_key, writer_keys,
+    edition_number, is_isbn_key, listing_words, normalized, same_label, writer_keys,
 };
 use crate::model::{Action, Book, Decision, Edition, MatchReason as R, Product};
 use crate::text::date_key;
+
+mod uncoded;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Confidence {
@@ -210,6 +212,16 @@ impl Candidate<'_> {
 }
 
 impl Page {
+    fn credits(&self, book: &Book, uncoded: bool) -> Agreement {
+        let stored = writer_keys(&book.authors, &book.author_roles);
+        match authors(&self.writers, &stored) {
+            Agreement::Different if uncoded && uncoded::joint_credit(&self.writers, &stored) => {
+                Agreement::Partial
+            }
+            other => other,
+        }
+    }
+
     fn support(
         &self,
         book: &Book,
@@ -331,12 +343,7 @@ impl Page {
 // When neither side has numbers, compare the entire credit line, including
 // editors and supervisors. A supporting credit alone cannot identify a work.
 fn unnumbered_copy(product: &Product, page: &Page, book: &Book) -> bool {
-    if !product.isbns.is_empty()
-        || !product.identifiers.is_empty()
-        || !product.work_isbns.is_empty()
-        || !product.work_references.is_empty()
-        || product.authors.len() != book.authors.len()
-    {
+    if !uncoded::applies(product) || product.authors.len() != book.authors.len() {
         return false;
     }
     let mut editions = book.editions.iter().filter(|e| e.archived_at.is_none());
@@ -400,16 +407,26 @@ pub(super) fn resolve<'a>(
     }
     let page = Page::new(product);
     let listing = listing_words(&product.title, product.identifiers.iter());
+    let uncoded = action == Action::Inspect && uncoded::applies(product);
+    let main = uncoded.then(|| uncoded::main_key(product)).flatten();
     let mut choices = Vec::new();
     for book in books {
         let archived = book.archived_at.is_some();
         if archived && action == Action::Inspect {
             continue;
         }
-        let stored = title_key(&book.title);
-        let title = if same_title(book, product, key, &stored) {
+        let stored = stored_key(book);
+        let direct = same_title(book, product, key, &stored);
+        let omitted =
+            !direct && uncoded && product.part_title.is_none() && uncoded::numbered(book, key);
+        let alternate = !direct
+            && !omitted
+            && uncoded
+            && uncoded::alternate(book, product, key, &stored, main.as_deref());
+        let title = if direct || omitted {
             R::Title
-        } else if listing.as_ref().is_some_and(|s| contains_title(s, &stored))
+        } else if alternate
+            || listing.as_ref().is_some_and(|s| contains_title(s, &stored))
             || listing_words_for_book(book).is_some_and(|s| contains_title(&s, key))
         {
             R::ListingTitle
@@ -418,13 +435,10 @@ pub(super) fn resolve<'a>(
         } else {
             continue;
         };
-        let writers = authors(
-            &page.writers,
-            &writer_keys(&book.authors, &book.author_roles),
-        );
+        let writers = page.credits(book, uncoded);
         if writers == Agreement::Different
             || (title == R::SimilarTitle && writers != Agreement::Same)
-            || (title == R::ListingTitle && writers != Agreement::Missing)
+            || (title == R::ListingTitle && !alternate && writers != Agreement::Missing)
         {
             continue;
         }
@@ -451,7 +465,23 @@ pub(super) fn resolve<'a>(
         } else if unresolved_number(&page, book, unmatched_reference, numbered) {
             (None, Confidence::Candidate)
         } else {
-            page.support(book, title, writers, stored == key)
+            let original = page.support(book, title, writers, stored == key);
+            if uncoded
+                && (direct || omitted || alternate)
+                && original.1 == Confidence::Candidate
+                && let Some((facts, rank)) = uncoded::supports(
+                    &page,
+                    book,
+                    writers,
+                    title,
+                    key,
+                    alternate.then_some(product),
+                )
+            {
+                (Some(facts), rank)
+            } else {
+                original
+            }
         };
         choices.push((
             Candidate {
@@ -508,14 +538,22 @@ impl<'a> Evidence<'a> {
         reasons: &mut Vec<R>,
     ) -> Option<EditionMatch<'a>> {
         use Confidence::{Candidate, Strong, Supported};
-        if !self.inspect_only
-            || self.label.is_some()
-            || self.product.title.is_empty()
-            || title_key(&self.book.title) != title_key(&self.product.title)
-        {
+        if !self.inspect_only || self.product.title.is_empty() {
             return None;
         }
         let page = Page::new(self.product);
+        if let [only] = active
+            && uncoded::applies(self.product)
+            && (reasons.contains(&R::Title) || reasons.contains(&R::ListingTitle))
+            && uncoded::edition(&page, only, reasons)
+        {
+            page.compare(only).explain(reasons);
+            reasons.push(R::InferredEdition);
+            return Some(EditionMatch::Recorded(only));
+        }
+        if self.label.is_some() || stored_key(self.book) != product_key(self.product) {
+            return None;
+        }
         if let [only] = active
             && unnumbered_copy(self.product, &page, self.book)
         {

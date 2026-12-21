@@ -9,6 +9,9 @@ mod names;
 mod review;
 mod series;
 mod text;
+mod title;
+mod volume;
+pub(crate) use volume::heading_key;
 
 pub(crate) use classification::ndc_number;
 pub use classification::{ndc_classes, ndc_section, ndc_subsection};
@@ -55,8 +58,12 @@ impl Product {
             None => tidied,
         };
         let label = present(self.label.as_deref()).or_else(|| title_edition(&title));
+        let heading =
+            volume::Heading::new(title, self.volume.as_deref(), self.part_title.as_deref());
         Self {
-            title,
+            title: heading.title,
+            volume: heading.volume,
+            part_title: heading.part_title,
             authors: people.iter().map(|person| person.name.clone()).collect(),
             isbns: self.isbns.clone(),
             identifiers: self.identifiers.clone(),
@@ -92,6 +99,8 @@ impl Product {
 /// A National Diet Library record in the stored spelling.
 pub(crate) struct Described {
     pub(crate) title: String,
+    volume: Option<String>,
+    part_title: Option<String>,
     pub(crate) people: Vec<Person>,
     pub(crate) publisher: Option<String>,
     pub(crate) label: Option<String>,
@@ -129,11 +138,19 @@ fn classification(stated: &[StatedNdc]) -> Option<String> {
 }
 
 pub(crate) fn describe(record: &CatalogueRecord) -> Described {
+    let heading = volume::Heading::new(
+        tidy_title(&record.title),
+        record.volume.as_deref(),
+        record.part_title.as_deref(),
+    );
     Described {
-        title: tidy_title(&record.title),
+        title: heading.title,
+        volume: heading.volume,
+        part_title: heading.part_title,
         people: names::record_people(&record.creators, record.statement.as_deref()),
         publisher: publisher(&record.publishers),
-        label: present(record.edition.as_deref()),
+        label: present(record.edition.as_deref())
+            .or_else(|| present(record.volume.as_deref()).filter(|v| volume::is_edition(v))),
         series: record.series.iter().find_map(|name| present(Some(name))),
         classification: classification(&record.ndc),
     }
@@ -145,6 +162,8 @@ pub fn describe_record(record: &CatalogueRecord) -> DescribedRecord {
     let described = describe(record);
     DescribedRecord {
         title: described.title,
+        volume: described.volume,
+        part_title: described.part_title,
         authors: described.people.iter().map(names::entry).collect(),
         publisher: described.publisher,
         label: described.label,
@@ -185,6 +204,8 @@ mod tests {
     #[test]
     fn describes_a_record_in_the_stored_spelling() {
         let record = CatalogueRecord {
+            volume: None,
+            part_title: None,
             title: "リーダブルコード : より良いコードを書くためのシンプルで実践的なテクニック"
                 .to_owned(),
             creators: texts(&["Boswell, Dustin", "Foucher, Trevor", "角, 征典"]),
@@ -210,6 +231,8 @@ mod tests {
     #[test]
     fn takes_the_number_of_the_newest_ndc_edition() {
         let stated = |entries: &[(Option<u32>, &str)]| CatalogueRecord {
+            volume: None,
+            part_title: None,
             title: "十戒".to_owned(),
             creators: Vec::new(),
             statement: None,
@@ -246,6 +269,8 @@ mod tests {
     #[test]
     fn normalises_a_product_from_a_store() {
         let product = Product {
+            volume: None,
+            part_title: None,
             title: "はじめての言語ゲーム (講談社現代新書 2004)".to_owned(),
             authors: texts(&["島田 浩二（翻訳）", "トレバ-・フォシェ"]),
             isbns: texts(&["9784062880046"]),

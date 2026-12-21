@@ -119,6 +119,8 @@ export function draftProduct(
     identifiers: _identifiers,
     label: _label,
     publisher: _publisher,
+    volume,
+    partTitle,
     workReferences,
     workIsbns,
     ...hidden
@@ -128,6 +130,8 @@ export function draftProduct(
   return {
     ...hidden,
     ...entered,
+    ...optionalField("volume", volume),
+    ...optionalField("partTitle", partTitle),
     ...optionalField("workReferences", workReferences),
     ...optionalField("workIsbns", workIsbns),
   };

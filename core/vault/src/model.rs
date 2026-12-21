@@ -68,6 +68,10 @@ pub struct Selection {
 pub struct Product {
     #[serde(default)]
     pub(crate) title: String,
+    #[tsify(optional)]
+    pub(crate) volume: Option<String>,
+    #[tsify(optional)]
+    pub(crate) part_title: Option<String>,
     #[serde(default)]
     pub(crate) authors: Vec<String>,
     #[serde(default)]
@@ -106,6 +110,10 @@ pub struct Product {
 pub struct Book {
     pub(crate) id: String,
     pub(crate) title: String,
+    #[tsify(optional)]
+    pub(crate) volume: Option<String>,
+    #[tsify(optional)]
+    pub(crate) part_title: Option<String>,
     pub(crate) authors: Vec<String>,
     /// Only a wish stored before wishes named editions. Never infer its target.
     pub(crate) wanted: bool,
@@ -554,6 +562,12 @@ pub struct WritePlan {
 pub struct NewBook {
     pub(crate) id: String,
     pub(crate) title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[tsify(optional)]
+    pub(crate) volume: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[tsify(optional)]
+    pub(crate) part_title: Option<String>,
     pub(crate) authors: Vec<String>,
     pub(crate) wanted: bool,
     pub(crate) editions: Vec<EditionWrite>,

@@ -9,17 +9,16 @@ import { assertUnchanged, CatalogChanged, Refuse } from "./purchase.ts";
 import { readCatalog, readEntry } from "./read.ts";
 
 /** 表記をそろえる案の一冊分。`raw`は案を作ったときの本ページの全文。 */
-export type Proposal = Readonly<{
-  path: string;
-  raw: string;
-  book: BookRecord;
-  revision: BibliographyRevision;
-}>;
+export type Proposal = StoredBook & Readonly<{ raw: string; revision: BibliographyRevision }>;
+
+/** 本ページに残す書名と、巻次・部編名が合わなかった図書館の書名。 */
+export type TitleConflict = Readonly<{ path: string; title: string; incoming: string }>;
 
 /** 問い合わせ先は別々に選ぶ。指定しない限り、Vaultの外には問い合わせない。 */
 type ReviewSources = Readonly<{ library?: boolean; predecessors?: boolean; path?: string }>;
 export type Proposals = Readonly<{
   proposals: Proposal[];
+  titleConflicts: TitleConflict[];
   failedLookups: number;
   failedPredecessors: number;
   conflictingPredecessors: string[];
@@ -30,6 +29,8 @@ export type RevisionResult = Readonly<{ applied: number; changed: number; failed
 function changes(revision: BibliographyRevision): boolean {
   return (
     revision.title !== undefined ||
+    revision.volume !== undefined ||
+    revision.partTitle !== undefined ||
     revision.authors !== undefined ||
     revision.classification !== undefined ||
     revision.editions.length > 0 ||
@@ -82,11 +83,18 @@ export class LibraryLookups {
   private readonly context: BookContext;
   private readonly lookup: BibliographyLookup;
   private readonly serial: Serial;
+  private readonly onTitleConflict: ((conflict: TitleConflict) => void) | undefined;
 
-  constructor(context: BookContext, lookup: BibliographyLookup, serial: Serial) {
+  constructor(
+    context: BookContext,
+    lookup: BibliographyLookup,
+    serial: Serial,
+    onTitleConflict?: (conflict: TitleConflict) => void,
+  ) {
     this.context = context;
     this.lookup = lookup;
     this.serial = serial;
+    this.onTitleConflict = onTitleConflict;
   }
 
   /** 照会を待つ本を探して書き換える。実行中なら、終わった後にもう一度探す。 */
@@ -188,10 +196,11 @@ export class LibraryLookups {
     }
   }
 
-  private async write({ path, book }: StoredBook, answers: LookupAnswer[]): Promise<string> {
+  private async write({ path, book }: StoredBook, answers: LookupAnswer[]): Promise<void> {
     const { files, notes, rules } = this.context;
     const check = await filterAnswers(this.context, book.id, answers);
-    return files.process(path, (raw, currentPath) => {
+    let conflict: TitleConflict | undefined;
+    await files.process(path, (raw, currentPath) => {
       if (!this.context.active() || !files.canUpdate(currentPath, raw))
         throw new Refuse("unavailable");
       const latest = notes.readScoped(raw);
@@ -204,8 +213,11 @@ export class LibraryLookups {
       if (check) assertUnchanged(check.versions, files.versions(), path, currentPath);
       const plan = rules.enrichment(latest, answers);
       if (plan.kind !== "write") throw new Refuse("conflict");
+      const incoming = plan.revision.titleConflict;
+      if (incoming !== undefined) conflict = { path: currentPath, title: latest.title, incoming };
       return notes.reviseBibliography(raw, plan.revision);
     });
+    if (conflict && this.context.active()) this.onTitleConflict?.(conflict);
   }
 }
 
@@ -263,6 +275,7 @@ async function proposeRevisions(
   const paths = options.path === undefined ? [...versions.keys()].sort() : [options.path];
   if (options.path !== undefined && !versions.has(options.path)) throw new Refuse("unavailable");
   const proposals: Proposal[] = [];
+  const titleConflicts: TitleConflict[] = [];
   const failures = { failedLookups: 0, failedPredecessors: 0 };
   for (const [index, path] of paths.entries()) {
     signal.throwIfAborted();
@@ -276,6 +289,8 @@ async function proposeRevisions(
     if (book) {
       const answers = await reviewAnswers(book, lookup, options, failures);
       const revision = rules.review(book, answers);
+      if (revision.titleConflict !== undefined)
+        titleConflicts.push({ path, title: book.title, incoming: revision.titleConflict });
       if (changes(revision)) proposals.push({ path, raw, book, revision });
     } else if (options.path !== undefined) throw new Refuse("unavailable");
     progress(index + 1, paths.length);
@@ -284,6 +299,7 @@ async function proposeRevisions(
   const conflictingPredecessors = await filterCitations(context, proposals);
   return {
     proposals: proposals.filter(({ revision }) => changes(revision)),
+    titleConflicts,
     conflictingPredecessors,
     ...failures,
   };

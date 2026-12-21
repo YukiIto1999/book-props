@@ -63,6 +63,209 @@ fn review(book: &Value, answers: Value) -> Value {
         serde_json::from_value(json!({"book": book, "answers": answers})).expect("decode request");
     serde_json::to_value(plan_review(&request)).expect("encode revision")
 }
+
+#[test]
+fn enrichment_and_review_keep_the_same_parts_without_duplication() {
+    for (store, catalogue, expected) in [
+        ("街（上） (文庫 7)", "街", "街(上)"),
+        ("街 (下)", "街 : 港町編", "街 (下) : 港町編"),
+        ("街 : 港町編", "街 (下)", "街 (下) : 港町編"),
+        ("街 (上) : 城内編", "街 (下) : 港町編", "街 (上) : 城内編"),
+        ("街 2 : 港町編", "街 2 : 城内編", "街 2 : 港町編"),
+        ("街 2", "街 20", "街 2"),
+        ("街 第2版", "街", "街"),
+        ("街 第5版 上", "街", "街 第5版 上"),
+        ("街 Vol.2 : 港町編", "街", "街 Vol.2 : 港町編"),
+        ("街2", "街", "街2"),
+        ("青鬼 復讐編", "青鬼 : 異形編", "青鬼 復讐編"),
+        ("街 第2巻", "街 2 : 港町編", "街 2 : 港町編"),
+        ("街（上）港町編", "街 (上)", "街(上)港町編"),
+        ("街 : 港町編 (上)", "街 : 港町編", "街 : 港町編 (上)"),
+        ("街 (前)", "街 (前) : 出発", "街 (前) : 出発"),
+        ("街 : 港町編", "街", "街 : 港町編"),
+        ("街", "街 (後) : 帰還", "街 (後) : 帰還"),
+    ] {
+        let mut product = store_product();
+        product["title"] = json!(store);
+        let mut book = stored(&plan("recordOwnership", product, json!([]), true));
+        let answers = json!([{"isbn": ISBN, "record":{"title":catalogue,"series":["文庫 ; 7"]}}]);
+        let automatic = enrich(&book, answers.clone());
+        let proposed = review(&book, answers.clone());
+        for change in [&automatic["revision"], &proposed] {
+            assert_eq!(
+                change.get("title").unwrap_or(&book["title"]),
+                expected,
+                "{store} / {catalogue}"
+            );
+        }
+        book["title"] = json!(expected);
+        assert!(review(&book, answers).get("title").is_none(), "{expected}");
+    }
+}
+
+#[test]
+fn structured_heading_survives_a_missing_part_and_reports_a_different_part() {
+    let mut product = store_product();
+    product["title"] = json!("設計入門 Vol.2 : 実践編");
+    let write = plan("recordOwnership", product, json!([]), true);
+    assert_eq!(write["newBook"]["volume"], "Vol.2");
+    assert_eq!(write["newBook"]["partTitle"], "実践編");
+    let mut book = stored(&write);
+    book["volume"] = json!("Vol.2");
+    book["partTitle"] = json!("実践編");
+    for (volume, part, incoming) in [
+        ("Ⅱ", "理論編", "設計入門 Ⅱ : 理論編"),
+        ("3", "実践編", "設計入門 3 : 実践編"),
+    ] {
+        let answers =
+            json!([{"isbn":ISBN,"record":{"title":"設計入門","volume":volume,"partTitle":part}}]);
+        let auto = enrich(&book, answers.clone());
+        for revision in [&auto["revision"], &review(&book, answers)] {
+            assert_eq!(revision["titleConflict"], incoming);
+            for key in ["title", "volume", "partTitle"] {
+                assert!(revision.get(key).is_none());
+            }
+        }
+    }
+    let partial = review(
+        &book,
+        json!([{"isbn":ISBN,"record":{"title":"設計入門","volume":"第2巻"}}]),
+    );
+    assert!(partial.get("titleConflict").is_none());
+    assert!(partial.get("title").is_none());
+}
+
+#[test]
+fn composite_library_volumes_do_not_raise_false_conflicts() {
+    for (title, volume) in [
+        ("設計入門 Ⅱ : 実践編", "2 (実践編)"),
+        ("設計入門 PART II", "part 2"),
+        ("設計入門 BOOK 1 前編 : 基礎", "BOOK1前編 (基礎)"),
+    ] {
+        let mut product = store_product();
+        product["title"] = json!(title);
+        let book = stored(&plan("recordOwnership", product, json!([]), true));
+        let revision = review(
+            &book,
+            json!([{"isbn":ISBN,"record":{"title":format!("設計入門. {volume}"),"volume":volume}}]),
+        );
+        assert!(revision.get("titleConflict").is_none(), "{revision}");
+    }
+}
+
+#[test]
+fn series_numbers_annotations_and_common_subtitles_are_not_volume_fields() {
+    for (name, volume, part) in [
+        (
+            "伝承 : 美術館の収蔵品 (326) (別冊美術 日本のこころ)",
+            None,
+            None,
+        ),
+        ("冒険 (ゲーム別冊 (02))", None, None),
+        ("冒険 (文庫 42)", None, None),
+        ("神話 : 検定公式テキスト 2", None, None),
+        ("冒険 シナリオ集3 港町", None, None),
+        ("物語 (下) 共通の副題 (文庫 7-12)", Some("下"), None),
+        (
+            "物語(下) 共通の副題 (冒険ブック 7-12 ガイド)",
+            Some("下"),
+            None,
+        ),
+        ("自然解体新書 2", Some("2"), None),
+        ("物語 第2巻 (文庫 12)", Some("第2巻"), None),
+        ("教科書《実践編》[最新版]", None, Some("実践編")),
+        ("図録 Vol.04(特典 : 小冊子)", Some("Vol.04"), None),
+        ("冒険ルールブック2 (文庫)", Some("2"), None),
+        ("冒険3 港町", Some("3"), Some("港町")),
+        ("冒険 : 港町〜 2", Some("2"), Some("港町")),
+        ("CASE FILE #1 港町", Some("#1"), Some("港町")),
+        ("冒険 : 港町 : 下", Some("下"), None),
+    ] {
+        let mut product = store_product();
+        product["title"] = json!(name);
+        let book = &plan("recordOwnership", product, json!([]), true)["newBook"];
+        assert_eq!(book["volume"], json!(volume), "{name}");
+        assert_eq!(book["partTitle"], json!(part), "{name}");
+    }
+}
+
+#[test]
+fn catalogue_fields_do_not_duplicate_a_part_or_reinterpret_an_edition() {
+    for (title, volume, expected) in [
+        ("冒険 復讐編", "復讐編", Some("復讐編")),
+        ("冒険 壱", "1", Some("壱")),
+        ("冒険 弐", "2", Some("弐")),
+        ("冒険 2018〜2023", "2018-2023", Some("2018-2023")),
+        (
+            "冒険 令和05年 春期・秋期",
+            "令和05年〈春期〉〈秋期〉",
+            Some("令和05年〈春期〉〈秋期〉"),
+        ),
+        ("冒険 2025年版", "2025年版", None),
+    ] {
+        let mut product = store_product();
+        product["title"] = json!(title);
+        let mut book = stored(&plan("recordOwnership", product, json!([]), true));
+        let answers = json!([{"isbn":ISBN,"record":{"title":"冒険","volume":volume}}]);
+        let changes = review(&book, answers.clone());
+        assert_eq!(changes["volume"], json!(expected), "{title}: {changes}");
+        assert!(changes.get("partTitle").is_none(), "{title}: {changes}");
+        book["volume"] = json!(if title.contains('年') || title.contains('〜') {
+            title.strip_prefix("冒険 ")
+        } else {
+            expected
+        });
+        let again = review(&book, answers);
+        assert!(again.get("titleConflict").is_none(), "{title}: {again}");
+    }
+}
+
+#[test]
+fn a_collection_title_and_equivalent_year_range_are_not_appended_again() {
+    let mut product = store_product();
+    product["title"] = json!("Design Digest 総集編 2018〜2023");
+    let mut book = stored(&plan("recordOwnership", product, json!([]), true));
+    book["volume"] = json!("2018〜2023");
+    let answers =
+        json!([{"isbn":ISBN,"record":{"title":"Design Digest総集編","volume":"2018-2023"}}]);
+    let change = review(&book, answers);
+    assert!(change.get("partTitle").is_none(), "{change}");
+    assert!(change.get("title").is_none(), "{change}");
+}
+
+#[test]
+fn a_shared_catalogue_subtitle_is_not_a_part_name_of_the_first_volume() {
+    let mut product = store_product();
+    product["title"] = json!("冒険 第1巻");
+    let book = stored(&plan("recordOwnership", product, json!([]), true));
+    let answers = json!([{"isbn":ISBN,"record":{"title":"冒険 : シナリオガイド"}}]);
+    for change in [
+        &review(&book, answers.clone()),
+        &enrich(&book, answers)["revision"],
+    ] {
+        assert!(change.get("title").is_none());
+        assert!(change.get("partTitle").is_none());
+    }
+}
+
+#[test]
+fn a_number_in_a_name_or_edition_is_not_a_volume() {
+    for name in [
+        "Java SE 11 Silver 問題集",
+        "Detective X Case File",
+        "HTML5",
+        "1Q84",
+        "入門 第2版",
+        "図録 2024",
+        "夜廻(よまわり)三",
+    ] {
+        let mut product = store_product();
+        product["title"] = json!(name);
+        let write = plan("recordOwnership", product, json!([]), true);
+        assert!(write["newBook"].get("volume").is_none(), "{name}");
+    }
+}
+
 #[test]
 fn a_product_is_written_in_the_stored_spelling() {
     let planned = plan("recordOwnership", store_product(), json!([]), false);

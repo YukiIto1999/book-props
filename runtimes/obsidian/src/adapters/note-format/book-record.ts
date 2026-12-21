@@ -58,6 +58,8 @@ export type CustomField = Readonly<{ name: string }> &
 export type BookRecord = Readonly<{
   id: string;
   title: string;
+  volume?: string;
+  partTitle?: string;
   authors: readonly string[];
   authorRoles?: readonly AuthorRole[];
   tags?: readonly string[];

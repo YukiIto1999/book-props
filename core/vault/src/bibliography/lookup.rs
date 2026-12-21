@@ -207,10 +207,17 @@ fn revise_book(
     revision: &mut BibliographyRevision,
 ) {
     match field {
-        Written::Title { value }
-            if book.title == *value && !found.title.is_empty() && found.title != book.title =>
-        {
-            revision.title = Some(found.title.clone());
+        Written::Title { value } if book.title == *value && !found.title.is_empty() => {
+            let prior = revision.title.take();
+            super::title::reconcile(
+                book,
+                prior.as_deref().unwrap_or(value),
+                Some(found),
+                revision,
+            );
+            if revision.title_conflict.is_some() {
+                revision.title = prior;
+            }
         }
         Written::Authors { people }
             if current_people(book) == *people

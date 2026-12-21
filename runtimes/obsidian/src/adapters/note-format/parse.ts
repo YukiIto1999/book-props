@@ -17,7 +17,16 @@ import { readIdentifiers } from "./identifiers.ts";
 import { finishedOnKey, readingStatusKey } from "./reading.ts";
 import type { Frontmatter } from "./edit.ts";
 import { BookNoteError, unreadable } from "./error.ts";
-import { absent, decodeCustomFields, plainMap, seq, text } from "./values.ts";
+import {
+  absent,
+  decodeCustomFields,
+  flag,
+  optionalText,
+  readVolume,
+  plainMap,
+  seq,
+  text,
+} from "./values.ts";
 
 /**
  * 本ページの書式が使うcoreの規則。保存済みのISBNが正規のISBN-13か、ISBN以外の識別子が正しい形式かを
@@ -72,18 +81,6 @@ export function map(node: unknown, field: string): YAMLMap {
 function readId(node: unknown, field: string): string {
   const value = text(node, field);
   return uuid.test(value) ? value : unreadable(`${field} のIDを読み取れません。`);
-}
-
-function optionalText(record: YAMLMap, field: string): string | undefined {
-  const node = record.get(field, true);
-  const blank = isScalar(node) && (node.value === null || node.value === "");
-  return node === undefined || blank ? undefined : text(node, field);
-}
-
-function flag(node: unknown, field: string): boolean {
-  return isScalar(node) && typeof node.value === "boolean"
-    ? node.value
-    : unreadable(`${field} はtrueかfalseで指定してください。`);
 }
 
 function texts(record: YAMLMap, field: string): string[] {
@@ -305,6 +302,8 @@ function readBook(
   return {
     id: bookId,
     title: text(root.get("book-title", true), "書名"),
+    ...optionalField("volume", readVolume(root)),
+    ...optionalField("partTitle", optionalText(root, "book-part-title")),
     authors: texts(root, "book-authors"),
     authorRoles: readAuthorRoles(managed),
     tags,

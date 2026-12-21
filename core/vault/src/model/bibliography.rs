@@ -45,6 +45,10 @@ pub struct Predecessor {
 #[serde(rename_all = "camelCase")]
 pub struct CatalogueRecord {
     pub(crate) title: String,
+    #[tsify(optional)]
+    pub(crate) volume: Option<String>,
+    #[tsify(optional)]
+    pub(crate) part_title: Option<String>,
     /// The catalogue forms of the creators, such as `Boswell, Dustin`.
     #[serde(default)]
     pub(crate) creators: Vec<String>,
@@ -83,6 +87,12 @@ pub struct StatedNdc {
 #[serde(rename_all = "camelCase")]
 pub struct DescribedRecord {
     pub(crate) title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[tsify(optional)]
+    pub(crate) volume: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[tsify(optional)]
+    pub(crate) part_title: Option<String>,
     pub(crate) authors: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[tsify(optional)]
@@ -165,6 +175,15 @@ pub struct BibliographyRevision {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[tsify(optional)]
     pub(crate) title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[tsify(optional)]
+    pub(crate) volume: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[tsify(optional)]
+    pub(crate) part_title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[tsify(optional)]
+    pub(crate) title_conflict: Option<String>,
     /// The author list and the roles kept beside it; both change together.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[tsify(optional)]

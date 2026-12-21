@@ -42,6 +42,8 @@ export interface ShelfRecord {
 export interface NewBook {
     id: string;
     title: string;
+    volume?: string;
+    partTitle?: string;
     authors: string[];
     wanted: boolean;
     editions: EditionWrite[];
@@ -56,6 +58,8 @@ export interface NewBook {
 export interface Book {
     id: string;
     title: string;
+    volume?: string;
+    partTitle?: string;
     authors: string[];
     /**
      * Only a wish stored before wishes named editions. Never infer its target.
@@ -220,6 +224,8 @@ export interface PresentNote {
  */
 export interface DescribedRecord {
     title: string;
+    volume?: string;
+    partTitle?: string;
     authors: string[];
     publisher?: string;
     label?: string;
@@ -329,6 +335,8 @@ export interface EditionIdentifier {
  */
 export interface Product {
     title?: string;
+    volume?: string;
+    partTitle?: string;
     authors?: string[];
     isbns?: string[];
     /**
@@ -477,6 +485,8 @@ export interface StatedNdc {
  */
 export interface CatalogueRecord {
     title: string;
+    volume?: string;
+    partTitle?: string;
     /**
      * The catalogue forms of the creators, such as `Boswell, Dustin`.
      */
@@ -562,6 +572,9 @@ export type MoveStage = "keepCopy" | "markMove" | "resume" | "copyEdition" | "re
  */
 export interface BibliographyRevision {
     title?: string;
+    volume?: string;
+    partTitle?: string;
+    titleConflict?: string;
     /**
      * The author list and the roles kept beside it; both change together.
      */

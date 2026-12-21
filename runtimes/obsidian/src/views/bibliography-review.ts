@@ -25,6 +25,10 @@ function seriesText(series: readonly Readonly<{ isbn: string; name: string }>[] 
 function revisionLines(book: BookRecord, revision: BibliographyRevision): string[] {
   const lines: string[] = [];
   if (revision.title !== undefined) lines.push(`書名：${book.title} → ${revision.title}`);
+  if (revision.volume !== undefined)
+    lines.push(`巻次：${book.volume ?? "なし"} → ${revision.volume}`);
+  if (revision.partTitle !== undefined)
+    lines.push(`部編名：${book.partTitle ?? "なし"} → ${revision.partTitle}`);
   if (revision.authors !== undefined) {
     const before = people(book.authors, book.authorRoles);
     lines.push(`著者：${before} → ${people(revision.authors, revision.authorRoles)}`);
@@ -164,10 +168,14 @@ export class BibliographyReview extends Modal {
     }
   }
 
-  private renderProposals(
-    { proposals, failedLookups, failedPredecessors, conflictingPredecessors }: Proposals,
-    library: boolean,
-  ): void {
+  private renderProposals(review: Proposals, library: boolean): void {
+    const {
+      proposals,
+      titleConflicts,
+      failedLookups,
+      failedPredecessors,
+      conflictingPredecessors,
+    } = review;
     const content = this.contentEl;
     content.empty();
     const failed = [
@@ -181,14 +189,22 @@ export class BibliographyReview extends Modal {
         ? `旧版のISBN ${conflictingPredecessors.join("、")} は複数の本を指すため、案から外しました。「本・版を管理」で版の所属を確認してください。`
         : "",
     ].join("");
-    if (!proposals.length) {
-      content.createEl("p", { text: `書き換えの案はありません。${failed}` });
-      return;
+    if (titleConflicts.length) {
+      content.createEl("p", {
+        text: "巻次または部編名が異なるため、次の本の書名は変更しません。",
+      });
+      for (const { path, title, incoming } of titleConflicts) {
+        const row = new Setting(content).setName(path);
+        row.descEl.createDiv({ text: `本ページ：${title}` });
+        row.descEl.createDiv({ text: `国立国会図書館サーチ：${incoming}` });
+      }
     }
-    content.createEl("p", {
-      text: `${proposals.length}冊に書き換えの案があります。書き換える本を選んでください。${failed}`,
-    });
-    if (library) mountNdlCredit(content);
+    const summary = proposals.length
+      ? `${proposals.length}冊に書き換えの案があります。書き換える本を選んでください。`
+      : "書き換えの案はありません。";
+    content.createEl("p", { text: summary + failed });
+    if (library && (proposals.length || titleConflicts.length)) mountNdlCredit(content);
+    if (!proposals.length) return;
     const chosen = new Set(proposals);
     for (const proposal of proposals) {
       const row = new Setting(content).setName(`${proposal.book.title}（${proposal.path}）`);

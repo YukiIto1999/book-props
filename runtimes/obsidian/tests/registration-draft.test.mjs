@@ -49,6 +49,23 @@ void test("書誌を選んだ後に入力を別の本へ書き換えると、元
   assert.equal(edition.cover, undefined);
 });
 
+void test("巻次と部編名は登録時に保存し、同じISBNでも書名を直したら引き継がない", async () => {
+  const { catalog, notes } = scope();
+  const details = { ...fetched, title: "設計入門 2 : 実践編", volume: "2", partTitle: "実践編" };
+  const values = inputValues(details);
+  const edited = draftProduct(details, { ...values, title: "設計入門 3" }, [], catalog);
+  assert.equal(Object.hasOwn(edited, "volume"), false);
+  assert.equal(Object.hasOwn(edited, "partTitle"), false);
+  const selected = draftProduct(details, values, [], catalog);
+  const outcome = await catalog.execute({ action: "purchase", product: selected, purchase: key() });
+  assert.equal(outcome.kind, "saved");
+  const [raw] = notes.values();
+  const { book } = readBookNote(raw);
+  assert.equal(book.title, details.title);
+  assert.equal(book.volume, details.volume);
+  assert.equal(book.partTitle, details.partTitle);
+});
+
 void test("同じISBNのまま出版社を直すと、元の書誌の出版日と表紙も既存の版の空欄を補う", async () => {
   const notes = await purchase(original, { publisher: "新潮社" });
   const [edition] = readBookNote(notes.get(row)).book.editions;

@@ -35,6 +35,8 @@ export function revisionEdits(
   const { header, root, managed, editions, book } = note;
   const edits = fieldEdits(header, root, {
     "book-title": revision.title,
+    "book-volume": revision.volume,
+    "book-part-title": revision.partTitle,
     "book-authors": revision.authors,
   });
   edits.push(...setOrDrop(header, managed, "author-roles", rolesValue(revision)));
@@ -75,6 +77,8 @@ export function confirmsRevision(saved: BookRecord, revision: BibliographyRevisi
   return (
     editionsSaved &&
     (revision.title === undefined || saved.title === revision.title) &&
+    (revision.volume === undefined || saved.volume === revision.volume) &&
+    (revision.partTitle === undefined || saved.partTitle === revision.partTitle) &&
     (revision.authors === undefined || same(saved.authors, revision.authors)) &&
     (revision.authorRoles === undefined || same(roles, revision.authorRoles)) &&
     (!revision.endsLookups || saved.pendingLookup === undefined) &&

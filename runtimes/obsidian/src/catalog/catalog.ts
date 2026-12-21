@@ -21,6 +21,7 @@ import {
   type Write,
   type WriteProgress,
 } from "./purchase.ts";
+import { InspectionIndex } from "./inspection.ts";
 import { readCatalog, readEntries, readEntry, readFailure, readStable } from "./read.ts";
 import { ReadingRecords } from "./reading-records.ts";
 import { bookUpdate, newBookRecord } from "./book-write.ts";
@@ -66,6 +67,7 @@ type Request = Pick<Write, "operation" | "signal" | "hash">;
 export class Catalog {
   private tail: Promise<unknown> = Promise.resolve();
   private accepting = true;
+  private readonly inspections: InspectionIndex;
 
   private readonly core: CatalogCore;
   private readonly context: BookContext;
@@ -81,6 +83,7 @@ export class Catalog {
     this.core = core;
     const rules = new CatalogRules(core, notes);
     this.context = { files, notes, rules, active: () => this.accepting };
+    this.inspections = new InspectionIndex(this.context);
     this.portable = new PortableLibrary(core, notes);
     this.bibliography = new LibraryLookups(this.context, library, (work) => this.serial(work));
     this.noteNames = new NoteNames(this.context, (work) => this.serial(work));
@@ -121,14 +124,8 @@ export class Catalog {
     return { query: ShelfQuery.open(this.core, entries), moving };
   }
 
-  async preview(operation: Operation): Promise<Result> {
-    try {
-      const entries = await this.entries();
-      if (!this.accepting || hasPendingMove(entries)) return { kind: "unavailable" };
-      return { kind: "observed", outcome: this.rules.inspect(operation, entries) };
-    } catch (error: unknown) {
-      return readFailure(error) ?? { kind: "unavailable" };
-    }
+  preview(operation: Operation): Promise<Result> {
+    return this.inspections.preview(operation);
   }
 
   validIdentifiers(identifiers: readonly EditionIdentifier[]): boolean {
@@ -258,7 +255,10 @@ export class Catalog {
   /** 判定を二度読み、変わっていなければ書き込む内容を決める。書き込まない場合は結果を返す。 */
   private async prepare(request: Request): Promise<Result | Write> {
     const { operation, signal, hash } = request;
-    const { value: entries } = await readCatalog(this.context, signal);
+    const entries =
+      operation.action === "inspect"
+        ? await this.inspections.entries(signal)
+        : (await readCatalog(this.context, signal)).value;
     if (this.halted(signal)) return { kind: "notSaved" };
     const stamp: Stamp = {
       now: Date.now(),

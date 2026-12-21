@@ -37,6 +37,19 @@ void test("a purchase whose reply is lost stays unknown and blocks another purch
   assert.equal(said.at(-1), statusLabel({ kind: "unavailable" }, true));
 });
 
+void test("the first available product is checked without waiting for a redraw", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const shown = [];
+  const watch = new PageWatch(
+    { url: () => productUrl, product: () => book },
+    { consented: async () => true, check: async () => observed, unmark: async () => {} },
+    { show: (text) => shown.push(text), clear: () => {} },
+    () => () => {},
+  );
+  await watch.refresh();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(shown, [statusLabel(observed, false)]);
+});
 void test("a product page shows an answer only while it still shows the page that asked", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const first = "https://www.amazon.co.jp/dp/4000000000";

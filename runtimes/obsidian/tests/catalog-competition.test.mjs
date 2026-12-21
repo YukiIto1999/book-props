@@ -1,10 +1,51 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { product, key, row, original, scope } from "./catalog-fixture.mjs";
+import { first, product, key, row, original, scope } from "./catalog-fixture.mjs";
 import { notes as noteFormat } from "./core.mjs";
 
 const createBookNote = (book) => noteFormat.create(book);
 const readBookNote = (raw) => noteFormat.read(raw);
+
+void test("inspection reuses unchanged notes but follows edits, moves, duplicate IDs and removal", async () => {
+  const { catalog, notes, files } = scope(original);
+  const inspect = { action: "inspect", product: first };
+  const read = files.read;
+  const reads = [];
+  files.read = async (path) => {
+    reads.push(path);
+    return read(path);
+  };
+  const moved = "Books/moved.md";
+  notes.set("Books/log.md", "plain text");
+  assert.equal((await catalog.preview(inspect)).outcome.ownership, "sameEdition");
+  reads.length = 0;
+  assert.equal((await catalog.execute(inspect)).outcome.ownership, "sameEdition");
+  assert.deepEqual(reads, []);
+  const book = readBookNote(original).book;
+  book.editions[0].owned = false;
+  notes.set(row, createBookNote(book));
+  assert.equal((await catalog.execute(inspect)).outcome.ownership, "unowned");
+  assert.deepEqual(reads, [row]);
+  notes.set(moved, original);
+  assert.equal((await catalog.execute(inspect)).kind, "unavailable");
+  notes.delete(row);
+  assert.equal((await catalog.execute(inspect)).path, moved);
+  notes.delete(moved);
+  assert.equal((await catalog.preview(inspect)).outcome.bookId, null);
+});
+
+void test("a change during a cold inspection cannot leave an obsolete book in the cache", async () => {
+  const { catalog, notes, files } = scope(original);
+  const inspect = { action: "inspect", product: first };
+  const read = files.read;
+  files.read = async (path) => {
+    const raw = await read(path);
+    notes.delete(path);
+    return raw;
+  };
+  assert.equal((await catalog.execute(inspect)).outcome.bookId, null);
+  assert.equal((await catalog.preview(inspect)).outcome.bookId, null);
+});
 
 void test("an edition that appears on another page before the write is rejected without changing either page", async () => {
   const { files, notes, catalog } = scope(original);

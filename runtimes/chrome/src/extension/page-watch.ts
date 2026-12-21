@@ -69,7 +69,8 @@ export class PageWatch {
     this.reading = given;
     if (given) {
       this.stopWatching = this.changes(this.schedule);
-      this.schedule();
+      // The initial page is already available. Coalesce only subsequent redraws.
+      void this.lookup();
       return;
     }
     this.stopWatching();

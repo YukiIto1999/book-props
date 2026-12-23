@@ -405,9 +405,14 @@ impl Edition {
     }
 }
 
+/// The number an edition statement gives: `初版`, `第3版`, `改訂第3版`, `三版`, or in English
+/// `2nd edition` or `the second edition`.
 pub(crate) fn edition_number(label: &str) -> Option<u32> {
-    if matches!(label, "初版" | "first edition") {
+    if label == "初版" {
         return Some(1);
+    }
+    if let Some(number) = english_edition(label) {
+        return Some(number);
     }
     let label = label.strip_prefix("改訂").unwrap_or(label).trim_start();
     let number = label
@@ -433,6 +438,30 @@ pub(crate) fn edition_number(label: &str) -> Option<u32> {
     }
 }
 
+/// The number an English statement in lower case gives, as `2nd edition` or `the second edition`.
+fn english_edition(label: &str) -> Option<u32> {
+    const ORDINALS: [&str; 10] = [
+        "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth",
+        "tenth",
+    ];
+    let mut words = label.split_whitespace().peekable();
+    words.next_if_eq(&"the");
+    let ordinal = words.next()?;
+    if words.next() != Some("edition") || words.next().is_some() {
+        return None;
+    }
+    if let Some(at) = ORDINALS.iter().position(|word| *word == ordinal) {
+        return u32::try_from(at + 1).ok();
+    }
+    let number = ["st", "nd", "rd", "th"]
+        .iter()
+        .find_map(|suffix| ordinal.strip_suffix(suffix))?;
+    (!number.is_empty() && number.bytes().all(|digit| digit.is_ascii_digit()))
+        .then(|| number.parse().ok())
+        .flatten()
+        .filter(|number| *number > 0)
+}
+
 pub(crate) fn same_label(left: &str, right: &str) -> bool {
     // A Japanese listing may omit the language qualifier. Preserve every
     // other qualifier, including other languages and special editions.
@@ -440,7 +469,27 @@ pub(crate) fn same_label(left: &str, right: &str) -> bool {
     left == right || number(left).is_some_and(|n| number(right) == Some(n))
 }
 
-/// Whether a label names an edition after the first: a number above one, or a word such as `新版`.
+/// Words that revise an edition without numbering it.
+const REVISIONS: [&str; 8] = [
+    "新版",
+    "改訂新版",
+    "改訂版",
+    "増補改訂版",
+    "改訂増補版",
+    "増補版",
+    "新装改訂版",
+    "補訂版",
+];
+
+/// The number of the edition a statement revises, as 4 for `第4版補訂版`.
+fn revised_number(label: &str) -> Option<u32> {
+    REVISIONS
+        .iter()
+        .find_map(|revision| edition_number(label.strip_suffix(revision)?.trim_end()))
+}
+
+/// Whether a label names an edition after the first: a number above one, a word such as `新版`,
+/// or a numbered edition and its revision, as `第4版補訂版`.
 pub(crate) fn names_revision(label: &str) -> bool {
     // A publication year qualifies a revision; it does not number it.
     let label = label
@@ -450,20 +499,28 @@ pub(crate) fn names_revision(label: &str) -> bool {
         .map_or(label, |(name, _)| name.trim_end());
     label.ends_with("追加収録")
         || edition_number(label).is_some_and(|number| number > 1)
-        || matches!(
-            label,
-            "新版" | "改訂新版" | "改訂版" | "増補改訂版" | "改訂増補版" | "増補版" | "新装改訂版"
-        )
+        || REVISIONS.contains(&label)
+        || revised_number(label).is_some()
 }
 
-/// Whether two labels surely name different editions: two different numbers, or the first
-/// edition and one after it. Two revisions without numbers, such as `新版` and `改訂版`, may be one.
+/// Whether two labels surely name different editions: two different numbers, a revision of one
+/// numbered edition and another, as `第4版補訂版` and `第5版`, the first edition and one after
+/// it, or an edition and its revision, as `第4版` and `第4版補訂版`. Two revisions without
+/// numbers, such as `新版` and `改訂版`, may be one.
 pub(crate) fn distinct_editions(left: &str, right: &str) -> bool {
     let first = edition_number(left);
     let second = edition_number(right);
-    matches!((first, second), (Some(a), Some(b)) if a != b)
+    let numbered = |label: &str| edition_number(label).or_else(|| revised_number(label));
+    let revises = |earlier: &str, later: &str| {
+        later
+            .strip_prefix(earlier)
+            .is_some_and(|rest| names_revision(rest.trim_start()))
+    };
+    matches!((numbered(left), numbered(right)), (Some(a), Some(b)) if a != b)
         || (first == Some(1) || left == "改訂前") && names_revision(right)
         || (second == Some(1) || right == "改訂前") && names_revision(left)
+        || revises(left, right)
+        || revises(right, left)
 }
 
 #[cfg(test)]
@@ -512,6 +569,17 @@ mod tests {
     }
 
     #[test]
+    fn an_english_statement_numbers_an_edition_as_a_japanese_one_does() {
+        assert!(same_label("2nd edition", "第2版"));
+        assert!(same_label("the second edition", "第2版"));
+        assert!(names_revision("the 2nd edition"));
+        assert!(!names_revision("first edition"));
+        assert!(distinct_editions("first edition", "第2版"));
+        assert!(!names_revision("2nd"));
+        assert!(!names_revision("2nd edition revised"));
+    }
+
+    #[test]
     fn editions_differ_by_number_or_as_the_first_and_a_revision() {
         assert!(distinct_editions("第2版", "第3版"));
         assert!(distinct_editions("初版", "新版"));
@@ -519,5 +587,15 @@ mod tests {
         assert!(!distinct_editions("第2版", "第02版"));
         assert!(!distinct_editions("第2版", "新版"));
         assert!(!distinct_editions("新版", "改訂版"));
+    }
+
+    #[test]
+    fn the_revision_of_a_numbered_edition_differs_from_every_other_edition() {
+        assert!(names_revision("第4版補訂版"));
+        assert!(distinct_editions("第4版補訂版", "第5版"));
+        assert!(distinct_editions("第3版", "第4版増補改訂版"));
+        assert!(distinct_editions("第4版補訂版", "第4版"));
+        assert!(distinct_editions("初版", "第1版補訂版"));
+        assert!(!distinct_editions("第4版補訂版", "第4版補訂版"));
     }
 }

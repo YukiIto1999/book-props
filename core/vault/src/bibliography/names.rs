@@ -76,13 +76,29 @@ const JOINED_ROLES: &[&str] = &[
     "編",
 ];
 
-/// A word or words joined by `・` or `,` that all name roles, as the stored role; `Some(None)` for
-/// plain authorship.
+/// Role words that picture books spell in kana, as a catalogue transcribes them, and the role they
+/// spell.
+const KANA_ROLES: &[(&str, &str)] = &[
+    ("さく", "作"),
+    ("ぶん", "文"),
+    ("え", "絵"),
+    ("やく", "訳"),
+    ("へん", "編"),
+];
+
+/// A word or words joined by `・`, `と` or `,` that all name roles, as the stored role; `Some(None)`
+/// for plain authorship. A role held for a group, as `編集代表`, is that role.
 fn role_of(text: &str) -> Option<Option<String>> {
     let words: Vec<&str> = text
-        .split(['・', ',', '、', '/'])
+        .split(['・', 'と', ',', '、', '/'])
         .map(str::trim)
         .map(|word| word.trim_start_matches("ほか").trim_start_matches('他'))
+        .map(|word| {
+            word.strip_suffix("代表")
+                .or_else(|| word.strip_prefix("代表"))
+                .filter(|role| !role.is_empty())
+                .unwrap_or(word)
+        })
         .filter(|word| !word.is_empty())
         .collect();
     if words.is_empty() {
@@ -99,6 +115,16 @@ fn role_of(text: &str) -> Option<Option<String>> {
         }
     }
     Some((!roles.is_empty()).then(|| roles.join("・")))
+}
+
+/// The name without the others a list leaves out, written after it as `ほか`, `他` or `[ほか]`.
+fn without_others(name: &str) -> &str {
+    let name = name.trim();
+    let name = name
+        .strip_suffix("[ほか]")
+        .or_else(|| name.strip_suffix("[他]"))
+        .unwrap_or(name);
+    name.trim_end_matches("ほか").trim_end_matches('他').trim()
 }
 
 fn closing_pair(character: char) -> Option<char> {
@@ -129,11 +155,7 @@ fn spaced(text: &str) -> Option<(&str, Option<String>)> {
         return None;
     }
     let role = role_of(word)?;
-    let name = name
-        .trim()
-        .trim_end_matches("ほか")
-        .trim_end_matches('他')
-        .trim();
+    let name = without_others(name);
     (!name.is_empty()).then_some((name, role))
 }
 
@@ -141,8 +163,7 @@ fn spaced(text: &str) -> Option<(&str, Option<String>)> {
 fn joined(text: &str) -> Option<(&str, Option<String>)> {
     let text = text.trim_end_matches(']');
     let word = JOINED_ROLES.iter().find(|word| text.ends_with(**word))?;
-    let name = text[..text.len() - word.len()].trim_end_matches('[').trim();
-    let name = name.trim_end_matches("ほか").trim_end_matches('他').trim();
+    let name = without_others(text[..text.len() - word.len()].trim_end_matches('['));
     if name.chars().count() < 2 {
         return None;
     }
@@ -313,6 +334,36 @@ pub(crate) fn catalogue_name(form: &str) -> String {
     tidy(&name)
 }
 
+/// Splits the role off an entry of a responsibility statement. The catalogue writes the role after
+/// the last name of its group and a space, in the words of the book, as `著`, `やく` or
+/// `地図・グラフィックス`. A Japanese word there is a role even when the role table lacks it; such
+/// a role is not stored, so the group counts as writing the book.
+fn stated_role(entry: &str) -> (&str, Option<Option<String>>) {
+    let (name, role) = split_role(entry);
+    if role.is_some() {
+        return (name, role);
+    }
+    let entry = without_others(entry);
+    match entry.rsplit_once(' ') {
+        Some((name, word)) if word.chars().any(is_japanese) => {
+            let spelled: Vec<&str> = word
+                .split(['・', 'と'])
+                .map(|part| {
+                    KANA_ROLES
+                        .iter()
+                        .find(|(kana, _)| *kana == part)
+                        .map_or(part, |(_, role)| role)
+                })
+                .collect();
+            (
+                without_others(name),
+                Some(role_of(&spelled.join("・")).flatten()),
+            )
+        }
+        _ => (entry, None),
+    }
+}
+
 /// The people a responsibility statement names with their roles, such as
 /// `Mark Richards, Neal Ford 著,島田浩二 訳`. A name without a role takes the role written after
 /// the names it is listed with.
@@ -322,7 +373,8 @@ pub(crate) fn statement_people(statement: &str) -> Vec<Person> {
         .split([',', ';', '、'])
         .map(str::trim)
         .filter(|entry| !entry.is_empty())
-        .map(split_role)
+        .map(stated_role)
+        .filter(|(name, _)| !name.is_empty())
         .collect();
     let mut result = Vec::with_capacity(entries.len());
     let mut following: Option<String> = None;
@@ -550,6 +602,63 @@ mod tests {
             [
                 person("Robert C. Martin", None),
                 person("角征典", Some("訳"))
+            ]
+        );
+    }
+
+    #[test]
+    fn a_role_word_the_table_lacks_still_ends_its_group() {
+        assert_eq!(
+            statement_people(
+                "ダリウシュ・ヴォイチク 著代表,ジェームズ・チェシャー, オリバー・ウベルティ 地図・グラフィックス,花田知恵 訳"
+            ),
+            [
+                person("ダリウシュ・ヴォイチク", None),
+                person("ジェームズ・チェシャー", None),
+                person("オリバー・ウベルティ", None),
+                person("花田知恵", Some("訳"))
+            ]
+        );
+        assert_eq!(
+            statement_people(
+                "ジュリア・マレルバ, フェーベ・シッラーニ 絵と文,中島知子, 赤塚きょう子 訳"
+            ),
+            [
+                person("ジュリア・マレルバ", Some("絵・文")),
+                person("フェーベ・シッラーニ", Some("絵・文")),
+                person("中島知子", Some("訳")),
+                person("赤塚きょう子", Some("訳"))
+            ]
+        );
+        assert_eq!(
+            statement_people("デイヴィッド・ダフ ぶん,マリアンナ・コッポ え,穂村弘 やく"),
+            [
+                person("デイヴィッド・ダフ", Some("文")),
+                person("マリアンナ・コッポ", Some("絵")),
+                person("穂村弘", Some("訳"))
+            ]
+        );
+    }
+
+    #[test]
+    fn others_left_out_of_a_statement_are_not_part_of_the_name() {
+        assert_eq!(
+            record_people(&[], Some("庄司勝哉 [ほか] 著")),
+            [person("庄司勝哉", None)]
+        );
+        let creators = list(&[
+            "村山, 澄江",
+            "土屋, 裕昭, 1973-",
+            "佐藤, 敦規, 1964-",
+            "川内, 潤, 1980-",
+        ]);
+        assert_eq!(
+            record_people(&creators, Some("村山澄江 [ほか] 監修")),
+            [
+                person("村山 澄江", Some("監修")),
+                person("土屋 裕昭", None),
+                person("佐藤 敦規", None),
+                person("川内 潤", None)
             ]
         );
     }

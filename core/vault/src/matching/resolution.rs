@@ -11,8 +11,6 @@ use crate::identity::{
 use crate::model::{Action, Book, Decision, Edition, MatchReason as R, Product};
 use crate::text::date_key;
 
-mod uncoded;
-
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Confidence {
     Candidate,
@@ -158,7 +156,7 @@ impl Publication {
 
 // A single interior spelling edit can suggest a long title, never identify it.
 // Keep the edges, digits and part markers intact even when the authors agree.
-fn similar(a: &str, b: &str) -> bool {
+pub(super) fn similar(a: &str, b: &str) -> bool {
     let common = a.chars().zip(b.chars()).take_while(|(x, y)| x == y).count();
     if common < 2 {
         return false;
@@ -212,13 +210,16 @@ impl Candidate<'_> {
 }
 
 impl Page {
-    fn credits(&self, book: &Book, uncoded: bool) -> Agreement {
-        let stored = writer_keys(&book.authors, &book.author_roles);
-        match authors(&self.writers, &stored) {
-            Agreement::Different if uncoded && uncoded::joint_credit(&self.writers, &stored) => {
-                Agreement::Partial
-            }
-            other => other,
+    fn matching_credits(&self, book: &Book, title: R) -> Option<Agreement> {
+        let writers = authors(
+            &self.writers,
+            &writer_keys(&book.authors, &book.author_roles),
+        );
+        match (title, writers) {
+            (_, Agreement::Different) => None,
+            (R::SimilarTitle, _) if writers != Agreement::Same => None,
+            (R::ListingTitle, _) if writers != Agreement::Missing => None,
+            _ => Some(writers),
         }
     }
 
@@ -340,34 +341,6 @@ impl Page {
     }
 }
 
-// When neither side has numbers, compare the entire credit line, including
-// editors and supervisors. A supporting credit alone cannot identify a work.
-fn unnumbered_copy(product: &Product, page: &Page, book: &Book) -> bool {
-    if !uncoded::applies(product) || product.authors.len() != book.authors.len() {
-        return false;
-    }
-    let mut editions = book.editions.iter().filter(|e| e.archived_at.is_none());
-    let Some(edition) = editions.next() else {
-        return false;
-    };
-    if editions.next().is_some()
-        || !edition.isbns.is_empty()
-        || !edition.identifiers.is_empty()
-        || !crate::identity::same_authors((&product.authors, &[]), (&book.authors, &[]))
-    {
-        return false;
-    }
-    let facts = page.compare(edition);
-    if facts.publisher == Agreement::Different || facts.date == Agreement::Different {
-        return false;
-    }
-    match (&page.label, &edition.label) {
-        (Some(a), Some(b)) => same_label(a, &normalized(b)),
-        (None, None) => facts.publisher == Agreement::Same || !page.writers.is_empty(),
-        _ => false,
-    }
-}
-
 // At this point no key identified a record. Some catalogues drop the volume
 // from every title in a set, even when both volumes have the same edition label.
 fn unresolved_number(page: &Page, book: &Book, unmatched_reference: bool, numbered: bool) -> bool {
@@ -407,8 +380,6 @@ pub(super) fn resolve<'a>(
     }
     let page = Page::new(product);
     let listing = listing_words(&product.title, product.identifiers.iter());
-    let uncoded = action == Action::Inspect && uncoded::applies(product);
-    let main = uncoded.then(|| uncoded::main_key(product)).flatten();
     let mut choices = Vec::new();
     for book in books {
         let archived = book.archived_at.is_some();
@@ -416,17 +387,9 @@ pub(super) fn resolve<'a>(
             continue;
         }
         let stored = stored_key(book);
-        let direct = same_title(book, product, key, &stored);
-        let omitted =
-            !direct && uncoded && product.part_title.is_none() && uncoded::numbered(book, key);
-        let alternate = !direct
-            && !omitted
-            && uncoded
-            && uncoded::alternate(book, product, key, &stored, main.as_deref());
-        let title = if direct || omitted {
+        let title = if same_title(book, product, key, &stored) {
             R::Title
-        } else if alternate
-            || listing.as_ref().is_some_and(|s| contains_title(s, &stored))
+        } else if listing.as_ref().is_some_and(|s| contains_title(s, &stored))
             || listing_words_for_book(book).is_some_and(|s| contains_title(&s, key))
         {
             R::ListingTitle
@@ -435,13 +398,9 @@ pub(super) fn resolve<'a>(
         } else {
             continue;
         };
-        let writers = page.credits(book, uncoded);
-        if writers == Agreement::Different
-            || (title == R::SimilarTitle && writers != Agreement::Same)
-            || (title == R::ListingTitle && !alternate && writers != Agreement::Missing)
-        {
+        let Some(writers) = page.matching_credits(book, title) else {
             continue;
-        }
+        };
         let exact = title == R::Title && writers == Agreement::Same;
         if archived && !exact {
             continue;
@@ -455,33 +414,10 @@ pub(super) fn resolve<'a>(
         {
             continue;
         }
-        let (support, rank) = if action == Action::Inspect
-            && stored == key
-            && !unmatched_reference
-            && writers == Agreement::Missing
-            && unnumbered_copy(product, &page, book)
-        {
-            (None, Confidence::Supported)
-        } else if unresolved_number(&page, book, unmatched_reference, numbered) {
+        let (support, rank) = if unresolved_number(&page, book, unmatched_reference, numbered) {
             (None, Confidence::Candidate)
         } else {
-            let original = page.support(book, title, writers, stored == key);
-            if uncoded
-                && (direct || omitted || alternate)
-                && original.1 == Confidence::Candidate
-                && let Some((facts, rank)) = uncoded::supports(
-                    &page,
-                    book,
-                    writers,
-                    title,
-                    key,
-                    alternate.then_some(product),
-                )
-            {
-                (Some(facts), rank)
-            } else {
-                original
-            }
+            page.support(book, title, writers, stored == key)
         };
         choices.push((
             Candidate {
@@ -542,24 +478,8 @@ impl<'a> Evidence<'a> {
             return None;
         }
         let page = Page::new(self.product);
-        if let [only] = active
-            && uncoded::applies(self.product)
-            && (reasons.contains(&R::Title) || reasons.contains(&R::ListingTitle))
-            && uncoded::edition(&page, only, reasons)
-        {
-            page.compare(only).explain(reasons);
-            reasons.push(R::InferredEdition);
-            return Some(EditionMatch::Recorded(only));
-        }
         if self.label.is_some() || stored_key(self.book) != product_key(self.product) {
             return None;
-        }
-        if let [only] = active
-            && unnumbered_copy(self.product, &page, self.book)
-        {
-            page.compare(only).explain(reasons);
-            reasons.push(R::InferredEdition);
-            return Some(EditionMatch::Recorded(only));
         }
         let date = page.date.as_deref()?;
         let writers = authors(

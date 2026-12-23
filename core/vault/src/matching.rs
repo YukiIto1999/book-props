@@ -1,5 +1,6 @@
 //! Matching a product to a stored book and edition, and deciding the state change.
 
+mod linkage;
 mod resolution;
 use crate::bibliography::{before_known_series, heading_key, name_key};
 use crate::identity::{
@@ -379,6 +380,14 @@ fn locate_book<'a>(
             return Ok(Some(book));
         }
     }
+    // Nothing on the product names an edition: only the bibliographic fields can link it.
+    if inspect_only && linkage::applies(product) {
+        let linked = linkage::locate(books, product, action, reasons);
+        if sparse && matches!(linked, Err(Decision::ChooseBook { .. })) {
+            return Err(insufficient_evidence(books, action));
+        }
+        return linked;
+    }
     // No direct or cited work matched. A separate ISBN advertised for this work
     // makes a title-only link to an unrelated numbered record unsafe (a catalogue
     // may have omitted a volume). The reference list is not exhaustive either.
@@ -529,7 +538,10 @@ impl<'a> Evidence<'a> {
     }
 
     /// Compare editions only after identifying the book and ruling out shared keys and labels.
-    /// The unlabelled side must have an ISBN to infer that it predates a revision.
+    /// The side without a label predates a revision named on the other side only when it has an
+    /// ISBN and the revision has a key of its own. Without the revision's key, the side without
+    /// a label may be that revision: a record may leave the edition out, as the National Diet
+    /// Library does for the original edition a translation follows.
     fn distinct_from(&self, stored: &Edition) -> bool {
         if self.cited_by(stored) {
             return true;
@@ -538,10 +550,14 @@ impl<'a> Evidence<'a> {
         match (self.label.as_deref(), label.as_deref()) {
             (Some(left), Some(right)) => distinct_editions(left, right),
             (Some(revision), None) => {
-                names_revision(revision) && stored.keys().any(|key| is_isbn_key(&key))
+                names_revision(revision)
+                    && !self.codes.keys.is_empty()
+                    && stored.keys().any(|key| is_isbn_key(&key))
             }
             (None, Some(revision)) => {
-                names_revision(revision) && self.codes.keys.iter().any(|key| is_isbn_key(key))
+                names_revision(revision)
+                    && self.codes.keys.iter().any(|key| is_isbn_key(key))
+                    && stored.keys().next().is_some()
             }
             (None, None) => false,
         }
@@ -626,6 +642,9 @@ impl<'a> Evidence<'a> {
         } else {
             let mut labelled = visible().filter(|item| self.has_label(item));
             let Some(known) = labelled.next() else {
+                if selected.is_none() && self.inspect_only && linkage::applies(self.product) {
+                    return Ok(linkage::edition(self, active, reasons));
+                }
                 if selected.is_none()
                     && let Some(inferred) = self.publication_match(active, reasons)
                 {

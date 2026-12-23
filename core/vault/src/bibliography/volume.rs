@@ -91,7 +91,7 @@ fn number(word: &str) -> Option<Cow<'_, str>> {
     }
 }
 
-pub(super) fn canonical(value: &str) -> Cow<'_, str> {
+pub(crate) fn canonical(value: &str) -> Cow<'_, str> {
     if let Some(n) = number(value.trim_matches(['(', ')', '[', ']', '〈', '〉'])) {
         return n;
     }

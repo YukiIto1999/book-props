@@ -118,6 +118,113 @@ fn a_repeated_series_or_imprint_after_a_volume_preserves_the_print_reference() {
     }
 }
 
+fn stored_book(title: &str, authors: Value) -> Value {
+    json!([{"id":"a","title":title,"authors":authors,"wanted":false,
+        "editions":[{"id":"copy","owned":true,"isbns":["9780306406157"],
+            "details":{"publisher":"架空書房"},
+            "series":[{"isbn":"9780306406157","name":"架空文庫"}]}]}])
+}
+
+fn listing(title: &str, authors: Value, publisher: Option<&str>) -> Value {
+    json!({"title":title,"authors":authors,"details":{"publisher":publisher}})
+}
+
+#[test]
+fn a_listing_in_store_spelling_finds_the_book_or_asks_about_it() {
+    for (title, authors, name, listed, publisher) in [
+        // A catalogue joins the volume and its half.
+        (
+            "大陸の歴史 第1巻上",
+            json!(["山田,太郎,1950-"]),
+            "架空文庫 大陸の歴史〈第１巻（上）〉",
+            json!(["山田 太郎"]),
+            Some("架空書房"),
+        ),
+        // The store repeats its series after the volume.
+        (
+            "憐れみの者 上",
+            json!(["田村 美佐子"]),
+            "架空文庫 修道女シリーズ 憐れみの者〈上〉修道女シリーズ",
+            json!(["田村 美佐子"]),
+            Some("架空書房"),
+        ),
+        // The catalogue gives the years of the writer the store names in katakana and Latin.
+        (
+            "始動の時",
+            json!(["Ewers,H.G,1930-"]),
+            "始動の時",
+            json!(["エーヴェルス，Ｈ．Ｇ．〈Ｅｗｅｒｓ，Ｈ．Ｇ．〉"]),
+            None,
+        ),
+    ] {
+        let found = request(
+            "inspect",
+            listing(name, listed, publisher),
+            stored_book(title, authors),
+        );
+        assert_eq!(found["bookId"], "a", "{name}: {found}");
+    }
+    for (title, authors, name, listed) in [
+        // The store numbers the book in a series the record leaves out.
+        (
+            "王女の小さな月",
+            json!(["山田 順子"]),
+            "架空文庫 王女の小さな月―魔法の国〈２１〉",
+            json!(["山田 順子"]),
+        ),
+        // A record without writers, under the label the store files it under.
+        (
+            "データ設計士 : 対応試験DS 2022～2023年版",
+            json!([]),
+            "ＥＸＡＭＰＲＥＳＳ 情報処理教科書 データ設計士〈２０２２～２０２３年版〉",
+            json!(["広田 航二"]),
+        ),
+        // A record without writers, under another subtitle from the same publisher.
+        (
+            "動画編集標準講座 : STANDARD 40 LESSONS",
+            json!([]),
+            "動画編集標準講座 - ＣＳ６対応",
+            json!(["高木 和明"]),
+        ),
+    ] {
+        let found = request(
+            "inspect",
+            listing(name, listed, Some("架空書房")),
+            stored_book(title, authors),
+        );
+        assert_eq!(
+            found["decision"]["bookIds"],
+            json!(["a"]),
+            "{name}: {found}"
+        );
+    }
+}
+
+#[test]
+fn a_shared_series_subtitle_or_another_half_of_the_volume_names_another_book() {
+    for (title, authors, name, listed) in [
+        (
+            "赤い猫 推理短篇傑作選",
+            json!(["佐藤 一郎", "日下 三蔵"]),
+            "架空文庫 ある映画の背景―推理短篇傑作選",
+            json!(["鈴木 二郎", "日下 三蔵"]),
+        ),
+        (
+            "大陸の歴史 第1巻下",
+            json!(["山田 太郎"]),
+            "架空文庫 大陸の歴史〈第１巻（上）〉",
+            json!(["山田 太郎"]),
+        ),
+    ] {
+        let found = request(
+            "inspect",
+            listing(name, listed, Some("架空書房")),
+            stored_book(title, authors),
+        );
+        assert_eq!(found["bookId"], Value::Null, "{name}: {found}");
+    }
+}
+
 #[test]
 fn volume_spelling_is_independent_of_the_edition_and_the_source() {
     for stored in [
@@ -218,7 +325,7 @@ fn omitted_embedded_part_still_requires_the_same_volume() {
 fn manufacturer_and_model_can_name_a_book_but_not_a_revision() {
     let book = json!({"id":"a","title":"冒険の世界 竜の宝物庫","authors":[],"wanted":false,
         "editions":[{"id":"copy","owned":true,"label":"第5版","isbns":[],"details":{"publisher":"北社"}}]});
-    let page = json!({"title":"北社(North) 冒険の世界 竜の宝物庫 RPG 北社 A1234"});
+    let page = json!({"title":"北社(North) 冒険の世界 竜の宝物庫 RPG 北社"});
     let found = request("inspect", page.clone(), json!([book]));
     assert_eq!(found["bookId"], "a");
     assert_eq!(found["ownership"], "unknownEdition");
@@ -228,7 +335,7 @@ fn manufacturer_and_model_can_name_a_book_but_not_a_revision() {
         request("inspect", page, json!([book, other]))["ownership"],
         "undetermined"
     );
-    let next = json!({"title":"北社(North) 冒険の世界 竜の宝物庫 2 RPG 北社 A1234"});
+    let next = json!({"title":"北社(North) 冒険の世界 竜の宝物庫 2 RPG 北社"});
     assert_eq!(
         request("inspect", next, json!([book]))["ownership"],
         "unowned"
@@ -260,26 +367,777 @@ fn revision_year_and_imprint_distinguish_a_revised_listing_from_the_original() {
 }
 
 #[test]
-fn system_and_distributor_wrappers_do_not_prove_edition_or_hide_other_volumes() {
-    let books = json!([{"id":"a","title":"冒険RPG 海底の迷宮","authors":[],"wanted":false,
-        "editions":[{"id":"copy","owned":true,"isbns":["9780306406157"],"details":{"publisher":"北社"}}]}]);
-    for (title, expected) in [
-        ("北社 海底の迷宮 ドラゴンの世界TRPG", true),
-        ("北社 海底の迷宮 2 ドラゴンの世界TRPG", false),
-        ("南社 海底の迷宮 ドラゴンの世界TRPG", false),
+fn a_single_revision_needs_the_matching_imprint_and_no_conflicting_label() {
+    let mut books = json!([{"id":"a","title":"図解世界の自然と生物事典","authors":[],"wanted":false,
+        "editions":[{"id":"copy","owned":true,"label":"改訂新版","isbns":["9780306406157"],"details":{"publisher":"学習研究社"}}]}]);
+    let mut page = json!({"title":"図解 世界の自然と生物事典","details":{"publisher":"Gakken","publishedOn":"1982-09-01"}});
+    // The volume survives even if the catalogue's named part is missing.
+    books[0]["title"] = json!("図解世界の自然と生物事典 第6巻 生物");
+    books[0]["volume"] = json!("第6巻");
+    books[0]["partTitle"] = json!("生物");
+    page["title"] = json!("図解 世界の自然と生物事典 (6)");
+    // Gakken is the name 学習研究社 goes by now.
+    assert_eq!(
+        request("inspect", page.clone(), books.clone())["editionId"],
+        "copy"
+    );
+    books[0]["title"] = json!("図解ガッケン世界の自然と生物事典 第6巻 生物");
+    page["title"] = json!("図解 ガッケン 世界の自然と生物事典 (6)");
+    let result = request("inspect", page.clone(), books.clone());
+    assert_eq!(result["editionId"], "copy");
+    assert_eq!(result["ownership"], "sameEdition");
+    for action in ["purchase", "recordOwnership", "setWish"] {
+        assert_ne!(
+            request(action, page.clone(), books.clone())["editionId"],
+            "copy"
+        );
+    }
+    page["label"] = json!("初版");
+    assert_ne!(
+        request("inspect", page.clone(), books.clone())["editionId"],
+        "copy"
+    );
+    page["label"] = Value::Null;
+    page["details"]["publisher"] = json!("別社");
+    assert_ne!(
+        request("inspect", page.clone(), books.clone())["editionId"],
+        "copy"
+    );
+    page["details"]["publisher"] = json!("Gakken");
+    page["title"] = json!("図解 ガッケン 世界の自然と生物事典 (7)");
+    assert_eq!(request("inspect", page, books)["ownership"], "unowned");
+}
+
+#[test]
+fn the_publisher_alone_cannot_identify_a_revision_of_an_undated_listing() {
+    let mut page = json!({"title":"観察手帳","authors":["山田"],"details":{"publisher":"北社"}});
+    let books = json!([{"id":"work","title":"観察手帳","authors":["山田"],"wanted":false,
+        "editions":[{"id":"revised","owned":true,"label":"改訂版（2024年）","isbns":[],
+            "details":{"publisher":"北社"}}]}]);
+    let result = request("inspect", page.clone(), books.clone());
+    assert_eq!(result["bookId"], "work");
+    assert_eq!(result["editionId"], Value::Null);
+    assert_eq!(result["ownership"], "unknownEdition");
+    page["label"] = json!("改訂版");
+    assert_eq!(request("inspect", page, books)["editionId"], "revised");
+}
+
+#[test]
+fn a_shared_heading_and_ending_do_not_identify_a_different_work_or_its_wish() {
+    let books = json!([{"id":"variant","title":"島の記録 After12人の旅","authors":["小林"],"wanted":false,
+        "editions":[{"id":"wish","owned":false,"wanted":true,"isbns":[],"details":{"publisher":"北社"}}]}]);
+    for title in ["島の記録 12人の旅", "島の記録 After 12人の旅"] {
+        let page = json!({"title":title,"authors":["小林"],"details":{"publisher":"北社"}});
+        let result = request("inspect", page, books.clone());
+        if title.contains("After") {
+            assert_eq!(result["editionId"], "wish");
+            assert_eq!(result["wanted"], true);
+        } else {
+            assert_eq!(result["bookId"], Value::Null);
+            assert_eq!(result["ownership"], "unowned");
+            assert_ne!(result["wanted"], true);
+        }
+    }
+}
+
+#[test]
+fn a_clipped_subtitle_preserves_the_whole_heading_and_cannot_pick_between_two_endings() {
+    let book = |id: &str, tail: &str| {
+        json!({"id":id,"title":format!("測量の基本 : 道具を使って地形を調べる{tail}"),
+            "authors":["佐藤"],"wanted":false,
+            "editions":[{"id":id,"owned":true,"isbns":[],"details":{"publisher":"東社"}}]})
+    };
+    let page = json!({"title":"測量の基本 道具を使って地形を調べ","authors":["佐藤"],"details":{"publisher":"東社"}});
+    let a = book("a", "方法");
+    let b = book("b", "目的");
+    assert_eq!(
+        request("inspect", page.clone(), json!([a]))["editionId"],
+        "a"
+    );
+    for books in [json!([a, b]), json!([b, a])] {
+        let result = request("inspect", page.clone(), books);
+        assert_eq!(result["decision"]["kind"], "chooseBook");
+        assert_eq!(result["bookId"], Value::Null);
+    }
+}
+
+#[test]
+fn a_distant_sibling_is_not_a_reprint_and_a_series_is_not_one_of_its_parts() {
+    let book = |id: &str, title: &str, date: Option<&str>| {
+        json!({"id":id,"title":title,"authors":["佐藤"],"wanted":false,
+            "editions":[{"id":id,"owned":true,"isbns":[],"details":{"publisher":"東社","publishedOn":date}}]})
+    };
+    let mut page = json!({"title":"氷河の研究","authors":["佐藤"],"details":{"publisher":"東社","publishedOn":"2010-04-12"}});
+    let a = book("a", "氷河の研究 北極調査", None);
+    let b = book("b", "氷河の研究 南極調査", None);
+    let dated = book("c", "氷河の研究 南極調査", Some("2023-01-01"));
+    for books in [json!([a, b]), json!([b, a]), json!([dated])] {
+        assert_eq!(
+            request("inspect", page.clone(), books)["ownership"],
+            "unowned"
+        );
+    }
+    page["title"] = json!("氷河の研究 南極調査");
+    assert_eq!(
+        request("inspect", page, json!([dated]))["ownership"],
+        "otherEdition"
+    );
+}
+
+#[test]
+fn an_edition_in_the_heading_belongs_only_to_a_single_unlabelled_copy() {
+    let mut book = json!({"id":"a","title":"観測の手引き（第3版）","authors":["佐藤"],"wanted":false,
+        "editions":[{"id":"copy","owned":true,"isbns":["9780306406157"]}]});
+    let page = json!({"title":"観測の手引き 第３版","authors":["佐藤"]});
+    assert_eq!(
+        request("inspect", page.clone(), json!([book]))["editionId"],
+        "copy"
+    );
+    let older = json!({"title":"観測の手引き 第2版","authors":["佐藤"]});
+    assert_eq!(
+        request("inspect", older, json!([book]))["ownership"],
+        "otherEdition"
+    );
+    book["editions"][0]["label"] = json!("第2版");
+    assert_eq!(
+        request("inspect", page, json!([book]))["ownership"],
+        "otherEdition"
+    );
+}
+
+#[test]
+fn a_joint_credit_is_scoped_to_the_japanese_isbn_registrant() {
+    let book = json!({"id":"a","title":"設計の作法","authors":["佐藤"],"wanted":false,
+        "editions":[{"id":"copy","owned":true,"isbns":["9784801231238"],"details":{"publisher":"東社（発売）"}}]});
+    let page = json!({"title":"設計の作法","authors":["佐藤"],"details":{"publisher":"西社"}});
+    for (isbn, names, expected) in [
+        ("9784801233218", "西社 : 東社", "sameEdition"),
+        ("9784801331235", "西社 : 東社", "unknownEdition"),
+        ("9784801233218", "西社 : 南社", "unknownEdition"),
+        ("9784801233218", "西社", "unknownEdition"),
     ] {
-        let outcome = request("inspect", json!({"title":title}), books.clone());
-        assert_eq!(outcome["bookId"] == "a", expected, "{title}");
-        assert_ne!(outcome["ownership"], "sameEdition");
+        let other = json!({"id":"b","title":"植物図鑑","authors":["高橋"],"wanted":false,
+            "editions":[{"id":"other","owned":true,"isbns":[isbn],"details":{"publisher":names}}]});
+        for books in [json!([book, other]), json!([other, book])] {
+            assert_eq!(
+                request("inspect", page.clone(), books)["ownership"],
+                expected
+            );
+        }
     }
-    let set = json!([{"id":"s","title":"物語の世界 3冊セット","authors":["山田"],"wanted":false,
-        "editions":[{"id":"copy","owned":true,"label":"2021年版（南社発売）","isbns":[],"details":{"publisher":"北社"}}]}]);
-    for (publisher, expected) in [("南社", true), ("別社", false)] {
-        let page = json!({"title":"物語の世界 ルールブック","authors":["山田"],"details":{"publisher":publisher,"publishedOn":"2021-10-01"}});
-        let outcome = request("inspect", page, set.clone());
-        assert_eq!(outcome["bookId"] == "s", expected);
-        assert_ne!(outcome["ownership"], "sameEdition");
+}
+
+#[test]
+fn a_distributor_without_a_joint_credit_needs_an_unambiguous_publisher() {
+    let book = |id: &str, title: &str, publisher: &str, isbn: &str| {
+        json!({"id":id,"title":title,"authors":["小林"],"wanted":false,
+            "editions":[{"id":id,"owned":true,"isbns":[isbn],"details":{"publisher":publisher}}]})
+    };
+    let page = json!({"title":"観察日誌","authors":["小林"],"details":{"publisher":"西社"}});
+    let target = book("a", "観察日誌", "東社", "9784801231238");
+    let imprint = book("b", "水の科学", "西社", "9784801233218");
+    let distributor = book("c", "野鳥図鑑", "東社（発売）", "9784801215122");
+    let rival = book("d", "海洋図鑑", "南社", "9784801200128");
+    for (books, expected) in [
+        (json!([target, imprint]), "unknownEdition"),
+        (json!([target, distributor]), "unknownEdition"),
+        (json!([target, imprint, distributor]), "sameEdition"),
+        (
+            json!([target, imprint, distributor, rival]),
+            "unknownEdition",
+        ),
+    ] {
+        assert_eq!(
+            request("inspect", page.clone(), books)["ownership"],
+            expected
+        );
     }
+}
+
+#[test]
+fn a_numbered_title_may_be_clipped_but_its_prefix_and_volume_must_agree() {
+    let books = json!([{"id":"a","title":"山と海と森を歩いて生き物の暮らしを調べる旅（６）",
+        "authors":["佐藤"],"wanted":false,"editions":[{"id":"copy","owned":true,"isbns":[]}]}]);
+    for (title, expected) in [
+        ("山と海と森を歩いて生き物の暮らしを調べ 〈６〉", true),
+        ("山と海と森を歩いて生き物の暮らしを調べ 〈５〉", false),
+        ("山と海と森を歩いて生き物の暮らしを追う 〈６〉", false),
+    ] {
+        let page = json!({"title":title,"authors":["佐藤"]});
+        assert_eq!(
+            request("inspect", page, books.clone())["editionId"] == "copy",
+            expected
+        );
+    }
+}
+
+#[test]
+fn a_listing_cut_inside_the_part_of_a_volume_still_names_it() {
+    let books = json!([{"id":"book","title":"初めてのWebGL 2 : JavaScriptで開発するリアルタイム3Dアプリケーション",
+        "volume":"2","partTitle":"JavaScriptで開発するリアルタイム3Dアプリケーション",
+        "authors":["Farhad Ghayour","Diego Cantor","あんどう やすし"],
+        "authorRoles":[{"name":"あんどう やすし","role":"訳"}],"wanted":false,
+        "editions":[{"id":"copy","owned":true,"isbns":["9784873119373"],
+            "details":{"publisher":"オライリー・ジャパン"}}]}]);
+    let page = |title: &str| {
+        json!({"title":title,"authors":["ファルハード・ガユール","ディエゴ・カントル"],
+            "details":{"publisher":"オライリー・ジャパン"}})
+    };
+    let r = request(
+        "inspect",
+        page("初めてのＷｅｂＧＬ ２ - ＪａｖａＳｃｒｉｐｔで開発するリアルタイム３Ｄアプ"),
+        books.clone(),
+    );
+    assert_eq!(r["bookId"], "book", "{r}");
+    assert_eq!(r["editionId"], "copy", "{r}");
+    // A part the listing gives otherwise is another volume.
+    let r = request(
+        "inspect",
+        page("初めてのＷｅｂＧＬ ２ - Ｐｙｔｈｏｎで開発するリアルタイム３Ｄアプ"),
+        books,
+    );
+    assert_eq!(r["bookId"], Value::Null, "{r}");
+}
+
+#[test]
+fn a_store_can_credit_a_writer_using_a_reading_and_the_original_spelling() {
+    let books = json!([{"id":"a","title":"光の研究","authors":["Müller,AnnaMaria"],"wanted":false,
+        "editions":[{"id":"copy","owned":true,"isbns":[]}]}]);
+    for (name, expected) in [
+        (
+            "ミュラー，アンナ・マリア〈Ｍ¨ｕｌｌｅｒ，Ａｎｎａ Ｍａｒｉａ〉",
+            true,
+        ),
+        (
+            "ミュラー，アンナ・マリア〈Ｍ¨ｕｌｌｅｒ，Ａｎｎａ Ｍａｒｉｅ〉",
+            false,
+        ),
+    ] {
+        let page = json!({"title":"光の研究","authors":[name]});
+        assert_eq!(
+            request("inspect", page, books.clone())["editionId"] == "copy",
+            expected
+        );
+    }
+}
+
+#[test]
+fn a_volume_attached_to_the_title_can_have_padding_but_not_a_different_number() {
+    let books = json!([{"id":"guide","title":"地形観察記録０２","authors":["田中"],"wanted":false,
+        "editions":[{"id":"copy","owned":true,"isbns":[]}]}]);
+    for (volume, expected) in [("2", "sameEdition"), ("03", "unowned"), ("20", "unowned")] {
+        let page = json!({"title":format!("地形観察記録〈{volume}〉"),"authors":["田中"]});
+        assert_eq!(
+            request("inspect", page, books.clone())["ownership"],
+            expected
+        );
+    }
+}
+
+#[test]
+fn an_inverted_latin_name_can_match_an_unspaced_credit_only_in_full() {
+    let book = |author: &str| {
+        json!({"id":"book","title":"氷河の研究","authors":[author],"wanted":false,
+        "editions":[{"id":"copy","owned":true,"isbns":[]}]})
+    };
+    for (author, other, expected) in [
+        (
+            "Ｍａｒｔｉｎ，Ａｎｎｅ Ｒｏｓｅ",
+            "AnneRoseMartin",
+            "sameEdition",
+        ),
+        ("AnneRoseMartin", "Martin, Anne Rose", "sameEdition"),
+        ("Martin, Anne Rose", "AnneRuthMartin", "unowned"),
+        ("Martin, Anne Rose", "RoseAnneMartin", "unowned"),
+    ] {
+        let page = json!({"title":"氷河の研究","authors":[author]});
+        assert_eq!(
+            request("inspect", page, json!([book(other)]))["ownership"],
+            expected
+        );
+    }
+}
+
+#[test]
+fn replacing_a_subject_between_shared_words_changes_the_book() {
+    let book = |name: &str| {
+        json!({"id":name,"title":format!("はじめて学ぶ {name} の基礎と応用"),"authors":["研究会"],"wanted":false,
+            "editions":[{"id":name,"owned":true,"isbns":[],"details":{"publisher":"北社"}}]})
+    };
+    for (name, other) in [("Kotlin", "Swift"), ("Swift", "Kotlin")] {
+        let page = json!({"title":format!("開発入門 はじめて学ぶ {name} の基礎と応用"),
+            "authors":["研究会"],"details":{"publisher":"北社"}});
+        assert_eq!(
+            request("inspect", page.clone(), json!([book(other)]))["ownership"],
+            "unowned"
+        );
+        for books in [
+            json!([book(name), book(other)]),
+            json!([book(other), book(name)]),
+        ] {
+            assert_eq!(request("inspect", page.clone(), books)["editionId"], name);
+        }
+    }
+}
+
+fn offered(outcome: &Value) -> bool {
+    outcome["ownership"] == "undetermined"
+        && outcome["decision"]["kind"] == "chooseBook"
+        && outcome["decision"]["bookIds"] == json!(["book"])
+}
+
+#[test]
+fn an_annual_volume_may_spell_its_era_year_in_kanji_or_add_the_western_year() {
+    let books = |title: &str| {
+        json!([{"id":"book","title":title,"authors":["北社出版株式会社"],"wanted":false,
+            "editions":[{"id":"copy","owned":true,"isbns":["9784297158170"],
+                "details":{"publisher":"北社"}}]}])
+    };
+    let page =
+        |title: &str| json!({"title":title,"authors":["北社出版"],"details":{"publisher":"北社"}});
+    for (listing, stored) in [
+        (
+            "作図暦手帳〈令和９年（２０２７）〉",
+            "令和九年作図暦手帳2027",
+        ),
+        ("作図暦手帳〈平成１年〉", "平成元年作図暦手帳"),
+    ] {
+        let r = request("inspect", page(listing), books(stored));
+        assert!(offered(&r), "{listing} {r}");
+    }
+    for listing in [
+        "作図暦手帳〈令和１０年（２０２８）〉",
+        "作図暦手帳〈令和８年（２０２６）〉",
+    ] {
+        let r = request("inspect", page(listing), books("令和九年作図暦手帳2027"));
+        assert_eq!(r["ownership"], "unowned", "{listing} {r}");
+    }
+}
+
+#[test]
+fn a_shared_exam_year_is_not_evidence_for_another_subject() {
+    let book = |topic: &str| {
+        json!({"id":topic,"title":format!("実力講座 {topic} 令和08年"),
+        "authors":["資格研究会"],"wanted":false,
+        "editions":[{"id":topic,"owned":true,"isbns":[],"details":{"publisher":"北社"}}]})
+    };
+    let page = json!({"title":"実力講座 建築構造 令和０８年","authors":["資格研究会"],
+        "details":{"publisher":"北社","publishedOn":"2025-12-21"}});
+    assert_eq!(
+        request("inspect", page.clone(), json!([book("施工管理")]))["ownership"],
+        "unowned"
+    );
+    assert_eq!(
+        request("inspect", page, json!([book("施工管理"), book("建築構造")]))["editionId"],
+        "建築構造"
+    );
+}
+
+#[test]
+fn an_alternate_spelling_before_a_shared_name_is_not_a_replaced_subject() {
+    let books = json!([{"id":"book","title":"星の旅 ORION オリオン","authors":["山田"],"wanted":false,
+        "editions":[{"id":"copy","owned":true,"isbns":[],"details":{"publisher":"北社"}}]}]);
+    let page = json!({"title":"星の旅 ガイドブック オリオン","authors":["山田"],"details":{"publisher":"北社"}});
+    assert_eq!(request("inspect", page, books)["editionId"], "copy");
+}
+
+#[test]
+fn a_parallel_title_does_not_replace_the_subtitle_or_volume() {
+    let books = json!([{"id":"book","title":"北の森 2 = Forests of the North : 野鳥の生態",
+        "authors":["山田"],"wanted":false,"editions":[{"id":"copy","owned":true,"isbns":[]}]}]);
+    for (title, expected) in [
+        ("北の森 2―野鳥の生態", true),
+        ("北の森 3―野鳥の生態", false),
+        ("北の森 2―冬の動物", false),
+    ] {
+        let page = json!({"title":title,"authors":["山田"]});
+        assert_eq!(
+            request("inspect", page, books.clone())["editionId"] == "copy",
+            expected
+        );
+    }
+}
+
+#[test]
+fn a_special_edition_in_a_note_distinguishes_copies_but_the_medium_does_not() {
+    let book = |id: &str, suffix: &str| {
+        json!({"id":id,"title":format!("航海日誌 2{suffix}"),"authors":["小林"],"wanted":false,
+            "editions":[{"id":id,"owned":true,"isbns":[],"details":{"publisher":"北社"}}]})
+    };
+    let plain = book("ordinary", "");
+    let bonus = book("special", "【別冊付き特装版】");
+    for (suffix, target, absent) in [
+        ("【別冊付き特装版】", "special", &plain),
+        ("【電子書籍】", "ordinary", &bonus),
+    ] {
+        let page = json!({"title":format!("航海日誌 2{suffix}"),"authors":["小林"],"details":{"publisher":"北社"}});
+        for books in [json!([plain, bonus]), json!([bonus, plain])] {
+            assert_eq!(request("inspect", page.clone(), books)["editionId"], target);
+        }
+        assert_eq!(
+            request("inspect", page, json!([absent]))["ownership"],
+            "otherEdition"
+        );
+    }
+
+    let mut combined = bonus;
+    combined["editions"] = json!([
+        {"id":"plain","owned":true,"isbns":[],"label":"通常版"},
+        {"id":"insert","owned":true,"isbns":[],"label":"別冊付き特装版"}
+    ]);
+    for (suffix, id) in [("", "plain"), (" 別冊付特装版", "insert")] {
+        let page = json!({"title":format!("航海日誌 2{suffix}"),"authors":["小林"]});
+        assert_eq!(request("inspect", page, json!([combined]))["editionId"], id);
+    }
+}
+
+#[test]
+fn a_common_manual_or_edition_suffix_cannot_supply_a_missing_work_name() {
+    for (stored, listing) in [
+        ("北の王国 上級ルールブック", "天空の騎士団 上級ルールブック"),
+        (
+            "北の王国 : The 2nd Edition",
+            "北の王国 星降る街 The 2nd Edition",
+        ),
+        ("北の王国 2E 動物図鑑", "北の王国 2E 特選・動物図鑑"),
+    ] {
+        let books = json!([{"id":"a","title":stored,"authors":["山田","調査会"],"wanted":false,
+            "editions":[{"id":"copy","owned":true,"isbns":[],"details":{"publisher":"北社"}}]}]);
+        let page = json!({"title":listing,"authors":["調査会"],"details":{"publisher":"北社"}});
+        assert_eq!(
+            request("inspect", page, books)["ownership"],
+            "unowned",
+            "{listing}"
+        );
+    }
+}
+
+#[test]
+fn a_core_manual_needs_corroboration_beyond_the_name_of_the_game() {
+    let books = json!([{"id":"a","title":"北の王国","authors":["小林"],"wanted":false,
+        "editions":[{"id":"copy","owned":true,"isbns":["9780306406157"],"details":{"publisher":"北社"},
+            "series":[{"isbn":"9780306406157","name":"冒険選書"}]}]}]);
+    for (title, expected) in [
+        ("北の王国基本ルールブック", "undetermined"),
+        ("北の王国基本ルールブック (冒険選書)", "sameEdition"),
+    ] {
+        let page = json!({"title":title,"authors":["小林"],"details":{"publisher":"北社"}});
+        assert_eq!(
+            request("inspect", page, books.clone())["ownership"],
+            expected
+        );
+    }
+}
+
+#[test]
+fn a_distributor_named_by_the_edition_can_be_the_store_publisher() {
+    let books = json!([{"id":"work","title":"観察日記","authors":["山田"],"wanted":false,
+        "editions":[{"id":"copy","owned":true,"label":"2023年版（南社発売）","isbns":[],
+            "details":{"publisher":"北社"}}]}]);
+    for (publisher, expected) in [("南社", "sameEdition"), ("東社", "unknownEdition")] {
+        let page = json!({"title":"観察日記","authors":["山田"],"details":{"publisher":publisher,"publishedOn":"2023-09-22"}});
+        assert_eq!(
+            request("inspect", page, books.clone())["ownership"],
+            expected
+        );
+    }
+}
+
+#[test]
+fn an_ordinal_belongs_to_the_edition_even_in_an_expanded_store_title() {
+    let books = json!([{"id":"atlas","title":"世界地図 風の島","authors":["佐藤"],"wanted":false,
+        "editions":[{"id":"third","owned":true,"label":"The 3rd Edition","isbns":[],
+            "details":{"publisher":"北社"}}]}]);
+    for ordinal in ["The3rd Edition", "The 3rd Edition", "The 2nd Edition"] {
+        let page = json!({"title":format!("世界地図 {ordinal} サプリメント 風の島"),
+            "authors":["佐藤"],"details":{"publisher":"北社"}});
+        let result = request("inspect", page, books.clone());
+        assert_eq!(result["editionId"] == "third", ordinal != "The 2nd Edition");
+    }
+}
+
+#[test]
+fn an_attached_roman_volume_needs_both_the_matching_number_and_part() {
+    let books = json!([{"id":"work","title":"Atlas IV : 春の星空","volume":"IV","partTitle":"春の星空",
+        "authors":["山田"],"wanted":false,
+        "editions":[{"id":"copy","owned":true,"isbns":[],"details":{"publisher":"東社"}}]}]);
+    for (title, expected) in [
+        ("AtlasIV-アトラス・春の星空", true),
+        ("AtlasVI-アトラス・春の星空", false),
+        ("AtlasIV-アトラス・夏の星空", false),
+    ] {
+        let page = json!({"title":title,"authors":["山田"],"details":{"publisher":"東社"}});
+        let result = request("inspect", page, books.clone());
+        assert_eq!(result["editionId"] == "copy", expected, "{title}");
+    }
+}
+
+#[test]
+fn a_date_range_in_a_part_title_can_move_but_not_change() {
+    let books = json!([{"id":"work","title":"気象日誌 BOOK 2 前編 : 4月-6月",
+        "volume":"BOOK 2 前編","partTitle":"4月-6月","authors":["山田"],"wanted":false,
+        "editions":[{"id":"copy","owned":true,"isbns":[],"details":{"publisher":"東社"}}]}]);
+    for (range, expected) in [("4月ー6月", true), ("4月ー7月", false)] {
+        let page = json!({"title":format!("気象日誌 BOOK2〈{range}〉前編"),
+            "authors":["山田"],"details":{"publisher":"東社"}});
+        let found = request("inspect", page, books.clone());
+        assert_eq!(found["editionId"] == "copy", expected, "{range}");
+    }
+}
+
+#[test]
+fn a_reordered_title_with_a_description_is_not_blocked_by_the_series_manual() {
+    let book = |id: &str, tail: &str| {
+        json!({"id":id,"title":format!("銀河航路の探検隊 {tail}"),"authors":["佐藤"],"wanted":false,
+            "editions":[{"id":id,"owned":true,"isbns":[],"details":{"publisher":"東社"}}]})
+    };
+    let page = json!({"title":"春の星空 : 銀河航路の探検隊 天体観測サプリメント",
+        "authors":["佐藤"],"details":{"publisher":"東社"}});
+    let part = book("guide", "春の星空");
+    let manual = book("manual", "ルールブック");
+    for books in [json!([part, manual]), json!([manual, part])] {
+        let found = request("inspect", page.clone(), books);
+        assert_eq!(found["editionId"], "guide");
+    }
+    assert_eq!(
+        request("inspect", page, json!([manual]))["ownership"],
+        "unowned"
+    );
+}
+
+#[test]
+fn an_uncoded_issue_preserves_wishes_and_rejects_competing_editions() {
+    let mut books = json!([{"id":"a","title":"ゲームの挑戦 (研究別冊 (02))","authors":[],"wanted":false,
+        "editions":[{"id":"wish","owned":false,"wanted":true,"isbns":["9780306406157"]}]}]);
+    let page = json!({"title":"ゲームの挑戦 (研究別冊 (０２))"});
+    let result = request("inspect", page.clone(), books.clone());
+    assert_eq!(result["editionId"], "wish");
+    assert_eq!(result["wanted"], true);
+    assert_eq!(result["ownership"], "unowned");
+    books[0]["editions"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"old","owned":true,"isbns":["9780131103627"]}));
+    assert_eq!(request("inspect", page, books)["editionId"], Value::Null);
+}
+
+#[test]
+fn a_release_dated_the_first_of_january_states_only_its_year() {
+    let books = json!([{"id":"a","title":"冒険のシナリオ集","authors":["編集会"],"wanted":false,
+        "editions":[{"id":"copy","owned":true,"isbns":["9780306406157"],"details":{"publisher":"北社","publishedOn":"2022-10-20"}}]}]);
+    for (date, expected) in [
+        ("2022-10-20", true),
+        ("2022-01-01", true),
+        ("2021-01-01", false),
+        ("2022-08-10", false),
+    ] {
+        let page = json!({"title":"冒険のシナリオ集","authors":["編集会"],"details":{"publisher":"北社合同会社","publishedOn":date}});
+        assert_eq!(
+            request("inspect", page, books.clone())["editionId"] == "copy",
+            expected
+        );
+    }
+}
+
+#[test]
+fn a_store_collection_is_not_a_volume_and_a_date_can_separate_editions() {
+    let older = json!({"id":"old","owned":true,"isbns":["9780306406157"],"details":{"publisher":"北社","publishedOn":"2021-03-04"}});
+    let newer = json!({"id":"new","owned":false,"wanted":true,"isbns":["9780131103627"],"label":"新版","details":{"publisher":"北社","publishedOn":"2024-09-01"}});
+    let mut page = json!({"title":"野鳥図鑑 (3) (自然新書 白 7-12)","authors":["小川"],"details":{"publisher":"東社/北社","publishedOn":"2021-03-04"}});
+    for editions in [json!([older, newer]), json!([newer, older])] {
+        let books = json!([{"id":"birds","title":"野鳥図鑑 3","volume":"3","authors":["小川"],"wanted":false,"editions":editions}]);
+        assert_eq!(
+            request("inspect", page.clone(), books.clone())["editionId"],
+            "old"
+        );
+        page["title"] = json!("野鳥図鑑 (4) (自然新書 白 7-12)");
+        assert_eq!(
+            request("inspect", page.clone(), books.clone())["bookId"],
+            Value::Null
+        );
+        page["title"] = json!("野鳥図鑑 (3) (自然新書 白 7-12)");
+        page["details"]["publishedOn"] = Value::Null;
+        assert_eq!(
+            request("inspect", page.clone(), books)["editionId"],
+            Value::Null
+        );
+        page["details"]["publishedOn"] = json!("2021-03-04");
+    }
+}
+
+#[test]
+fn another_subtitle_under_the_same_title_proper_is_another_book() {
+    let books = json!([{"id":"a","title":"植物の旅 : 種子の地図","authors":["佐藤"],"wanted":false,
+        "editions":[{"id":"recent","isbns":["9780306406157"],"owned":true,
+            "predecessors":[{"isbn":"9780306406157","previous":"9780131103627"}],
+            "details":{"publisher":"北社","publishedOn":"2025-03-15"}}]}]);
+    for (title, author, expected) in [
+        ("植物の旅 : 風に乗る種子", "佐藤", "unowned"),
+        ("植物の旅 : 風に乗る種子", "山本", "unowned"),
+        ("植物の旅 2 : 風に乗る種子", "佐藤", "unowned"),
+        ("動物の旅 : 風に乗る種子", "佐藤", "unowned"),
+    ] {
+        let product = json!({"title":title,"authors":[author],"details":{"publisher":"北社","publishedOn":"2001-09-20"}});
+        let r = request("inspect", product.clone(), books.clone());
+        assert_eq!(r["ownership"], expected, "{title} {author}");
+        assert_eq!(r["editionId"], Value::Null);
+        assert_eq!(
+            request("purchase", product, books.clone())["bookId"],
+            Value::Null
+        );
+    }
+}
+
+#[test]
+fn a_listing_of_the_title_proper_alone_is_not_the_edition_a_subtitle_states() {
+    let books = json!([{"id":"second","title":"ナイトウィザード : the 2nd edition",
+        "authors":["菊池 たけし"],"wanted":false,
+        "editions":[{"id":"owned","isbns":["9784757737587"],"owned":true,
+            "details":{"publisher":"エンターブレイン","publishedOn":"2007-10-01"}}]}]);
+    let first = json!({"title":"ナイトウィザード","authors":["菊池たけし"],
+        "details":{"publisher":"エンターブレイン"}});
+    let r = request("inspect", first, books.clone());
+    assert_eq!(r["bookId"], Value::Null);
+    assert_ne!(r["ownership"], "sameEdition");
+    let second = json!({"title":"ナイトウィザード The 2nd Edition","authors":["菊池たけし"],
+        "details":{"publisher":"エンターブレイン"}});
+    assert_eq!(request("inspect", second, books)["editionId"], "owned");
+}
+
+#[test]
+fn a_sibling_that_replaces_the_name_of_the_book_is_not_offered_for_its_shared_series_name() {
+    let books = json!([{"id":"a","title":"冒険世界ソードクエスト 上級ルールブック",
+        "authors":["山田"],"wanted":false,
+        "editions":[{"id":"copy","owned":true,"isbns":["9780306406157"],
+            "details":{"publisher":"北社"}}]}]);
+    for (title, offered) in [
+        ("冒険世界ソードクエスト 基本ルールブック", false),
+        ("冒険世界ソードクエスト 上級ル-ルブック", true),
+    ] {
+        let product = json!({"title":title,"authors":["山田"],"details":{"publisher":"北社"}});
+        let r = request("inspect", product, books.clone());
+        let found = r["bookId"] == "a" || r["decision"]["bookIds"] == json!(["a"]);
+        assert_eq!(found, offered, "{title}: {r}");
+        if !offered {
+            assert_eq!(r["ownership"], "unowned", "{title}");
+        }
+    }
+}
+
+#[test]
+fn a_listing_that_puts_a_store_label_before_the_title_offers_the_book() {
+    let books = json!([{"id":"book",
+        "title":"魔導書令嬢 : 伝説の魔導書を修復したら最強の精霊が味方になりました(クールな王弟殿下がなぜかいつもそばにいます) 1",
+        "volume":"1","authors":["白藤 圭","糸加"],"authorRoles":[{"name":"糸加","role":"原作"}],
+        "wanted":false,
+        "editions":[{"id":"copy","owned":true,"isbns":["9784592231653"],
+            "details":{"publisher":"白泉社"}}]}]);
+    let page = |volume: &str| {
+        json!({"title":format!("花とゆめコミックススペシャル 魔導書令嬢 〈{volume}〉 - 伝説の魔導書を修復したら最強の精霊が味方になりまし"),
+            "authors":["白藤圭","糸加"],"details":{"publisher":"白泉社"}})
+    };
+    let r = request("inspect", page("１"), books.clone());
+    assert!(offered(&r), "{r}");
+    let r = request("inspect", page("２"), books);
+    assert_eq!(r["ownership"], "unowned", "{r}");
+    let r = request(
+        "inspect",
+        json!({"title":"Ａ ｎｕｔｓｈｅｌｌ ｈａｎｄｂｏｏｋ ｓｅｄ＆ａｗｋプログラミング （改訂版）",
+            "authors":["ドゥラティ，デール〈Ｄｏｕｇｈｅｒｔｙ，Ｄａｌｅ〉","ロビンス，アーノルド","福崎 俊博"],
+            "details":{"publisher":"オライリー・ジャパン"}}),
+        json!([{"id":"book","title":"sed & awkプログラミング : UNIX power tools",
+            "authors":["Dale Dougherty","Arnold Robbins","福崎 俊博"],
+            "authorRoles":[{"name":"福崎 俊博","role":"訳"}],"wanted":false,
+            "editions":[{"id":"copy","label":"改訂版","owned":true,"isbns":["9784900900585"],
+                "details":{"publisher":"オライリー・ジャパン"}}]}]),
+    );
+    assert!(offered(&r), "{r}");
+}
+
+#[test]
+fn a_listing_that_holds_every_word_of_a_stored_title_among_its_own_is_offered() {
+    let book = |id: &str, title: &str, volume: Value| {
+        json!({"id":id,"title":title,"volume":volume,"authors":["山田"],"wanted":false,
+            "editions":[{"id":id,"owned":true,"isbns":[],"details":{"publisher":"北社"}}]})
+    };
+    let books = json!([
+        book("core", "星海ウィザード", Value::Null),
+        book("tears", "星海ウィザード 銀河の涙", Value::Null),
+        book("light", "星海ウィザード STAR LIGHT", Value::Null),
+        book("first", "星海ウィザード 月下の旅人 第1巻", json!("第1巻")),
+        book("second", "星海ウィザード 月下の旅人 第2巻", json!("第2巻")),
+        book("rules", "アステルRPG ルールブック", Value::Null),
+        book("other", "ネビュラRPG", Value::Null),
+    ]);
+    for (title, author, offered) in [
+        // The game's edition and the kind of book come between the game and the book's name.
+        (
+            "星海ウィザード The 2nd Edition ファンブック 銀河の涙",
+            "山田",
+            Some("tears"),
+        ),
+        (
+            "銀河の涙 星海ウィザード サプリメント",
+            "山田",
+            Some("tears"),
+        ),
+        (
+            "星海ウィザードファンブック スター・ライト",
+            "山田",
+            Some("light"),
+        ),
+        // A listing without the volume holds the words of every volume, but names the first.
+        ("星海ウィザード リプレイ 月下の旅人", "山田", Some("first")),
+        (
+            "星海ウィザード The 2nd Edition ファンブック 銀河の涙",
+            "佐藤",
+            None,
+        ),
+        // `RPG` after the game's name names no book.
+        ("アステルRPGエネミーガイド", "山田", None),
+    ] {
+        let product = json!({"title":title,"authors":[author],"details":{"publisher":"北社"}});
+        let r = request("inspect", product, books.clone());
+        assert_eq!(r["bookId"], Value::Null, "{title} {author}: {r}");
+        match offered {
+            Some(id) => assert_eq!(r["decision"]["bookIds"], json!([id]), "{title} {author}"),
+            None => assert_eq!(r["ownership"], "unowned", "{title} {author}: {r}"),
+        }
+    }
+}
+
+#[test]
+fn explicit_conflicts_beat_weak_listing_evidence() {
+    let books = json!([{"id":"a","title":"星の一生 2","volume":"2","authors":["高橋"],"wanted":false,
+        "editions":[{"id":"e","owned":true,"isbns":["9780306406157"],"details":{"publisher":"北社","publishedOn":"2021-05-12"},
+        "series":[{"isbn":"9780306406157","name":"天文文庫 ; 55"}]}]}]);
+    let page = json!({"title":"星の一生 (2) (天文文庫 55)","authors":["高橋"],"details":{"publisher":"北社","publishedOn":"2021-05-12"}});
+    assert_eq!(
+        request("inspect", page.clone(), books.clone())["editionId"],
+        "e"
+    );
+    for (key, value) in [
+        ("volume", json!("99")),
+        ("partTitle", json!("別冊")),
+        ("authors", json!(["佐藤"])),
+        ("label", json!("英語版")),
+    ] {
+        let mut other = page.clone();
+        other[key] = value;
+        assert_eq!(
+            request("inspect", other, books.clone())["editionId"],
+            Value::Null,
+            "{key}"
+        );
+    }
+}
+
+#[test]
+fn a_listing_dated_long_before_the_only_revision_is_another_edition() {
+    let books = json!([{"id":"a","title":"地層の記録 2","volume":"2","authors":["佐藤"],"wanted":false,
+        "editions":[{"id":"e","label":"新版","owned":true,"isbns":["9780306406157"],"details":{"publisher":"南社","publishedOn":"2026-01-10"}}]}]);
+    let page = json!({"title":"地層の記録 (2) (科学文庫)","authors":["佐藤"],"details":{"publisher":"南社","publishedOn":"1998-05-02"}});
+    assert_eq!(request("inspect", page, books)["ownership"], "otherEdition");
 }
 
 #[test]
@@ -379,7 +1237,8 @@ fn a_catalogue_series_code_may_be_absent_but_another_volume_or_subtitle_stays_di
         ("設計入門 ～基礎～ (技術文庫)", "unknownEdition"),
         ("設計入門 ～発展～ (技術文庫)", "unowned"),
         ("設計入門 ～基礎～ (技術文庫 124)", "unowned"),
-        ("設計入門 (上) ～基礎～ (技術文庫)", "unowned"),
+        // A record may leave out the volume a store states: the book is only asked about.
+        ("設計入門 (上) ～基礎～ (技術文庫)", "undetermined"),
     ] {
         let page = json!({"title":title,"authors":["山田太郎"]});
         assert_eq!(
@@ -427,10 +1286,11 @@ fn independent_evidence_can_resolve_incomplete_credits_but_cannot_authorize_a_wr
         request("inspect", page.clone(), books.clone())["editionId"],
         "e"
     );
+    // The same day outweighs a publisher's other name.
     books[0]["editions"][0]["details"]["publisher"] = json!("南社");
     assert_eq!(
-        request("inspect", page.clone(), books.clone())["decision"]["kind"],
-        "chooseBook"
+        request("inspect", page.clone(), books.clone())["editionId"],
+        "e"
     );
     page["authors"] = json!(["鈴木"]);
     assert_eq!(request("inspect", page, books)["ownership"], "unowned");
@@ -564,19 +1424,223 @@ fn an_unlinked_work_number_is_not_proof_that_a_title_is_new() {
 fn unseen_titles_are_not_owned_just_because_their_credits_or_imprints_overlap() {
     let mut books = catalog();
     books[0]["editions"][0]["details"] = json!({"publisher":"工房","publishedOn":"2024-02-01"});
-    for (title, authors) in [
-        ("設計入門", json!(["別人"])),
-        ("設計入門 2", json!(["山田太郎"])),
-        ("設計入門 上下合本", json!(["山田太郎"])),
-        ("設計入門 再録集", json!(["山田太郎", "工房"])),
-        ("Introduction to Design", json!(["山田太郎"])),
-        ("合同誌 設計入門", json!(["工房", "別人"])),
+    // A title in another script cannot be compared, so the other fields may only offer the book.
+    for (title, authors, ownership) in [
+        ("設計入門", json!(["別人"]), "unowned"),
+        // The same writer at the same time may be the book a store numbers in its series.
+        ("設計入門 2", json!(["山田太郎"]), "undetermined"),
+        ("設計入門 上下合本", json!(["山田太郎"]), "unowned"),
+        ("設計入門 再録集", json!(["山田太郎", "工房"]), "unowned"),
+        (
+            "Introduction to Design",
+            json!(["山田太郎"]),
+            "undetermined",
+        ),
+        ("合同誌 設計入門", json!(["工房", "別人"]), "unowned"),
     ] {
         let page = json!({"title":title,"authors":authors,"details":{"publisher":"工房","publishedOn":"2024-02-01"}});
         let result = request("inspect", page, books.clone());
-        assert_eq!(result["ownership"], "unowned", "{title}");
+        assert_eq!(result["ownership"], ownership, "{title}");
         assert_eq!(result["bookId"], Value::Null);
     }
+}
+
+#[test]
+fn a_series_name_the_store_puts_into_the_title_does_not_hide_the_book() {
+    let books = json!([{"id":"a","title":"竜の巣穴","authors":["山田"],"wanted":false,
+        "editions":[{"id":"copy","owned":true,"isbns":["9780306406157"],"details":{"publisher":"北社"},
+            "series":[{"isbn":"9780306406157","name":"冒険世界サプリメント ; 3"}]}]}]);
+    for (title, edition) in [
+        ("冒険世界サプリメント 竜の巣穴", json!("copy")),
+        ("冒険世界サプリメント 竜の巣穴 2", Value::Null),
+        ("冒険世界サプリメント 火の巣穴", Value::Null),
+    ] {
+        let page = json!({"title":title,"authors":["山田"],"details":{"publisher":"北社"}});
+        assert_eq!(
+            request("inspect", page, books.clone())["editionId"],
+            edition,
+            "{title}"
+        );
+    }
+}
+
+#[test]
+fn a_series_the_catalogue_names_in_latin_letters_the_store_may_write_in_kana() {
+    let books = json!([{"id":"a","title":"竜の巣穴 : 地底の記録 3","volume":"3","authors":["山田"],
+        "wanted":false,
+        "editions":[{"id":"copy","owned":true,"isbns":["9780306406157"],"details":{"publisher":"北社"},
+            "series":[{"isbn":"9780306406157","name":"CAMP DRAGON COMICS"}]}]}]);
+    for (title, edition) in [
+        ("竜の巣穴 〈３〉", json!("copy")),
+        ("キャンプドラゴンコミックス 竜の巣穴 〈３〉", json!("copy")),
+        ("キャンプドラゴンコミックス 竜の巣穴 〈４〉", Value::Null),
+        ("キャンプデーモンコミックス 竜の巣穴 〈３〉", Value::Null),
+    ] {
+        let page = json!({"title":title,"authors":["山田"],"details":{"publisher":"北社"}});
+        assert_eq!(
+            request("inspect", page, books.clone())["editionId"],
+            edition,
+            "{title}"
+        );
+    }
+}
+
+#[test]
+fn a_latin_phrase_in_a_japanese_subtitle_does_not_number_the_book() {
+    let books = json!([{"id":"a","title":"竜の巣穴 : I love dragons,I am alone Vol.12",
+        "volume":"Vol.12","authors":["山田"],"wanted":false,
+        "editions":[{"id":"copy","owned":true,"isbns":["9780306406157"],"details":{"publisher":"北社"}}]}]);
+    for (title, edition) in [
+        ("竜の巣穴 〈１２〉", json!("copy")),
+        ("竜の巣穴 〈１〉", Value::Null),
+        ("竜の巣穴 〈１３〉", Value::Null),
+    ] {
+        let page = json!({"title":title,"authors":["山田"],"details":{"publisher":"北社"}});
+        assert_eq!(
+            request("inspect", page, books.clone())["editionId"],
+            edition,
+            "{title}"
+        );
+    }
+}
+
+#[test]
+fn a_series_number_the_store_appends_to_the_series_name_is_not_a_volume_of_the_book() {
+    let books = json!([{"id":"a","title":"竜の巣穴","authors":["山田"],"wanted":false,
+        "editions":[{"id":"copy","owned":true,"isbns":["9780306406157"],
+            "details":{"publisher":"北社","publishedOn":"2006-06-01"},
+            "series":[{"isbn":"9780306406157","name":"北社文庫 ; 317. 冒険世界リプレイ ; 2"}]}]}]);
+    for (title, edition) in [
+        ("竜の巣穴: 冒険世界リプレイ2 (北社文庫 23-8)", json!("copy")),
+        ("竜の巣穴: 冒険世界リプレイ3 (北社文庫 23-9)", Value::Null),
+    ] {
+        let page = json!({"title":title,"authors":["山田"],
+            "details":{"publisher":"北社","publishedOn":"2006-06-20"}});
+        assert_eq!(
+            request("inspect", page, books.clone())["editionId"],
+            edition,
+            "{title}"
+        );
+    }
+}
+
+#[test]
+fn a_series_numbered_in_two_ways_does_not_set_one_number_against_the_other() {
+    let books = json!([{"id":"a","title":"竜の巣穴","authors":["山田"],"wanted":false,
+        "editions":[{"id":"copy","owned":true,"isbns":["9780306406157"],
+            "details":{"publisher":"北社","publishedOn":"2006-06-01"},
+            "series":[{"isbn":"9780306406157","name":"北社文庫 ; 7-11"}]}]}]);
+    for (title, edition) in [
+        ("竜の巣穴 (北社文庫 114)", json!("copy")),
+        ("竜の巣穴 (北社文庫 7-12)", Value::Null),
+    ] {
+        let page = json!({"title":title,"authors":["山田"],
+            "details":{"publisher":"北社","publishedOn":"2006-06-01"}});
+        assert_eq!(
+            request("inspect", page, books.clone())["editionId"],
+            edition,
+            "{title}"
+        );
+    }
+}
+
+#[test]
+fn a_store_number_on_an_unnumbered_book_only_offers_it_under_the_same_writer_and_time() {
+    let books = json!([{"id":"a","title":"竜の巣穴","authors":["山田 太郎"],"wanted":false,
+        "editions":[{"id":"copy","owned":true,"isbns":["9780306406157"],
+            "details":{"publisher":"北社","publishedOn":"2001-07-01"}}]}]);
+    for (authors, date, ownership) in [
+        (json!(["山田 太郎"]), "2001-07-01", "undetermined"),
+        (json!(["別人"]), "2001-07-01", "unowned"),
+        (json!(["山田 太郎"]), "2003-07-01", "unowned"),
+    ] {
+        let page = json!({"title":"竜の巣穴 (3)","authors":authors,
+            "details":{"publisher":"北社","publishedOn":date}});
+        let result = request("inspect", page, books.clone());
+        assert_eq!(result["ownership"], ownership, "{authors} {date}");
+        assert_eq!(result["bookId"], Value::Null);
+    }
+}
+
+#[test]
+fn a_publisher_credited_as_the_writer_does_not_contradict_the_people_who_wrote_the_book() {
+    let books = json!([{"id":"a","title":"設計の作法","authors":["北社"],"wanted":false,
+        "editions":[{"id":"copy","owned":true,"isbns":["9780306406157"],
+            "details":{"publisher":"北社","publishedOn":"2020-04-10"}}]}]);
+    for (title, edition) in [("設計の作法", json!("copy")), ("設計の流儀", Value::Null)] {
+        let page = json!({"title":title,"authors":["山田 太郎","鈴木 花子"],
+            "details":{"publisher":"北社","publishedOn":"2020-04-10"}});
+        assert_eq!(
+            request("inspect", page, books.clone())["editionId"],
+            edition,
+            "{title}"
+        );
+    }
+}
+
+#[test]
+fn a_volume_listed_by_its_own_name_needs_the_work_and_number_in_a_note() {
+    let books = json!([{"id":"a","title":"自然の図鑑 第5巻 鳥","volume":"第5巻","partTitle":"鳥",
+        "authors":["編集部"],"wanted":false,
+        "editions":[{"id":"copy","owned":true,"isbns":["9780306406157"],"details":{"publisher":"北社"}}]}]);
+    for (title, book) in [
+        ("鳥 (新版 自然の図鑑)", json!("a")),
+        ("鳥 (自然の図鑑 5)", json!("a")),
+        ("鳥 (自然の図鑑 6)", Value::Null),
+        ("魚 (自然の図鑑)", Value::Null),
+        ("鳥", Value::Null),
+    ] {
+        let page = json!({"title":title,"authors":["編集部"],"details":{"publisher":"北社"}});
+        assert_eq!(
+            request("inspect", page, books.clone())["bookId"],
+            book,
+            "{title}"
+        );
+    }
+}
+
+#[test]
+fn old_character_forms_spell_the_same_title() {
+    let books = json!([{"id":"a","title":"国語辞典の歴史","authors":["山田"],"wanted":false,
+        "editions":[{"id":"copy","owned":true,"isbns":["9780306406157"],"details":{"publisher":"北社"}}]}]);
+    for (title, edition) in [
+        ("國語辭典の歴史", json!("copy")),
+        ("國語辭典の將來", Value::Null),
+    ] {
+        let page = json!({"title":title,"authors":["山田"],"details":{"publisher":"北社"}});
+        assert_eq!(
+            request("inspect", page, books.clone())["editionId"],
+            edition,
+            "{title}"
+        );
+    }
+}
+
+#[test]
+fn a_kind_after_the_whole_title_is_a_companion_but_after_a_series_name_the_catalogue_may_drop_it() {
+    // A catalogue may leave the kind out of the title of a book in a series, so the same writers
+    // and publisher still name that book.
+    let books = json!([{"id":"a","title":"冒険世界 竜の巣穴","authors":["山田","探検会"],"wanted":false,
+        "editions":[{"id":"copy","owned":true,"isbns":["9780306406157"],"details":{"publisher":"北社"}}]}]);
+    for (title, ownership, offered) in [
+        ("冒険世界リプレイ 竜の巣穴", "sameEdition", Value::Null),
+        ("冒険世界 リプレイ 竜の巣穴", "sameEdition", Value::Null),
+        ("冒険世界 竜の巣穴サプリメント", "unowned", Value::Null),
+        (
+            "灼熱の砂 : 冒険世界 竜の巣穴 サプリメント",
+            "unowned",
+            Value::Null,
+        ),
+    ] {
+        let page =
+            json!({"title":title,"authors":["山田","探検会"],"details":{"publisher":"北社"}});
+        let result = request("inspect", page, books.clone());
+        assert_eq!(result["ownership"], ownership, "{title}");
+        assert_eq!(result["decision"]["bookIds"], offered, "{title}");
+    }
+    // A kind in a subtitle about another book may describe the listed book itself.
+    let page = json!({"title":"冒険世界 竜の巣穴 : 灼熱の砂 サプリメント","authors":["山田","探検会"],"details":{"publisher":"北社"}});
+    assert_eq!(request("inspect", page, books)["bookId"], "a");
 }
 
 #[test]
@@ -1698,6 +2762,111 @@ fn an_unlabelled_isbn_and_a_revision_are_distinct_in_either_direction() {
 }
 
 #[test]
+fn a_record_that_states_no_edition_may_be_the_revision_a_store_names() {
+    // The National Diet Library records no edition for a translation a store numbers by its
+    // original, and a record from a source that gives no edition states none for any book.
+    for (writer, roles) in [
+        ("Smith, Anna", json!([{"name":"佐藤 花子","role":"訳"}])),
+        ("山田 太郎", json!([])),
+    ] {
+        let books = json!([{"id":"book","title":"初めての作図","authors":[writer,"佐藤 花子"],
+            "authorRoles":roles,"wanted":false,
+            "editions":[{"id":"copy","owned":true,"isbns":["9784873118611"],
+                "details":{"publisher":"北社","publishedOn":"2018-11-20"}}]}]);
+        let mut page = json!({"title":"初めての作図 （第２版）","authors":[writer,"佐藤 花子"],
+            "details":{"publisher":"北社"}});
+        let r = request("inspect", page.clone(), books.clone());
+        assert_eq!(r["bookId"], "book", "{r}");
+        assert_eq!(r["ownership"], "unknownEdition", "{r}");
+        page["details"]["publishedOn"] = json!("2018-11-20");
+        let r = request("inspect", page.clone(), books.clone());
+        assert_eq!(r["editionId"], "copy", "{r}");
+        // A revision published years later, or with an ISBN of its own, is another edition.
+        page["details"]["publishedOn"] = json!("2022-03-01");
+        let r = request("inspect", page.clone(), books.clone());
+        assert_eq!(r["ownership"], "otherEdition", "{r}");
+        page["details"]["publishedOn"] = Value::Null;
+        page["isbns"] = json!(["9784814400126"]);
+        let r = request("inspect", page, books);
+        assert_eq!(r["ownership"], "otherEdition", "{r}");
+    }
+    // Neither does a listing without a label prove that it predates a revision with no key.
+    let books = json!([{"id":"book","title":"初めての作図","authors":["山田 太郎"],
+        "wanted":false,"editions":[{"id":"copy","owned":true,"label":"第2版","isbns":[]}]}]);
+    let page = json!({"title":"初めての作図","authors":["山田 太郎"],"isbns":["9784873118611"]});
+    let r = request("inspect", page, books);
+    assert_eq!(r["ownership"], "unknownEdition", "{r}");
+}
+
+#[test]
+fn a_writer_in_katakana_is_compared_by_sound_with_one_in_latin_letters() {
+    let books = json!([{"id":"book","title":"JavaScript入門","wanted":false,
+        "authors":["Douglas Crockford","水野 貴明"],
+        "authorRoles":[{"name":"水野 貴明","role":"訳"}],
+        "editions":[{"id":"copy","owned":true,"isbns":["9784873113913"],
+            "details":{"publisher":"オライリー・ジャパン"}}]}]);
+    let page = |authors: Value| {
+        json!({"title":"JavaScript入門","authors":authors,
+            "details":{"publisher":"オライリー・ジャパン"}})
+    };
+    for authors in [
+        json!(["クロックフォード，ダグラス", "水野 貴明"]),
+        json!(["ダグラス・クロックフォード", "水野 貴明"]),
+    ] {
+        let r = request("inspect", page(authors.clone()), books.clone());
+        assert_eq!(r["editionId"], "copy", "{authors} {r}");
+        assert!(
+            r["reasons"]
+                .as_array()
+                .expect("reasons")
+                .contains(&json!("authors")),
+            "{authors} {r}"
+        );
+    }
+    // Another writer with another translator wrote another book of the same title.
+    let r = request(
+        "inspect",
+        page(json!(["フラナガン，デイビッド", "村上 列"])),
+        books.clone(),
+    );
+    assert_eq!(r["bookId"], Value::Null, "{r}");
+    assert_eq!(r["ownership"], "unowned", "{r}");
+    // Initials in Latin letters are left out; a given name alone does not tell the writer.
+    let lovecraft = json!([{"id":"book","title":"作図全集 6","volume":"6","wanted":false,
+        "authors":["Howard Phillips Lovecraft"],
+        "editions":[{"id":"copy","owned":true,"isbns":["9784488523060"],
+            "details":{"publisher":"北社"}}]}]);
+    let r = request(
+        "inspect",
+        json!({"title":"作図全集〈6〉","authors":["Ｈ・Ｐ・ラヴクラフト"],
+            "details":{"publisher":"北社"}}),
+        lovecraft.clone(),
+    );
+    assert!(
+        r["reasons"]
+            .as_array()
+            .expect("reasons")
+            .contains(&json!("authors")),
+        "{r}"
+    );
+    let r = request(
+        "inspect",
+        json!({"title":"作図全集〈6〉","authors":["アッシャー，デイヴィッド"],
+            "details":{"publisher":"北社"}}),
+        json!([{"id":"book","title":"作図全集 6","volume":"6","wanted":false,
+            "authors":["David Mark Clements"],
+            "editions":[{"id":"copy","owned":true,"isbns":["9784488523060"],
+                "details":{"publisher":"北社"}}]}]),
+    );
+    assert!(
+        !r["reasons"].as_array().is_some_and(|reasons| reasons
+            .iter()
+            .any(|reason| reason == "authors" || reason == "partialAuthors")),
+        "{r}"
+    );
+}
+
+#[test]
 fn an_unlabelled_product_has_to_rule_out_every_active_edition() {
     let mut books = tokumaru();
     let mut page = json!({"title":books[0]["title"], "authors":["徳丸 浩"]});
@@ -2056,4 +3225,886 @@ fn a_purchase_adds_the_series_only_to_its_isbns_without_one() {
         request("purchase", product, books)["decision"]["editionPatch"],
         json!({"series": [{"isbn": "9780306406157", "name": "叢書"}]})
     );
+}
+
+#[test]
+fn a_listing_cut_to_a_fixed_width_offers_the_long_title_but_never_names_it() {
+    let books = json!([{"id":"a","title":"森と川と海をめぐる生き物観察の手引きと記録帳",
+        "authors":["佐藤"],"wanted":false,
+        "editions":[{"id":"copy","owned":true,"isbns":["9784801231238"],"details":{"publisher":"東社"}}]}]);
+    for authors in [json!(["佐藤"]), json!([])] {
+        let page = json!({"title":"森と川と海をめぐる生き物観察の手引きと記","authors":authors,
+            "details":{"publisher":"東社"}});
+        let r = request("inspect", page, books.clone());
+        assert_eq!(r["decision"]["bookIds"], json!(["a"]), "{r}");
+        assert_eq!(r["bookId"], Value::Null);
+    }
+    let page = json!({"title":"森と川と海をめぐる生き物観察の手引きと記","authors":["高橋"],
+        "details":{"publisher":"東社"}});
+    assert_eq!(request("inspect", page, books)["ownership"], "unowned");
+}
+
+#[test]
+fn a_cut_inside_the_edition_a_stored_title_spells_out_still_offers_the_book() {
+    let books = json!([{"id":"a","title":"春風と怪物 いろんな表情を集めた画集付き特装版 12",
+        "authors":["山本"],"wanted":false,
+        "editions":[{"id":"copy","owned":true,"isbns":["9784592231493"]}]}]);
+    let page = json!({"title":"春風と怪物 いろんな表情を集めた画集","authors":[],
+        "details":{"publisher":"白泉社"}});
+    let r = request("inspect", page, books);
+    assert_eq!(r["decision"]["bookIds"], json!(["a"]), "{r}");
+    assert_eq!(r["bookId"], Value::Null);
+}
+
+#[test]
+fn one_letter_dropped_inside_a_long_subtitle_offers_the_book_of_the_same_writer() {
+    let books = json!([{"id":"a",
+        "title":"記録処理設計の原則──大量の記録を確実に扱うための「正確さ」と「処理効率性」の両立",
+        "authors":["林優一"],"wanted":false,
+        "editions":[{"id":"copy","owned":true,"isbns":[],"details":{"publisher":"東社"}}]}]);
+    let title = "記録処理設計の原則―大量の記録を確実に扱うための「正確さ」と「処理効率」の両立";
+    let page = json!({"title":title,"authors":["林 優一"],"details":{"publisher":"東社"}});
+    let r = request("inspect", page, books.clone());
+    assert_eq!(r["decision"]["bookIds"], json!(["a"]), "{r}");
+    assert_eq!(r["bookId"], Value::Null);
+    let page = json!({"title":title,"authors":["高橋"],"details":{"publisher":"東社"}});
+    assert_eq!(request("inspect", page, books)["ownership"], "unowned");
+}
+
+#[test]
+fn a_store_listing_the_title_proper_alone_offers_the_book_whoever_it_credits() {
+    let books = json!([{"id":"a","title":"牽引力 : 新しい事業が顧客をつかむ19の経路",
+        "authors":["Weinberg,Gabriel"],"wanted":false,
+        "editions":[{"id":"copy","owned":true,"isbns":["9784873117225"],"details":{"publisher":"東社"}}]}]);
+    let page = json!({"title":"牽引力","authors":[],"details":{"publisher":"西社"}});
+    let r = request("inspect", page, books);
+    assert_eq!(r["decision"]["bookIds"], json!(["a"]), "{r}");
+    assert_eq!(r["bookId"], Value::Null);
+}
+
+#[test]
+fn a_word_prefixed_to_a_listed_word_names_another_book() {
+    let books = json!([{"id":"a","title":"Rust機械学習クックブック","authors":["Smith,Anna"],"wanted":false,
+        "editions":[{"id":"copy","owned":true,"isbns":["9784873117225"],"details":{"publisher":"東社"}}]}]);
+    let page =
+        json!({"title":"Rust クックブック 第2版","authors":[],"details":{"publisher":"東社"}});
+    let r = request("inspect", page, books);
+    assert_eq!(r["bookId"], Value::Null, "{r}");
+    assert_ne!(r["ownership"], "sameEdition");
+    assert_ne!(r["ownership"], "otherEdition");
+}
+
+#[test]
+fn without_writers_the_edition_number_a_stored_title_states_names_the_book() {
+    let book = |title: &str| {
+        json!([{"id":"a","title":title,"authors":["Lubanovic,Bill","鈴木駿"],"wanted":false,
+            "editions":[{"id":"copy","owned":true,"isbns":["9784814401642"]}]}])
+    };
+    let page = json!({"title":"入門 設計言語 3 第3版","authors":[],"details":{"publisher":"西社"}});
+    let r = request("inspect", page.clone(), book("入門 設計言語 3（第3版）"));
+    assert_eq!(r["editionId"], "copy", "{r}");
+    assert_eq!(r["ownership"], "sameEdition");
+    let r = request("inspect", page.clone(), book("入門 設計言語 3"));
+    assert_eq!(r["bookId"], Value::Null, "{r}");
+    let r = request("inspect", page, book("入門 設計言語 3（第2版）"));
+    assert_ne!(r["ownership"], "sameEdition", "{r}");
+}
+
+#[test]
+fn a_name_glued_inside_a_phrase_is_not_the_heading_of_the_book() {
+    let books = json!([{"id":"a","title":"JavaScript","authors":["佐藤"],"wanted":false,
+        "editions":[{"id":"copy","owned":true,"isbns":["9780306406157"],"details":{"publisher":"北社"}}]}]);
+    // Words added after the heading may be a subtitle or another book: the book is only offered.
+    for (title, offered) in [
+        ("JavaScript ではじめるデータ分析", json!(["a"])),
+        ("PythonとJavaScriptではじめるデータ分析", Value::Null),
+    ] {
+        let page = json!({"title":title,"authors":["佐藤"],"details":{"publisher":"北社"}});
+        let r = request("inspect", page, books.clone());
+        assert_eq!(r["bookId"], Value::Null, "{title}: {r}");
+        assert_eq!(r["decision"]["bookIds"], offered, "{title}: {r}");
+    }
+}
+
+#[test]
+fn a_listing_cut_inside_an_edition_label_states_that_edition() {
+    let special = json!({"id":"special","owned":true,"isbns":["9784592231493"],
+        "label":"いろんな表情を集めた画集付き特装版","details":{"publisher":"白泉社"}});
+    let regular = json!({"id":"regular","owned":false,"isbns":["9784592231486"],
+        "details":{"publisher":"白泉社"}});
+    let books = |editions: Value| {
+        json!([{"id":"a","title":"春風と怪物 12","volume":"12","authors":["山本"],"wanted":false,
+            "editions":editions}])
+    };
+    let page =
+        |title: &str| json!({"title":title,"authors":["山本"],"details":{"publisher":"白泉社"}});
+    let cut = "春風と怪物 12 いろんな表情を集めた画集";
+    for editions in [
+        json!([special.clone(), regular.clone()]),
+        json!([special.clone()]),
+    ] {
+        let r = request("inspect", page(cut), books(editions));
+        assert_eq!(r["editionId"], "special", "{r}");
+        assert_eq!(r["ownership"], "sameEdition");
+    }
+    let r = request(
+        "inspect",
+        page("春風と怪物 12"),
+        books(json!([special, regular])),
+    );
+    assert_eq!(r["editionId"], "regular", "{r}");
+    assert_eq!(r["ownership"], "otherEdition");
+}
+
+#[test]
+fn a_number_of_discs_does_not_number_the_book() {
+    let book = |title: &str, volume: Value| {
+        json!([{"id":"a","title":title,"volume":volume,"authors":["山田"],"wanted":false,
+            "editions":[{"id":"copy","owned":true,"isbns":["9780306406157"],
+                "details":{"publisher":"北社"}}]}])
+    };
+    for (stored, volume, title, edition) in [
+        ("竜の歌", Value::Null, "竜の歌 CD2枚付", json!("copy")),
+        ("竜の歌", Value::Null, "竜の歌 2", Value::Null),
+        ("竜の歌 3", json!("3"), "竜の歌 3 CD2枚付", json!("copy")),
+        ("竜の歌 3", json!("3"), "竜の歌 2 CD2枚付", Value::Null),
+    ] {
+        let page = json!({"title":title,"authors":["山田"],"details":{"publisher":"北社"}});
+        assert_eq!(
+            request("inspect", page, book(stored, volume))["editionId"],
+            edition,
+            "{stored} / {title}"
+        );
+    }
+}
+
+#[test]
+fn the_first_number_of_a_part_the_catalogue_leaves_out_is_still_that_part() {
+    let books = json!([{"id":"a","title":"竜の歌 上","volume":"上","authors":["山田"],"wanted":false,
+        "editions":[{"id":"copy","owned":true,"isbns":["9780306406157"],"details":{"publisher":"北社"}}]}]);
+    for (title, edition) in [
+        ("竜の歌 上 1", json!("copy")),
+        ("竜の歌 上 2", Value::Null),
+        ("竜の歌 下 1", Value::Null),
+        ("竜の歌 1", Value::Null),
+    ] {
+        let page = json!({"title":title,"authors":["山田"],"details":{"publisher":"北社"}});
+        assert_eq!(
+            request("inspect", page, books.clone())["editionId"],
+            edition,
+            "{title}"
+        );
+    }
+}
+
+#[test]
+fn a_series_note_states_the_number_the_series_gives_the_book_if_at_all() {
+    let books = json!([{"id":"a","title":"竜騎士RPG シナリオ集3 黒の迷宮","authors":["山田"],
+        "wanted":false,
+        "editions":[{"id":"copy","owned":true,"isbns":["9780306406157"],"details":{"publisher":"北社"},
+            "series":[{"isbn":"9780306406157","name":"竜騎士シナリオ集 ; 3"}]}]}]);
+    for (title, edition) in [
+        ("黒の迷宮 (竜騎士シナリオ集)", json!("copy")),
+        ("黒の迷宮 (竜騎士シナリオ集 3)", json!("copy")),
+        ("黒の迷宮 (竜騎士シナリオ集 4)", Value::Null),
+        ("白の迷宮 (竜騎士シナリオ集 3)", Value::Null),
+    ] {
+        let page = json!({"title":title,"authors":["山田"],"details":{"publisher":"北社"}});
+        assert_eq!(
+            request("inspect", page, books.clone())["editionId"],
+            edition,
+            "{title}"
+        );
+    }
+}
+
+#[test]
+fn a_name_written_in_a_script_that_can_spell_the_other_does_not_clash() {
+    let book = |authors: Value| {
+        json!([{"id":"a","title":"ねこのたび","authors":authors,"wanted":false,
+            "editions":[{"id":"copy","owned":true,"isbns":["9780306406157"],
+                "details":{"publisher":"北社"}}]}])
+    };
+    for (stored, credited, edition) in [
+        (
+            json!(["今井 雅子"]),
+            json!(["いまい まさこ"]),
+            json!("copy"),
+        ),
+        (json!(["今井 雅子"]), json!(["高橋 雅子"]), Value::Null),
+        (
+            json!(["スミス, ジョン"]),
+            json!(["Smith, John"]),
+            json!("copy"),
+        ),
+        (
+            json!(["スミス, ジョン"]),
+            json!(["ブラウン, アンナ"]),
+            Value::Null,
+        ),
+    ] {
+        let page = json!({"title":"ねこのたび","authors":credited,"details":{"publisher":"北社"}});
+        assert_eq!(
+            request("inspect", page, book(stored.clone()))["editionId"],
+            edition,
+            "{stored} / {credited}"
+        );
+    }
+}
+
+#[test]
+fn a_volume_that_states_the_year_of_an_annual_book_is_its_edition() {
+    let book = |id: &str, volume: &str, isbn: &str| {
+        json!({"id":id,"title":format!("竜の年鑑 {volume}"),"volume":volume,"authors":["山田"],
+            "wanted":false,
+            "editions":[{"id":"copy","owned":true,"isbns":[isbn],"details":{"publisher":"北社"}}]})
+    };
+    let page =
+        |title: &str| json!({"title":title,"authors":["山田"],"details":{"publisher":"北社"}});
+    let era = json!([book("a", "令和09年", "9780306406157")]);
+    for (title, edition) in [
+        ("竜の年鑑 令和9年", json!("copy")),
+        ("竜の年鑑 (令和09年)", json!("copy")),
+        ("竜の年鑑 (令和10年)", Value::Null),
+    ] {
+        assert_eq!(
+            request("inspect", page(title), era.clone())["editionId"],
+            edition,
+            "{title}"
+        );
+    }
+    let annual = json!([book("a", "2027年版", "9780306406157")]);
+    for (title, ownership) in [
+        ("竜の年鑑 2027年版", "sameEdition"),
+        ("竜の年鑑 (2027年版)", "sameEdition"),
+        ("竜の年鑑 2028年版", "otherEdition"),
+    ] {
+        assert_eq!(
+            request("inspect", page(title), annual.clone())["ownership"],
+            ownership,
+            "{title}"
+        );
+    }
+    let years = json!([
+        book("a", "2027年版", "9780306406157"),
+        book("b", "2028年版", "9780131103627")
+    ]);
+    for (title, book) in [("竜の年鑑 2027年版", "a"), ("竜の年鑑 2028年版", "b")] {
+        let r = request("inspect", page(title), years.clone());
+        assert_eq!(r["bookId"], book, "{title}");
+        assert_eq!(r["ownership"], "sameEdition");
+    }
+}
+
+#[test]
+fn a_listing_that_restates_the_subtitle_of_a_volume_with_words_of_its_own_names_it() {
+    let books = json!([{"id":"a","title":"Sound Atlas Vol.12 : Jazz Cover Design issue",
+        "authors":["北社編集部"],"wanted":false,
+        "editions":[{"id":"copy","owned":true,"isbns":["9780306406157"],
+            "details":{"publisher":"北社"}}]}]);
+    for (title, book) in [
+        (
+            "Sound Atlas〈VOL.12〉―A Visual History of 100 Years Jazz Cover Design issue",
+            json!("a"),
+        ),
+        (
+            "Sound Atlas〈VOL.12〉―A Visual History of 100 Years Rock Poster issue",
+            Value::Null,
+        ),
+        (
+            "Sound Atlas〈VOL.13〉―A Visual History of 100 Years Jazz Cover Design issue",
+            Value::Null,
+        ),
+    ] {
+        let page = json!({"title":title,"authors":["北社編集部"],"details":{"publisher":"北社"}});
+        assert_eq!(
+            request("inspect", page, books.clone())["bookId"],
+            book,
+            "{title}"
+        );
+    }
+    // Without the publisher to confirm it, the count of years in the subtitle numbers no other
+    // volume: the book is still one to ask about.
+    let page = json!({"title":"Sound Atlas〈VOL.12〉―A Visual History of 100 Years Jazz Cover Design issue",
+        "authors":["北社編集部"],"details":{"publisher":"南社"}});
+    let r = request("inspect", page, books);
+    assert_eq!(r["decision"]["bookIds"], json!(["a"]), "{r}");
+}
+
+#[test]
+fn an_edition_word_ending_the_listing_states_the_edition_not_the_title() {
+    let books = json!([{"id":"a","title":"「竜」でわかる古典常識","authors":["山田","佐藤"],
+        "wanted":false,
+        "editions":[{"id":"copy","label":"パワーアップ版（2015年）","owned":true,
+            "isbns":["9780306406157"],"publishedOn":"2015-07-30",
+            "series":[{"isbn":"9780306406157","name":"竜ゼミナール"}]}]}]);
+    let page = json!({"title":"古典常識パワーアップ版 （竜ゼミナール）","authors":["佐藤","山田"],
+        "details":{"publisher":"北社","publishedOn":"2015-07-28"}});
+    let r = request("inspect", page, books);
+    assert_eq!(r["editionId"], "copy", "{r}");
+    assert_eq!(r["ownership"], "sameEdition");
+}
+
+#[test]
+fn a_subtitle_of_the_store_other_than_the_record_makes_the_book_one_to_ask_about() {
+    let books = json!([{"id":"a","title":"竜のかたちを科学する ―なぜその形が生まれたのか―",
+        "authors":["山田 一郎"],"wanted":false,
+        "editions":[{"id":"copy","owned":true,"isbns":["9780306406157"],
+            "details":{"publisher":"北社"}}]}]);
+    let listing = "竜のかたちを科学する―不思議なカタチの裏側には、科学の真実が眠っている";
+    let page = |authors: Value, publisher: &str| json!({"title":listing,"authors":authors,"details":{"publisher":publisher}});
+    let r = request("inspect", page(json!(["山田 一郎"]), "北社"), books.clone());
+    assert_eq!(r["bookId"], Value::Null, "{r}");
+    assert_eq!(r["decision"]["kind"], "chooseBook", "{r}");
+    assert_eq!(r["decision"]["bookIds"], json!(["a"]), "{r}");
+    for (authors, publisher) in [
+        (json!(["佐藤 次郎"]), "北社"),
+        (json!(["山田 一郎"]), "南社"),
+    ] {
+        let r = request("inspect", page(authors, publisher), books.clone());
+        assert_eq!(r["ownership"], "unowned", "{publisher}: {r}");
+    }
+}
+
+#[test]
+fn the_writers_an_anthology_collects_ask_about_the_book_its_editor_is_recorded_for() {
+    // A store may credit the writers an anthology collects, a record its editor alone: only the
+    // whole title from the same publisher makes the book one to ask about.
+    let books = json!([{"id":"a","title":"秋の竜 : 現代短編小説集","authors":["中山 健"],
+        "wanted":false,
+        "editions":[{"id":"copy","owned":true,"isbns":["9780306406157"],
+            "details":{"publisher":"北社"}}]}]);
+    let page = |title: &str, publisher: &str| {
+        json!({"title":title,"authors":["金 承玉","韓 勝源","全 商國"],
+            "details":{"publisher":publisher}})
+    };
+    let r = request(
+        "inspect",
+        page("秋の竜―現代短編小説集", "北社"),
+        books.clone(),
+    );
+    assert_eq!(r["bookId"], Value::Null, "{r}");
+    assert_eq!(r["decision"]["kind"], "chooseBook", "{r}");
+    assert_eq!(r["decision"]["bookIds"], json!(["a"]), "{r}");
+    for (title, publisher) in [("秋の竜―現代短編小説集", "南社"), ("秋の竜", "北社")]
+    {
+        let r = request("inspect", page(title, publisher), books.clone());
+        assert_eq!(r["ownership"], "unowned", "{title} {publisher}: {r}");
+    }
+    // One other writer wrote another book of the same title.
+    let page = json!({"title":"秋の竜―現代短編小説集","authors":["金 承玉"],
+        "details":{"publisher":"北社"}});
+    let r = request("inspect", page, books);
+    assert_eq!(r["ownership"], "unowned", "{r}");
+}
+
+#[test]
+fn writers_who_share_a_book_make_it_one_to_ask_about_under_a_label_a_store_files_it_under() {
+    let books = json!([{"id":"a","title":"grep & awkプログラミング : UNIX power tools",
+        "authors":["Smith, John","Brown, Anna","福田 俊"],"wanted":false,
+        "editions":[{"id":"copy","owned":true,"isbns":["9780306406157"],
+            "details":{"publisher":"北社"}}]}]);
+    let page = |authors: Value| {
+        json!({"title":"A nutshell handbook grep&awkプログラミング","authors":authors,
+            "details":{"publisher":"南社"}})
+    };
+    let r = request(
+        "inspect",
+        page(json!(["Smith, John", "Brown, Anna", "福田 俊"])),
+        books.clone(),
+    );
+    assert_eq!(r["bookId"], Value::Null, "{r}");
+    assert_eq!(r["decision"]["bookIds"], json!(["a"]), "{r}");
+    let r = request("inspect", page(json!(["Smith, John"])), books);
+    assert_eq!(r["ownership"], "unowned", "{r}");
+}
+
+fn northern_book(title: &str, editions: Value) -> Value {
+    json!([{"id":"a","title":title,"authors":["山田"],"wanted":false,"editions":editions}])
+}
+
+fn northern(title: &str) -> Value {
+    json!({"title":title,"authors":["山田"],"details":{"publisher":"北社"}})
+}
+
+#[test]
+fn a_range_an_era_or_a_term_of_years_states_the_edition_of_an_annual_book() {
+    let edition = |id: &str, label: &str, isbn: &str| json!({"id":id,"label":label,"owned":true,"isbns":[isbn],"details":{"publisher":"北社"}});
+    for (labels, titles) in [
+        (
+            ["2025〜2026年版", "2026〜2027年版"],
+            [
+                ("竜試験教科書〈２０２６－２０２７年版〉", "newer"),
+                ("竜試験教科書〈２０２６～２７年版〉", "newer"),
+                ("竜試験教科書 2025-2026年版", "older"),
+            ],
+        ),
+        (
+            ["2026年度版", "2027年度版"],
+            [
+                ("竜試験教科書〈令和９年度〉", "newer"),
+                ("竜試験教科書 令和8年度版", "older"),
+                ("竜試験教科書 (2027年度)", "newer"),
+            ],
+        ),
+        (
+            ["令和6年度春期", "令和6年度秋期"],
+            [
+                ("竜試験教科書〈令和６年度秋期〉", "newer"),
+                ("竜試験教科書 2024年度春期", "older"),
+                ("竜試験教科書〈２０２４年度秋期〉", "newer"),
+            ],
+        ),
+    ] {
+        let books = northern_book(
+            "竜試験教科書",
+            json!([
+                edition("older", labels[0], "9780306406157"),
+                edition("newer", labels[1], "9780131103627")
+            ]),
+        );
+        for (title, expected) in titles {
+            let r = request("inspect", northern(title), books.clone());
+            assert_eq!(r["editionId"], expected, "{title}: {r}");
+        }
+    }
+}
+
+#[test]
+fn the_systems_a_book_supports_number_no_volume() {
+    let books = |title: &str| {
+        northern_book(
+            title,
+            json!([{"id":"copy","owned":true,"isbns":["9780306406157"],
+                "details":{"publisher":"北社"}}]),
+        )
+    };
+    for (stored, title, expected) in [
+        (
+            "竜フォン芸人のスゴい竜フォン14 : 超絶便利なテクニック136",
+            "竜フォン芸人のスゴい竜フォン１４ 超絶便利なテクニック１３６―１４／Ｐｌｕｓ／Ｐｒｏ／Ｐｒｏ Ｍａｘ対応",
+            json!("a"),
+        ),
+        (
+            "竜フォン芸人のスゴい竜フォン14 : 超絶便利なテクニック136",
+            "竜フォン芸人のスゴい竜フォン１５ 超絶便利なテクニック１３６―１５／Ｐｌｕｓ対応",
+            Value::Null,
+        ),
+        // A catalogue spells the circled `超` as `マル超`; the count of tips runs into its word.
+        // The record names none of the models the listing supports, so the book is only offered.
+        (
+            "竜フォン芸人のマル超スゴい竜フォン : 超絶便利なテクニック125",
+            "竜フォン芸人の超スゴい竜フォン―超絶便利なテクニック１２５ １１／Ｐｒｏ／ＸＳ／Ｘ対応",
+            Value::Null,
+        ),
+        // A catalogue gives the reading of Latin letters in brackets.
+        (
+            "IT (アイティ) 竜パスポート 2012年版",
+            "ＩＴ竜パスポート〈２０１２年版〉",
+            json!("a"),
+        ),
+        // The record does not state the `CBT` the listing supports.
+        (
+            "IT (アイティ) 竜パスポート 2012年版",
+            "ＩＴ竜パスポートＣＢＴ対応〈２０１２年版〉",
+            Value::Null,
+        ),
+    ] {
+        let r = request("inspect", northern(title), books(stored));
+        assert_eq!(r["bookId"], expected, "{title}: {r}");
+    }
+    let r = request(
+        "inspect",
+        northern("ＩＴ竜パスポートＣＢＴ対応〈２０１３年版〉"),
+        books("IT (アイティ) 竜パスポート 2012年版"),
+    );
+    assert_ne!(r["ownership"], "sameEdition", "{r}");
+}
+
+#[test]
+fn digits_between_single_letters_abbreviate_a_label_and_number_nothing() {
+    let r = request(
+        "inspect",
+        listing(
+            "ａ２ｉ ＢＯＯＫＳ 新しい竜解析の教科書 - データと経営を結び付ける解析",
+            json!(["山田 一郎"]),
+            Some("架空書房"),
+        ),
+        stored_book(
+            "新しい竜解析の教科書 : データと経営を結び付ける解析",
+            json!(["山田,一郎"]),
+        ),
+    );
+    assert_eq!(r["bookId"], "a", "{r}");
+}
+
+#[test]
+fn a_sequel_is_its_own_book() {
+    for (title, expected) in [
+        ("架空文庫 続 赤い竜", json!("a")),
+        ("架空文庫 赤い竜", Value::Null),
+    ] {
+        let r = request(
+            "inspect",
+            listing(title, json!(["山田 一郎"]), Some("架空書房")),
+            stored_book("赤い竜. 続", json!(["山田,一郎"])),
+        );
+        assert_eq!(r["bookId"], expected, "{title}: {r}");
+    }
+}
+
+#[test]
+fn a_volume_a_store_names_by_its_part_title_is_only_offered() {
+    let r = request(
+        "inspect",
+        listing(
+            "架空文庫 竜さま河岸見世相談処 未練づくし",
+            json!(["山田 一郎"]),
+            Some("架空書房"),
+        ),
+        stored_book("竜さま河岸見世相談処. [2]", json!(["山田,一郎"])),
+    );
+    assert_eq!(r["bookId"], Value::Null, "{r}");
+    assert_eq!(r["decision"]["bookIds"], json!(["a"]), "{r}");
+}
+
+#[test]
+fn words_a_listing_adds_to_the_stored_title_need_the_publication_month() {
+    // `未練づくし` may be the subtitle of the stored book or the title of its sequel.
+    let books = |published: Option<&str>| {
+        json!([{"id":"a","title":"竜さま河岸見世相談処","authors":["山田,一郎"],"wanted":false,
+            "editions":[{"id":"copy","owned":true,"isbns":["9780306406157"],
+                "details":{"publisher":"架空書房","publishedOn":published}}]}])
+    };
+    let page = |published: Option<&str>| {
+        json!({"title":"架空文庫 竜さま河岸見世相談処 未練づくし","authors":["山田 一郎"],
+            "details":{"publisher":"架空書房","publishedOn":published}})
+    };
+    let r = request("inspect", page(Some("2024-03-20")), books(None));
+    assert_eq!(r["bookId"], Value::Null, "{r}");
+    assert_eq!(r["decision"]["bookIds"], json!(["a"]), "{r}");
+    let r = request("inspect", page(None), books(Some("2024-03-20")));
+    assert_eq!(r["bookId"], Value::Null, "{r}");
+    let r = request(
+        "inspect",
+        page(Some("2024-03-20")),
+        books(Some("2024-03-20")),
+    );
+    assert_eq!(r["ownership"], "sameEdition", "{r}");
+    let r = request(
+        "inspect",
+        page(Some("2025-01-20")),
+        books(Some("2024-03-20")),
+    );
+    assert_ne!(r["bookId"], "a", "{r}");
+}
+
+#[test]
+fn a_parallel_title_or_a_joined_series_name_does_not_hide_the_book() {
+    let books = |title: &str, series: Value| {
+        northern_book(
+            title,
+            json!([{"id":"copy","owned":true,"isbns":["9780306406157"],
+                "details":{"publisher":"北社"},"series":series}]),
+        )
+    };
+    // The paperback label of the store before the title of the hardcover.
+    let r = request(
+        "inspect",
+        northern("北社文庫 竜走者"),
+        books("竜走者 = RUNNERS", json!([])),
+    );
+    assert_eq!(r["bookId"], "a", "{r}");
+    let r = request(
+        "inspect",
+        northern("北社文庫 青い竜走者"),
+        books("竜走者 = RUNNERS", json!([])),
+    );
+    assert_eq!(r["bookId"], Value::Null, "{r}");
+    let r = request(
+        "inspect",
+        northern("ｍｏｍｏｂｏｏｋ 竜のうた短歌集"),
+        books(
+            "竜のうた = Dragon songs from dating to parenting : 短歌集",
+            json!([{"isbn":"9780306406157","name":"momo book"}]),
+        ),
+    );
+    assert_eq!(r["editionId"], "copy", "{r}");
+}
+
+#[test]
+fn a_translation_numbers_the_edition_of_its_original() {
+    let books = northern_book(
+        "竜財務分析とバリュエーション 原書第5版",
+        json!([{"id":"copy","owned":true,"isbns":["9780306406157"],
+            "details":{"publisher":"北社"}}]),
+    );
+    for (title, ownership) in [
+        ("竜財務分析とバリュエーション （原書第５版）", "sameEdition"),
+        (
+            "竜財務分析とバリュエーション （原書第４版）",
+            "otherEdition",
+        ),
+    ] {
+        let r = request("inspect", northern(title), books.clone());
+        assert_eq!(r["bookId"], "a", "{title}: {r}");
+        assert_eq!(r["ownership"], ownership, "{title}: {r}");
+    }
+}
+
+#[test]
+fn the_only_book_that_states_the_listed_edition_number_is_the_book() {
+    let books = json!([
+        {"id":"a","title":"竜入門","authors":["山田"],"wanted":false,
+         "editions":[{"id":"one","owned":true,"isbns":["9780306406157"],
+            "details":{"publisher":"北社"}}]},
+        {"id":"b","title":"竜入門 第2版","authors":["山田"],"wanted":false,
+         "editions":[{"id":"two","owned":true,"isbns":["9780131103627"],
+            "details":{"publisher":"北社"}}]}
+    ]);
+    let r = request("inspect", northern("竜入門 （第２版）"), books);
+    assert_eq!(r["bookId"], "b", "{r}");
+    assert_eq!(r["ownership"], "sameEdition", "{r}");
+}
+
+#[test]
+fn a_merged_publisher_is_the_same_imprint() {
+    let books = |publisher: &str| {
+        northern_book(
+            "竜写真術 : こんな撮り方もあった",
+            json!([{"id":"copy","owned":true,"isbns":["9780306406157"],
+                "details":{"publisher":publisher}}]),
+        )
+    };
+    let page = |publisher: &str| {
+        json!({"title":"竜写真術―こんな撮り方もあった","authors":["山田"],
+            "details":{"publisher":publisher}})
+    };
+    for (stored, listed, ownership) in [
+        (
+            "インプレスコミュニケーションズ",
+            "インプレスジャパン",
+            "sameEdition",
+        ),
+        ("インプレスジャパン", "インプレス", "sameEdition"),
+        ("インプレスコミュニケーションズ", "南社", "unknownEdition"),
+    ] {
+        let r = request("inspect", page(listed), books(stored));
+        assert_eq!(r["ownership"], ownership, "{stored} / {listed}: {r}");
+    }
+}
+
+#[test]
+fn another_publishers_book_whose_title_only_resembles_the_listing_is_not_asked_about() {
+    let books = json!([{"id":"a","title":"iPhone5sc基本&活用ワザ完全ガイドSoftBank対応","authors":[],
+        "wanted":false,"editions":[{"id":"copy","owned":true,"isbns":["9780306406157"],
+            "details":{"publisher":"北社"}}]}]);
+    for (publisher, offered) in [("北社", json!(["a"])), ("南社", Value::Null)] {
+        let page = listing(
+            "ｉＰｈｏｎｅ ５ｓ完全ガイド―ＳｏｆｔＢａｎｋ版",
+            json!(["山田 太郎"]),
+            Some(publisher),
+        );
+        let r = request("inspect", page, books.clone());
+        assert_eq!(r["bookId"], Value::Null, "{publisher}: {r}");
+        assert_eq!(r["decision"]["bookIds"], offered, "{publisher}: {r}");
+    }
+}
+
+#[test]
+fn a_half_of_a_volume_the_catalogue_joins_to_its_number_is_that_half() {
+    let books = json!([{"id":"a","title":"竜のデモクラシー 第1巻上","volume":"第1巻上",
+        "authors":["山田"],"wanted":false,
+        "editions":[{"id":"copy","owned":true,"isbns":["9780306406157"],
+            "details":{"publisher":"北社"}}]}]);
+    for (title, expected) in [
+        ("北社文庫 竜のデモクラシー〈第１巻（上）〉", json!("a")),
+        ("北社文庫 竜のデモクラシー〈第１巻（下）〉", Value::Null),
+    ] {
+        let r = request("inspect", northern(title), books.clone());
+        assert_eq!(r["bookId"], expected, "{title}: {r}");
+    }
+}
+
+#[test]
+fn a_catalogue_may_leave_out_the_name_of_a_volume_but_not_what_sets_its_book_apart() {
+    let books = json!([{"id":"a","title":"竜発世界大戦 1","volume":"1","authors":["山田"],
+        "wanted":false,"editions":[{"id":"copy","owned":true,"isbns":["9780306406157"],
+            "details":{"publisher":"北社"},
+            "series":[{"isbn":"9780306406157","name":"北社ノベルス ; 34-174"}]}]}]);
+    let r = request(
+        "inspect",
+        northern("北社ノベルス 竜発世界大戦〈１〉同志国開戦"),
+        books.clone(),
+    );
+    assert_eq!(r["ownership"], "sameEdition", "{r}");
+    let r = request(
+        "inspect",
+        northern("北社ノベルス 竜発世界大戦〈１〉別冊"),
+        books.clone(),
+    );
+    assert_eq!(r["bookId"], Value::Null, "{r}");
+    let r = request(
+        "inspect",
+        northern(
+            "北社ノベルス 竜発世界大戦 〈１〉 - いろんな竜を覗き見！小冊子付き特装版 （特装版）",
+        ),
+        books,
+    );
+    assert_ne!(r["ownership"], "sameEdition", "{r}");
+}
+
+#[test]
+fn a_revision_of_a_numbered_edition_is_another_edition() {
+    let edition = |id: &str, label: &str, isbn: &str| json!({"id":id,"label":label,"owned":true,"isbns":[isbn],"details":{"publisher":"北社"}});
+    let books = northern_book(
+        "竜憲法入門",
+        json!([
+            edition("fourth", "第4版", "9780306406157"),
+            edition("revised", "第4版補訂版", "9780131103627")
+        ]),
+    );
+    for (title, expected) in [
+        ("竜憲法入門 （第４版）", "fourth"),
+        ("竜憲法入門 （第４版補訂版）", "revised"),
+    ] {
+        let r = request("inspect", northern(title), books.clone());
+        assert_eq!(r["editionId"], expected, "{title}: {r}");
+    }
+    let r = request(
+        "inspect",
+        northern("竜憲法入門 （第４版）"),
+        northern_book(
+            "竜憲法入門",
+            json!([edition("revised", "第4版補訂版", "9780131103627")]),
+        ),
+    );
+    assert_ne!(r["ownership"], "sameEdition", "{r}");
+}
+
+#[test]
+fn edition_labels_name_the_same_edition_only_when_one_holds_the_other() {
+    let book = |label: &str| {
+        northern_book(
+            "竜政治",
+            json!([{"id":"copy","label":label,"owned":true,"isbns":["9780306406157"],
+                "details":{"publisher":"北社"}}]),
+        )
+    };
+    let r = request("inspect", northern("竜政治 （第３版）"), book("新版"));
+    assert_eq!(r["bookId"], "a", "{r}");
+    assert_ne!(r["ownership"], "sameEdition", "{r}");
+    let page = json!({"title":"竜政治","label":"増補版","authors":["山田"],
+        "details":{"publisher":"北社"}});
+    let r = request("inspect", page, book("増補"));
+    assert_eq!(r["ownership"], "sameEdition", "{r}");
+    // The edition the title of the book states holds the label the listing ends with.
+    let books = northern_book(
+        "竜嵐 いろんな竜を覗き見！小冊子付き特装版 12",
+        json!([{"id":"copy","owned":true,"isbns":["9780306406157"],
+            "details":{"publisher":"北社"}}]),
+    );
+    let r = request(
+        "inspect",
+        northern("北社コミックス 竜嵐 〈１２〉 - いろんな竜を覗き見！小冊子付き特装版 （特装版）"),
+        books,
+    );
+    assert_eq!(r["editionId"], "copy", "{r}");
+}
+
+#[test]
+fn a_model_or_a_system_the_record_does_not_state_is_never_named() {
+    let books = |title: &str| {
+        northern_book(
+            title,
+            json!([{"id":"copy","owned":true,"isbns":["9780306406157"],
+                "details":{"publisher":"北社"}}]),
+        )
+    };
+    for (stored, title, expected) in [
+        (
+            "竜フォン 6s基本&活用ワザ100",
+            "竜フォン ６ｓ 基本＆活用ワザ１００",
+            json!("a"),
+        ),
+        (
+            "竜フォン 6s基本&活用ワザ100",
+            "竜フォン ６ｓ Ｐｌｕｓ 基本＆活用ワザ１００",
+            Value::Null,
+        ),
+        (
+            "竜アプリ開発の教科書 : 実践ハンズオン",
+            "竜アプリ開発の教科書 Ｊａｖａ対応―実践ハンズオン",
+            Value::Null,
+        ),
+        (
+            "竜フォン基本&活用ワザ100ドコモ完全対応",
+            "竜フォン 基本＆活用ワザ１００ ドコモ完全対応",
+            json!("a"),
+        ),
+        (
+            "竜フォン基本&活用ワザ100au完全対応",
+            "竜フォン 基本＆活用ワザ１００ ドコモ完全対応",
+            Value::Null,
+        ),
+    ] {
+        let r = request("inspect", northern(title), books(stored));
+        assert_eq!(r["bookId"], expected, "{title}: {r}");
+    }
+}
+
+#[test]
+fn another_years_edition_filed_as_a_book_of_its_own_is_asked_about_not_named() {
+    let book = |id: &str, title: &str, authors: Value, series: &str, isbn: &str| {
+        json!({"id":id,"title":title,"authors":authors,"wanted":false,
+            "editions":[{"id":format!("e-{id}"),"owned":true,"isbns":[isbn],
+                "details":{"publisher":"北社"},"series":[{"isbn":isbn,"name":series}]}]})
+    };
+    let page = listing(
+        "ＥＸＡＭＰＲＥＳＳ 竜教科書 ＩＴ竜ストラテジスト〈２０２２～２０２３年版〉",
+        json!(["山田 太郎"]),
+        Some("北社"),
+    );
+    let yearly = |id: &str, years: &str, isbn: &str| {
+        let mut book = book(
+            id,
+            &format!("IT竜ストラテジスト : 対応試験ST {years}"),
+            json!(["山田太郎"]),
+            "竜教科書",
+            isbn,
+        );
+        book["volume"] = json!(years);
+        book
+    };
+    let books = json!([
+        yearly("older", "2019〜2020年版", "9780306406157"),
+        yearly("newer", "2024〜2025年版", "9780131103627")
+    ]);
+    let r = request("inspect", page.clone(), books);
+    let offered = r["decision"]["bookIds"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    assert!(
+        offered.contains(&json!("older")) && offered.contains(&json!("newer")),
+        "{r}"
+    );
+    // A record titled as the listing for another year does not outweigh the year's own record,
+    // even when only the other one credits the writer.
+    let same = book(
+        "same",
+        "IT竜ストラテジスト : 対応試験ST 2022〜2023年版",
+        json!([]),
+        "竜教科書",
+        "9780201633610",
+    );
+    let titled = book(
+        "titled",
+        "竜教科書 IT竜ストラテジスト 2024〜2025年版",
+        json!(["山田太郎／著"]),
+        "EXAMPRESS",
+        "9780131103627",
+    );
+    let r = request("inspect", page, json!([same, titled]));
+    assert_ne!(r["bookId"], "titled", "{r}");
 }

@@ -17,7 +17,7 @@ fn series_key(text: &str) -> String {
 }
 
 /// The parenthesised part a title ends with, and the title before it.
-fn trailing_parenthesis(title: &str) -> Option<(&str, &str)> {
+pub(crate) fn trailing_parenthesis(title: &str) -> Option<(&str, &str)> {
     let inner = title.strip_suffix(')')?;
     let mut depth = 0usize;
     for (at, character) in inner.char_indices().rev() {

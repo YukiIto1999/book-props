@@ -98,13 +98,21 @@ fn ends_vowel(next: Option<char>) -> bool {
 }
 
 /// A hyphen or minus written after katakana for the long vowel becomes `ー`; a tilde next to
-/// Japanese text becomes the wave dash.
+/// Japanese text becomes the wave dash. Before kanji or kana a hyphen usually opens a subtitle,
+/// as in `アジャイルサムライ−達人開発者への道−`; it is the long vowel only in text that already
+/// writes one as a hyphen inside a katakana word, as `ゲ-マ-養成講座` does.
 fn marks(characters: &mut [char]) {
+    let hyphenated = characters
+        .windows(3)
+        .any(|three| is_katakana(three[0]) && is_hyphen(three[1]) && is_katakana(three[2]));
     for index in 0..characters.len() {
         let previous = index.checked_sub(1).map(|at| characters[at]);
         let next = characters.get(index + 1).copied();
         let character = characters[index];
-        if is_hyphen(character) && previous.is_some_and(is_katakana) && ends_vowel(next) {
+        if is_hyphen(character)
+            && previous.is_some_and(is_katakana)
+            && (ends_vowel(next) || hyphenated && next.is_some_and(is_japanese))
+        {
             characters[index] = 'ー';
         } else if character == '~'
             && (previous.is_some_and(is_japanese) || next.is_some_and(is_japanese))
@@ -270,6 +278,11 @@ mod tests {
             "ビジュアル情報処理-CG・画像処理入門-"
         );
         assert_eq!(tidy("ポケモン-2024"), "ポケモン-2024");
+        assert_eq!(tidy("粋なゲ-マ-養成講座"), "粋なゲーマー養成講座");
+        assert_eq!(
+            tidy("アジャイルサムライ−達人開発者への道−"),
+            "アジャイルサムライ−達人開発者への道−"
+        );
     }
 
     #[test]

@@ -183,9 +183,12 @@ fn tail_part<'a>(mark: &Mark<'a>) -> Option<&'a str> {
         let (_, sub) = mark.before.rsplit_once(SEPARATOR)?;
         return sub.trim().strip_suffix('〜').filter(|s| !s.is_empty());
     }
+    // A store may repeat after the volume the series it files the book under, as
+    // `修道女フィデルマ 憐れみをなす者〈上〉修道女フィデルマ`: no part of the volume.
     if tail.starts_with(['(', '[', '【'])
         || title_edition(tail).is_some()
         || !tail.chars().any(char::is_alphanumeric)
+        || mark.before.split_whitespace().any(|word| word == tail)
     {
         return None;
     }

@@ -1025,6 +1025,134 @@ fn a_sibling_that_replaces_the_name_of_the_book_is_not_offered_for_its_shared_se
 }
 
 #[test]
+fn a_sibling_named_by_a_word_of_its_own_is_another_book() {
+    let book = |id: &str, title: &str| {
+        json!({"id":id,"title":title,"authors":["山田"],"wanted":false,
+            "editions":[{"id":format!("{id}-copy"),"owned":true,"isbns":[],
+                "details":{"publisher":"北社"}}]})
+    };
+    let page =
+        |title: &str| json!({"title":title,"authors":["山田"],"details":{"publisher":"北社"}});
+    // A sibling that differs in a word of one letter, or names its edition where the other numbers
+    // the volume, is not offered for the title they share.
+    for (listing, sibling) in [
+        ("星降る街の探偵録episodesΔ", "星降る街の探偵録episodesΦ"),
+        ("星降る街の探偵録 DX", "星降る街の探偵録 Ⅰ"),
+        ("星降る街の探偵録 Ⅰ", "星降る街の探偵録 DX"),
+    ] {
+        let r = request("inspect", page(listing), json!([book("sibling", sibling)]));
+        assert_eq!(r["ownership"], "unowned", "{listing} for {sibling}: {r}");
+        let r = request(
+            "inspect",
+            page(listing),
+            json!([book("book", listing), book("sibling", sibling)]),
+        );
+        assert_eq!(r["bookId"], "book", "{listing} with {sibling}: {r}");
+    }
+    // A store that names the volume by its part title still asks about the numbered volume.
+    let r = request(
+        "inspect",
+        page("星降る街の探偵事務所録 雨の依頼"),
+        json!([
+            book("first", "星降る街の探偵事務所録"),
+            book("second", "星降る街の探偵事務所録 2")
+        ]),
+    );
+    let asked = r["decision"]["bookIds"].as_array().expect("asked");
+    assert!(asked.contains(&json!("second")), "{r}");
+}
+
+#[test]
+fn a_core_rulebook_is_not_a_later_volume_of_its_game() {
+    let book = |id: &str, title: &str| {
+        json!({"id":id,"title":title,"authors":["和栗 朗"],"wanted":false,
+            "editions":[{"id":format!("{id}-copy"),"owned":true,"isbns":[],
+                "details":{"publisher":"ホビージャパン"}}]})
+    };
+    let page = |title: &str| json!({"title":title,"authors":["和栗 朗"],"details":{"publisher":"ホビージャパン"}});
+    let core = "ロールプレイングゲーム 幻奏戦記Ru/Li/Lu/Ra 基本ルールブック";
+    let second = "ロールプレイングゲーム 幻奏戦記Ru/Li/Lu/Ra Ⅱ";
+    for (listing, stored) in [(core, second), (second, core)] {
+        let r = request("inspect", page(listing), json!([book("other", stored)]));
+        assert_eq!(r["ownership"], "unowned", "{listing} for {stored}: {r}");
+    }
+    let r = request(
+        "inspect",
+        page(core),
+        json!([book("core", core), book("second", second)]),
+    );
+    assert_eq!(r["bookId"], "core", "{r}");
+    // The game alone still names its core manual, and not the second volume.
+    let game = page("ロールプレイングゲーム 幻奏戦記Ru/Li/Lu/Ra");
+    let r = request(
+        "inspect",
+        game.clone(),
+        json!([book("core", core), book("second", second)]),
+    );
+    assert_eq!(r["bookId"], "core", "{r}");
+    let r = request("inspect", game, json!([book("second", second)]));
+    assert_eq!(r["ownership"], "unowned", "{r}");
+}
+
+#[test]
+fn a_part_named_in_angle_brackets_tells_books_of_one_title_apart() {
+    let book = |id: &str, title: &str| {
+        json!({"id":id,"title":title,"authors":["山田"],"wanted":false,
+            "editions":[{"id":format!("{id}-copy"),"owned":true,"isbns":[],
+                "details":{"publisher":"北社"}}]})
+    };
+    let page =
+        |title: &str| json!({"title":title,"authors":["山田"],"details":{"publisher":"北社"}});
+    let r = request(
+        "inspect",
+        page("迷宮都市〈ナイトウォッチャーズ〉"),
+        json!([book("other", "迷宮都市〈ハイエンダーズ〉")]),
+    );
+    assert_eq!(r["ownership"], "unowned", "{r}");
+    let r = request(
+        "inspect",
+        page("迷宮都市〈ナイトウォッチャーズ〉"),
+        json!([
+            book("book", "迷宮都市〈ナイトウォッチャーズ〉"),
+            book("other", "迷宮都市〈ハイエンダーズ〉")
+        ]),
+    );
+    assert_eq!(r["bookId"], "book", "{r}");
+    // The catalogue may give the part as a subtitle, and a store may put the years in the same
+    // brackets.
+    let r = request(
+        "inspect",
+        page("迷宮都市【ナイトウォッチャーズ】"),
+        json!([book("book", "迷宮都市〈ナイトウォッチャーズ〉")]),
+    );
+    assert_eq!(r["bookId"], "book", "{r}");
+    let r = request(
+        "inspect",
+        page("迷宮都市の歩き方の教科書〈令和０９－１０年〉"),
+        json!([book("book", "令和09-10年 迷宮都市の歩き方の教科書")]),
+    );
+    assert_eq!(r["bookId"], "book", "{r}");
+}
+
+#[test]
+fn a_long_title_cut_before_its_volume_names_the_book_past_a_label_a_note_and_a_gloss() {
+    let books = json!([{"id":"book",
+        "title":"《無双の剣技》を受け継いで村人に転生した竜騎士、王女の護衛（ナイト）をうっかり任されてしまう 4",
+        "authors":["森川 葉","高槻 凪"],"wanted":false,
+        "editions":[{"id":"copy","owned":true,"isbns":["9784592231493"],
+            "details":{"publisher":"北社"},
+            "series":[{"isbn":"9784592231493","name":"架空コミックス"}]}]}]);
+    let page = |volume: &str| {
+        json!({"title":format!("架空コミックス ＮＯＶＡ 《無双の剣技》を受け継いで村人に転生した竜騎士、王女の護衛をうっか 〈{volume}〉"),
+            "authors":["森川葉","高槻凪"],"details":{"publisher":"北社"}})
+    };
+    let r = request("inspect", page("４"), books.clone());
+    assert_eq!(r["bookId"], "book", "{r}");
+    let r = request("inspect", page("５"), books);
+    assert_eq!(r["ownership"], "unowned", "{r}");
+}
+
+#[test]
 fn a_listing_that_puts_a_store_label_before_the_title_offers_the_book() {
     let books = json!([{"id":"book",
         "title":"魔導書令嬢 : 伝説の魔導書を修復したら最強の精霊が味方になりました(クールな王弟殿下がなぜかいつもそばにいます) 1",

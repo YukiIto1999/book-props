@@ -866,7 +866,8 @@ fn support(text: &str) -> Option<(usize, usize)> {
 enum Need {
     /// A volume number, which must stand as a word of its own: `1Q84` is not volume 1.
     Word(String),
-    /// A volume or part named by words, as `実践編`, which the other title must contain.
+    /// A volume or part named by words, as `実践編`, which the other title must contain, in its
+    /// words or in a note.
     Text(String),
 }
 
@@ -874,7 +875,9 @@ impl Need {
     fn met(&self, other: &Title) -> bool {
         match self {
             Self::Word(word) => other.words.contains(word),
-            Self::Text(text) => other.key.contains(text.as_str()),
+            Self::Text(text) => {
+                other.key.contains(text.as_str()) || other.full_key.contains(text.as_str())
+            }
         }
     }
 }
@@ -979,6 +982,9 @@ struct Title {
     /// The listing was cut short inside a name the edition states, and the words left are those
     /// before it: what came between them and the name, as the volume, is unknown.
     cut: bool,
+    /// The keys of the words the title puts in round brackets between its own, as `お姫様` in
+    /// `勇者の婚約者（お姫様）をうっかり`: a gloss a listing may leave out.
+    asides: Vec<String>,
     /// What the book supports, as `java` for `Java対応`, by the statement that ends a segment of
     /// the title, the part or a note, as [`support_names`] gives it.
     support: Vec<String>,
@@ -1009,10 +1015,21 @@ impl Title {
         let japanese = !key(&text).is_ascii();
         let mut notes = Vec::new();
         let body = strip_notes(&text, &mut notes, japanese);
+        // A note in angle brackets names a part of the work, as `パラノイア〈インターナルセキュリティ〉`,
+        // where another bracket may hold the store's series. One with a number states the years
+        // or the volume instead, as `〈令和09-10年〉`, which the other title may write otherwise.
+        let angled = |note: &str| {
+            text[..note.as_ptr().addr() - text.as_ptr().addr()].ends_with('〈')
+                && !note.chars().any(|c| c.is_ascii_digit())
+                && !statement(note.trim())
+                && format(note).is_none()
+        };
         let mut collected = Collected {
             required: notes
                 .iter()
-                .filter(|note| part_name(note) && volume_word(note, japanese).is_none())
+                .filter(|note| {
+                    (part_name(note) || angled(note)) && volume_word(note, japanese).is_none()
+                })
                 .map(|note| Need::Text(key(note)))
                 .collect(),
             label: notes
@@ -1087,6 +1104,12 @@ impl Title {
             .filter(|note| !statement(note.trim()) && format(note).is_none())
             .map(|note| key(note))
             .filter(|note| !note.is_empty())
+            .collect();
+        let asides = body
+            .match_indices('(')
+            .filter_map(|(at, _)| body[at + 1..].split_once(')'))
+            .map(|(aside, _)| key(aside))
+            .filter(|aside| !aside.is_empty())
             .collect();
         let mut full = Vec::new();
         let mut labelled: Vec<(String, Vec<String>)> = Vec::new();
@@ -1170,6 +1193,7 @@ impl Title {
             kinds,
             named_kinds,
             cut: false,
+            asides,
             support,
         }
     }
@@ -1683,6 +1707,10 @@ impl Title {
     /// before or after the subtitle. Compare the whole prefix, not a shared
     /// series name or a matching number somewhere inside a word. What a store
     /// prints after the volume may be the subtitle the catalogue puts before it.
+    /// The stored title may open with a note the store prints as words, as
+    /// `《最強ステータス》を引き継いで`, and gloss a word in brackets the store leaves out, as
+    /// `婚約者（お姫様）`. Before a long title cut so, the store may set a label of Latin words the
+    /// stored title lacks, as `HAREM`.
     fn clips_volume(&self, stored: &Self) -> bool {
         let [volume] = self.volumes.as_slice() else {
             return false;
@@ -1690,20 +1718,42 @@ impl Title {
         if stored.volumes != self.volumes || !stored.part.is_empty() {
             return false;
         }
-        fn without<'a>(words: &'a [String], volume: &str) -> Option<impl Iterator<Item = u8> + 'a> {
+        let without = |words: &[String]| -> Option<String> {
             let at = words.iter().position(|word| word == volume)?;
             Some(
                 words[..at]
                     .iter()
                     .chain(&words[at + 1..])
-                    .flat_map(|w| w.bytes()),
+                    .map(String::as_str)
+                    .collect(),
             )
-        }
-        self.key.len() > volume.len()
-            && self.key.len() < stored.key.len()
-            && without(&self.words, volume)
-                .zip(without(&stored.words, volume))
-                .is_some_and(|(mut prefix, mut full)| prefix.all(|b| full.next() == Some(b)))
+        };
+        let wholes: Vec<String> = [&stored.words, &stored.full]
+            .into_iter()
+            .filter_map(|words| without(words))
+            .flat_map(|whole| {
+                let unglossed = stored.asides.iter().fold(whole.clone(), |whole, aside| {
+                    whole.replacen(aside.as_str(), "", 1)
+                });
+                [whole, unglossed]
+            })
+            .collect();
+        let label = |word: &String| {
+            word.len() >= 3
+                && word.bytes().all(|b| b.is_ascii_alphabetic())
+                && !stored.full.contains(word)
+        };
+        (0..self.words.len())
+            .take_while(|&lead| self.words[..lead].iter().all(label))
+            .any(|lead| {
+                without(&self.words[lead..]).is_some_and(|prefix| {
+                    !prefix.is_empty()
+                        && (lead == 0 || length(&prefix) >= CUT)
+                        && wholes
+                            .iter()
+                            .any(|whole| whole.len() > prefix.len() && whole.starts_with(&prefix))
+                })
+            })
     }
 
     /// An extra word in the middle of the title proper can name a different
@@ -1807,7 +1857,7 @@ impl Title {
                     words[0] == pair[0]
                         && words[1].is_ascii() == pair[1].is_ascii()
                         && unique(&words[1], self)
-                        && replaces(&pair[1], &words[1])
+                        && replaces(&pair[1..], &words[1..], [&[], &[]])
                 })
         })
     }
@@ -1979,13 +2029,27 @@ fn grams(key: &str) -> Vec<(char, char)> {
     grams
 }
 
-/// Whether each key keeps a run of two or more characters that the other lacks once the runs
-/// they share, in any order, are matched longest first. A sibling in a series replaces the words
-/// that name the book, as `上級ルールブック` for `基本ルールブック`; a listing of the same book
-/// adds, drops, moves or cuts words, or respells a single character, as `デ-タ` for `データ`.
-fn replaces(left: &str, right: &str) -> bool {
-    let left: Vec<char> = left.chars().collect();
-    let right: Vec<char> = right.chars().collect();
+/// Whether each title keeps a run of two or more characters that the other lacks once the runs
+/// they share, in any order, are matched longest first, or a word of one letter or digit in
+/// neither kana nor kanji that is no number the other states. A sibling in a series replaces the
+/// words that name the book, as `上級ルールブック` for `基本ルールブック`, `Φ` for `Δ` or `DX` for
+/// `Ⅰ`; a listing of the same book adds, drops, moves or cuts words, respells a single character
+/// inside a word, as `デ-タ` for `データ`, ends a word otherwise, as `版` for `対応`, or writes a
+/// number in other figures. Each side comes with the numbers it states.
+fn replaces(left: &[String], right: &[String], numbers: [&[String]; 2]) -> bool {
+    // The characters of the words, and whether a word begins or ends before each position.
+    let spell = |words: &[String]| {
+        let mut chars = Vec::new();
+        let mut bounds = vec![true];
+        for word in words {
+            chars.extend(word.chars());
+            bounds.resize(chars.len(), false);
+            bounds.push(true);
+        }
+        (chars, bounds)
+    };
+    let (left, left_bounds) = spell(left);
+    let (right, right_bounds) = spell(right);
     let mut left_used = vec![false; left.len()];
     let mut right_used = vec![false; right.len()];
     loop {
@@ -2012,8 +2076,32 @@ fn replaces(left: &str, right: &str) -> bool {
         left_used[from..from + length].fill(true);
         right_used[to..to + length].fill(true);
     }
-    let lacks = |used: &[bool]| used.split(|&used| used).any(|run| run.len() >= 2);
-    lacks(&left_used) && lacks(&right_used)
+    let lacks = |chars: &[char], used: &[bool], bounds: &[bool], stated: &[String]| {
+        let mut at = 0;
+        while at < used.len() {
+            let end = (at..used.len())
+                .find(|&n| used[n] != used[at])
+                .unwrap_or(used.len());
+            let word = || {
+                let letter = chars[at];
+                bounds[at]
+                    && bounds[end]
+                    && letter.is_alphanumeric()
+                    && script(letter.encode_utf8(&mut [0; 4])) == Script::Latin
+                    && !stated.iter().any(|number| {
+                        let mut figures = number.chars();
+                        figures.next() == Some(chars[at]) && figures.next().is_none()
+                    })
+            };
+            if !used[at] && (end - at >= 2 || word()) {
+                return true;
+            }
+            at = end;
+        }
+        false
+    };
+    lacks(&left, &left_used, &left_bounds, numbers[1])
+        && lacks(&right, &right_used, &right_bounds, numbers[0])
 }
 
 /// How much two titles share: the share of the character pairs both hold, and the share of each
@@ -2386,6 +2474,16 @@ fn numbers(product: &Title, stored: &Title) -> Numbers {
             .cloned()
             .collect()
     };
+    // A core manual is the first book of its game: a title that states no number but names one
+    // the other title lacks is not the volume the other numbers otherwise, as
+    // `幻奏戦記Ru/Li/Lu/Ra 基本ルールブック` for `幻奏戦記Ru/Li/Lu/Ra Ⅱ`.
+    let core = |title: &Title, other: &Title| {
+        title.binding.is_empty()
+            && title
+                .words
+                .iter()
+                .any(|word| CORE.contains(&word.as_str()) && !other.words.contains(word))
+    };
     match (
         unexplained(product, stored).as_slice(),
         unexplained(stored, product).as_slice(),
@@ -2394,6 +2492,8 @@ fn numbers(product: &Title, stored: &Title) -> Numbers {
         ([], []) => Numbers::Same,
         ([_, ..], [_, ..]) => Numbers::Different,
         ([first], []) | ([], [first]) if first == "1" => Numbers::First,
+        ([_, ..], []) if core(stored, product) => Numbers::Different,
+        ([], [_, ..]) if core(product, stored) => Numbers::Different,
         _ => Numbers::OneSide,
     }
 }
@@ -2415,7 +2515,12 @@ fn same_volume(product: &Title, stored: &Title) -> Option<bool> {
 /// `別冊`, and so does one that names a special edition, as `小冊子付き特装版`.
 fn incompatible(product: &Title, stored: &Title, numbers: Numbers, volumes: Option<bool>) -> bool {
     let missing = |title: &Title, other: &Title, catalogued: bool| {
-        if title.key == other.key && title.binding == other.binding {
+        // The same words name the same book, unless each names a part in a note that the other
+        // lacks, as `パラノイア〈ハイプログラマーズ〉` for `パラノイア〈インターナルセキュリティ〉`.
+        if title.key == other.key
+            && title.binding == other.binding
+            && (other.required.is_empty() || title.required.iter().all(|need| need.met(other)))
+        {
             return false;
         }
         let omission = volumes == Some(true)
@@ -2577,6 +2682,10 @@ struct TitleSignals {
     numbers: Numbers,
     /// An explicit volume appears on just one side without a corresponding part.
     unpaired: bool,
+    /// The listing is the whole stored title but its volume, a number other than the first: a
+    /// store may list the first volume without its number, but not a later one, as
+    /// `幻奏戦記Ru/Li/Lu/Ra` for `幻奏戦記Ru/Li/Lu/Ra Ⅱ`.
+    unnumbered_later: bool,
     /// The product numbers the book in a series it names after the stored title, which states
     /// no number, as [`Title::numbers_in_series`] tells.
     serial: bool,
@@ -2663,9 +2772,23 @@ impl TitleSignals {
                     || alike(&latin_sound(&added.concat()), &spoken) >= 0.5)
         };
         let mut numbers = numbers(product, stored);
+        // A store may name a later volume by words where the stored title numbers it: those words
+        // replace no name of the book. Words in place of the first name a sibling, as `DX`.
+        let titled_volume = product.titles_volume(stored);
+        let replaced = (!titled_volume || numbers == Numbers::First)
+            && body.dice >= ALIKE
+            && replaces(
+                &product.words,
+                &stored.words,
+                [&product.numbers, &stored.numbers],
+            );
         // A listing cut short inside a word of the stored title has lost what followed, its
-        // number too: that it states none does not make it the first issue.
-        if numbers == Numbers::First && product.binding.is_empty() && product.cut_within(stored) {
+        // number too: that it states none does not make it the first issue. Nor does a title
+        // that names a sibling where the other numbers the volume, as `DX` for `Ⅰ`.
+        if numbers == Numbers::First
+            && (product.binding.is_empty() && product.cut_within(stored)
+                || replaced && (product.volumes.is_empty() || stored.volumes.is_empty()))
+        {
             numbers = Numbers::OneSide;
         }
         let volumes = same_volume(product, stored);
@@ -2681,6 +2804,11 @@ impl TitleSignals {
             && product.part.is_empty()
             && stored.part.is_empty()
             && product.volumes.is_empty() != stored.volumes.is_empty();
+        let unnumbered_later = unpaired
+            && match stored.volumes.as_slice() {
+                [volume] => stored.key.strip_suffix(volume.as_str()) == Some(&product.key),
+                _ => false,
+            };
         let serial = numbers == Numbers::OneSide && product.numbers_in_series(stored);
         // A subtitle follows a complete heading. An extension of the title
         // proper under a recurring heading is instead another book's name.
@@ -2702,7 +2830,7 @@ impl TitleSignals {
         Self {
             body,
             full: Overlap::of(&product.full_grams, &stored.full_grams),
-            replaced: body.dice >= ALIKE && replaces(&product.key, &stored.key),
+            replaced,
             words,
             ending: ending(product, stored),
             sound: sounds_alike(product, stored),
@@ -2722,7 +2850,7 @@ impl TitleSignals {
                         && counts(rest).is_empty()
                         && !product.volumes.iter().any(|volume| volume == rest)
                 }),
-            titled_volume: product.titles_volume(stored),
+            titled_volume,
             extended,
             held,
             parallel,
@@ -2735,6 +2863,7 @@ impl TitleSignals {
                     || stored.extends_model(product)),
             manual,
             unpaired,
+            unnumbered_later,
             serial,
             conflict,
             exact,
@@ -4053,8 +4182,10 @@ impl Signals {
         let t = &self.title;
         // A store may number a book in its series that the record leaves unnumbered: the same
         // words by the same writer, or the title followed by the series the store names, can
-        // still be the book, unless the dates set them apart as the next volume.
+        // still be the book, unless the dates set them apart as the next volume, or the record
+        // numbers a later volume the listing only leaves its number out of.
         let renumbered = !matches!(self.when, When::Far | When::Apart)
+            && !t.unnumbered_later
             && (t.words[0].min(t.words[1]) >= 1.0
                 && (matches!(self.credit, Credit::Same | Credit::Partial) || self.vouched())
                 || t.serial && self.vouched());

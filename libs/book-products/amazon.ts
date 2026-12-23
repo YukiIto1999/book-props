@@ -1,4 +1,4 @@
-import { addedMaterial, amazonBook, type Row } from "./evidence.ts";
+import { amazonBook, amazonEdition, type FormatChoice, type Row } from "./evidence.ts";
 import {
   clean,
   date,
@@ -13,7 +13,7 @@ import {
 import { productOf, querySearch, type Store } from "./store.ts";
 
 const amazonParts =
-  '#productTitle, #bylineInfo, #detailBullets_feature_div, [id^="rpi-attribute-"], #prodDetails, #productDetails_feature_div, #wayfinding-breadcrumbs_feature_div, #nav-subnav, #productDescription, #feature-bullets, #bookDescription_feature_div, #ASIN, #tmmSwatches';
+  '#productTitle, #bylineInfo, #detailBullets_feature_div, [id^="rpi-attribute-"], #prodDetails, #productDetails_feature_div, #wayfinding-breadcrumbs_feature_div, #nav-subnav, #productDescription, #feature-bullets, #bookDescription_feature_div, #ASIN, #tmmSwatches, #inline-twister-row-media_format';
 
 const detailParts = "#detailBullets_feature_div, #prodDetails, #productDetails_feature_div";
 
@@ -51,15 +51,40 @@ function bookCategories(doc: Document, page: URL): string[] {
   });
 }
 
-// The page's own format is checked; each other one links its product on this store.
-function workAsins(doc: Document, page: URL): string[] {
-  return [
-    ...doc.querySelectorAll('#tmmSwatches a[role="radio"][aria-checked="false"][href]'),
-  ].flatMap((link) => {
-    const target = URL.parse(link.getAttribute("href") ?? "", page);
-    const asin = target && productOf(amazon, target);
-    return asin ? [asin] : [];
-  });
+function linkedProduct(link: Element, page: URL): string | undefined {
+  const target = URL.parse(link.getAttribute("href") ?? "", page);
+  return target ? productOf(amazon, target) : undefined;
+}
+
+// Each format selector as drawn, judged later against the page's own ASIN. The current selector
+// names every choice's ASIN and nests its radio state; a choice may link its product, or, once
+// rendered, not at all. The older one names a choice only by the product its radio links.
+function formatSelectors(doc: Document, page: URL): FormatChoice[][] {
+  const current = [...doc.querySelectorAll("#inline-twister-row-media_format li[data-asin]")].map(
+    (choice): FormatChoice => ({
+      asin: choice.getAttribute("data-asin")?.trim(),
+      name: clean(choice.textContent),
+      states: [...choice.querySelectorAll("[aria-checked]")].map((state) =>
+        state.getAttribute("aria-checked"),
+      ),
+      links: [...choice.querySelectorAll("a[href]")].flatMap((link) => {
+        const asin = linkedProduct(link, page);
+        return asin ? [asin] : [];
+      }),
+    }),
+  );
+  const older = [...doc.querySelectorAll('#tmmSwatches a[role="radio"]')].map(
+    (radio): FormatChoice => {
+      const asin = linkedProduct(radio, page);
+      return {
+        asin,
+        name: clean(radio.textContent),
+        states: [radio.getAttribute("aria-checked")],
+        links: asin ? [asin] : [],
+      };
+    },
+  );
+  return [current, older];
 }
 
 // The note on a Kindle book's length that names the print edition its page numbers follow.
@@ -96,7 +121,10 @@ export const amazon: Store = {
   url: "https://www.amazon.co.jp/",
   patterns: ["https://www.amazon.co.jp/*dp/*", "https://www.amazon.co.jp/*gp/product/*"],
   product: /\/(?:dp|gp\/product)\/([A-Z0-9]{10})(?:\/|$)/,
-  parts: { selector: amazonParts, attributes: ["href", "role", "aria-checked", "data-a-popover"] },
+  parts: {
+    selector: amazonParts,
+    attributes: ["href", "role", "aria-checked", "data-asin", "data-a-popover"],
+  },
   search: querySearch("s", "k"),
   extract,
 };
@@ -137,8 +165,9 @@ function extract(doc: Document, page: URL, id: string): ProductEvidence | undefi
   const description = [
     ...doc.querySelectorAll("#productDescription, #feature-bullets, #bookDescription_feature_div"),
   ]
-    .map(descriptionText)
+    .map((part) => clean(descriptionText(part)))
     .join("\n");
+  const formats = formatSelectors(doc, page);
   const codes = amazonBook({
     asin: doc.querySelector("input#ASIN")?.getAttribute("value")?.trim() || id,
     rows: [
@@ -151,13 +180,14 @@ function extract(doc: Document, page: URL, id: string): ProductEvidence | undefi
     bookDetails: doc.querySelector('[id^="rpi-attribute-book_details"]') !== null,
     bookCategory: bookCategory(doc),
     description,
-    workAsins: workAsins(doc, page),
+    formats,
     pagination: pagination(doc),
   });
   if (!codes) return undefined;
+  const edition = amazonEdition(title, description, codes, formats);
   return {
-    ...optionalField("label", title.label ?? addedMaterial(description)),
-    title: withoutImprint(title.title, bookCategories(doc, page)),
+    ...optionalField("label", edition.label),
+    title: withoutImprint(edition.title, bookCategories(doc, page)),
     authors: names(byline.map((entry) => entry.name)),
     ...codes,
     ...optionalField("publisher", field("publisher")),

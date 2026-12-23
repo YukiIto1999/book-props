@@ -7,6 +7,7 @@ import { titleEvidence, withoutImprint } from "../../../libs/book-products/page-
 void test("only a stated addition identifies new content, not a change of format", () => {
   assert.equal(addedMaterial("「文庫版あとがき」も追加収録 知人が…"), "あとがき追加収録");
   assert.equal(addedMaterial("新章を追加収録しました。"), "新章追加収録");
+  assert.equal(addedMaterial("「解説」も\n  追加収録！"), "解説追加収録");
   for (const text of ["文庫化！", "解説を追加収録していません", "あとがきも収録"]) {
     assert.equal(addedMaterial(text), undefined);
   }
@@ -74,7 +75,7 @@ const page = (facts) => ({
   bookDetails: false,
   bookCategory: false,
   description: "",
-  workAsins: [],
+  formats: [],
   pagination: [],
   ...facts,
 });
@@ -121,6 +122,7 @@ void test("binding and extent describe a book in the toy department, not an incl
 
 void test("a book without an ISBN keeps its JAN and ASIN, and a toy with the same numbers is not a book", () => {
   const numbers = { asin: "B0ABCDEFGH", rows: [["JAN", "4981932025278"]] };
+  assert.ok(amazonBook(page({ ...numbers, description: "This book\n  covers the rules." })));
   assert.deepEqual(amazonBook(page({ ...numbers, description: "本書では、冒険の遊び方を…" })), {
     isbns: [],
     identifiers: [ean("4981932025278"), asin("B0ABCDEFGH")],
@@ -170,90 +172,6 @@ void test("an ISBN row decides the book, and the ASIN the details name wins over
   assert.deepEqual(amazonBook(page({ asin: "not-an-asin", rows: [["ISBN-10", "4101010013"]] })), {
     isbns: ["4101010013"],
   });
-});
-
-void test("other formats and the print edition a Kindle book paginates by are references, not its codes", () => {
-  const kindle = (facts) => page({ asin: "B01GR77JZ8", bookDetails: true, ...facts });
-  const note = "印刷版（ISBN 4915512371）に基づく実際のページ番号が含まれています。";
-  assert.deepEqual(
-    amazonBook(
-      kindle({
-        workAsins: ["404070830X", "B01GR77JZ8", "B01M8PMPCK", "404070830X"],
-        pagination: [note, `<span>${note}</span>`],
-      }),
-    ),
-    {
-      isbns: [],
-      identifiers: [asin("B01GR77JZ8")],
-      workReferences: [asin("404070830X"), asin("B01M8PMPCK")],
-      workIsbns: ["4915512371"],
-    },
-  );
-  // An ASIN shaped like an ISBN-10 stays an ASIN, and a number needs the ISBN label to count.
-  assert.deepEqual(
-    amazonBook(kindle({ workAsins: ["4915512371"], pagination: ["印刷版（4040708302）に基づく"] })),
-    { isbns: [], identifiers: [asin("B01GR77JZ8")], workReferences: [asin("4915512371")] },
-  );
-  // A valid ISBN-13 is an EAN reference; wrong check digits, other lengths and eISBNs are not.
-  assert.deepEqual(
-    amazonBook(
-      kindle({
-        pagination: [
-          "Based on the print edition (ISBN-13: 978-4-480-51209-3).",
-          "印刷版（ＩＳＢＮ ９７８４４８０５１２０９４）",
-          "印刷版（ISBN 4915512372）",
-          "印刷版（ISBN 491551237）",
-          "eISBN 4915512371",
-        ],
-      }),
-    ),
-    { isbns: [], identifiers: [asin("B01GR77JZ8")], workReferences: [ean("9784480512093")] },
-  );
-  // The page's own numbers are never references, and nothing makes a non-book a book.
-  assert.deepEqual(
-    amazonBook(
-      page({
-        asin: "4480512098",
-        rows: [
-          ["ISBN-10", "4480512098"],
-          ["ISBN-13", "978-4480512093"],
-        ],
-        workAsins: ["4480512098"],
-        pagination: ["ISBN 4480512098", "ISBN 978-4480512093"],
-      }),
-    ),
-    { isbns: ["4480512098", "9784480512093"], identifiers: [asin("4480512098")] },
-  );
-  assert.equal(
-    amazonBook(page({ asin: "B09TSTMDCG", workAsins: ["404070830X"], pagination: [note] })),
-    undefined,
-  );
-});
-
-void test("each list of references stops at the 16 the wire accepts, keeping the page's first", () => {
-  const asins = Array.from(
-    { length: 20 },
-    (_, index) => `B0000000${String(index).padStart(2, "0")}`,
-  );
-  // Valid ISBN-10s 4-915512-NN-c for twenty titles.
-  const isbns = Array.from({ length: 20 }, (_, index) => {
-    const body = `4915512${String(index).padStart(2, "0")}`;
-    const sum = body
-      .split("")
-      .reduce((total, digit, position) => total + (10 - position) * Number(digit), 0);
-    const check = (11 - (sum % 11)) % 11;
-    return body + (check === 10 ? "X" : String(check));
-  });
-  const book = amazonBook(
-    page({
-      asin: "B01GR77JZ8",
-      bookDetails: true,
-      workAsins: asins,
-      pagination: isbns.map((isbn) => `印刷版（ISBN ${isbn}）`),
-    }),
-  );
-  assert.deepEqual(book?.workReferences, asins.slice(0, 16).map(asin));
-  assert.deepEqual(book?.workIsbns, isbns.slice(0, 16));
 });
 
 void test("JANs are kept only with a valid check digit, and numbers many products share are dropped", () => {

@@ -154,6 +154,95 @@ fn composite_library_volumes_do_not_raise_false_conflicts() {
 }
 
 #[test]
+fn a_series_number_belongs_to_the_isbn_not_the_heading() {
+    for (title, volume, series, expected, stored_volume) in [
+        ("物語 北文庫 876", None, "北文庫 ; 876", "物語", None),
+        (
+            "物語 2 北文庫 876",
+            None,
+            "北文庫 ; 876",
+            "物語 2",
+            Some("2"),
+        ),
+        ("物語 2 北文庫 2", None, "北文庫 ; 2", "物語 2", Some("2")),
+        (
+            "物語 北文庫 2",
+            Some("2"),
+            "北文庫 ; 2",
+            "物語 2",
+            Some("2"),
+        ),
+        ("物語 2", None, "北文庫 ; 2", "物語 2", Some("2")),
+        (
+            "物語 2 北文庫 ; 876",
+            None,
+            "北文庫 876",
+            "物語 2",
+            Some("2"),
+        ),
+        ("入門 HTML5", None, "HTML ; 5", "入門 HTML5", None),
+        (
+            "物語 (上) 北文庫 ハ15-5",
+            None,
+            "北文庫 ; ハ15-5",
+            "物語 (上)",
+            Some("上"),
+        ),
+        (
+            "物語 北文庫 877",
+            None,
+            "北文庫 ; 876",
+            "物語 北文庫 877",
+            None,
+        ),
+        (
+            "物語 南文庫 876",
+            None,
+            "北文庫 ; 876",
+            "物語 南文庫 876",
+            None,
+        ),
+    ] {
+        let product = json!({"title":title, "volume":volume, "series":series, "isbns":[ISBN]});
+        let plan = plan("recordOwnership", product, json!([]), false);
+        let book = &plan["newBook"];
+        assert_eq!(book["title"], expected, "{title}");
+        assert_eq!(book["volume"], json!(stored_volume), "{title}");
+        assert!(book.get("partTitle").is_none(), "{title}");
+        assert_eq!(
+            book["editions"][0]["series"],
+            json!([{"isbn":ISBN,"name":series}])
+        );
+    }
+}
+
+#[test]
+fn the_library_can_confirm_an_imprint_after_the_purchase_without_changing_the_volume() {
+    let mut product = store_product();
+    product["title"] = json!("物語 2 北文庫 876");
+    let write = plan("recordOwnership", product, json!([]), true);
+    assert_eq!(write["newBook"]["title"], "物語 2 北文庫 876");
+    assert_eq!(write["newBook"]["volume"], "2");
+    let mut book = stored(&write);
+    book["volume"] = write["newBook"]["volume"].clone();
+    let answers = json!([{"isbn":ISBN, "record":{
+        "title":"物語 北文庫 876", "volume":"2", "series":["北文庫 ; 876"]
+    }}]);
+    for revision in [
+        &enrich(&book, answers.clone())["revision"],
+        &review(&book, answers),
+    ] {
+        assert_eq!(revision["title"], "物語 2");
+        assert!(revision.get("titleConflict").is_none());
+        assert!(revision.get("volume").is_none());
+        assert_eq!(
+            revision["editions"][0]["series"],
+            json!([{"isbn":ISBN,"name":"北文庫 ; 876"}])
+        );
+    }
+}
+
+#[test]
 fn series_numbers_annotations_and_common_subtitles_are_not_volume_fields() {
     for (name, volume, part) in [
         (
@@ -172,6 +261,17 @@ fn series_numbers_annotations_and_common_subtitles_are_not_volume_fields() {
             None,
         ),
         ("自然解体新書 2", Some("2"), None),
+        ("冒険 北文庫 Vol.2", Some("Vol.2"), None),
+        ("冒険 北文庫 876", None, None),
+        ("冒険 2 北文庫 ハ15-5", Some("2"), None),
+        ("冒険 ジャンプコミックス 123", None, None),
+        ("冒険 2 北社ノベルス 123", Some("2"), None),
+        ("冒険 (下) 北社ノベルズ 34-174", Some("下"), None),
+        ("冒険 2 モーニングKC 2685", Some("2"), None),
+        ("ジャンプコミックス 2", Some("2"), None),
+        ("冒険 コミックス入門 2", Some("2"), None),
+        ("冒険 ジャンプコミックス 第2巻", Some("第2巻"), None),
+        ("冒険 BOOK 2", Some("2"), None),
         ("物語 第2巻 (文庫 12)", Some("第2巻"), None),
         ("教科書《実践編》[最新版]", None, Some("実践編")),
         ("図録 Vol.04(特典 : 小冊子)", Some("Vol.04"), None),

@@ -3,19 +3,53 @@
 use super::{Mark, SEPARATOR, ambiguous, number};
 use crate::identity::title_edition;
 
+const SERIES_WORDS: &[&str] = &["文庫", "新書", "シリーズ", "ブックス", "叢書"];
+
 fn series(text: &str) -> bool {
-    [
-        "文庫",
-        "新書",
-        "別冊",
-        "シリーズ",
-        "ブックス",
-        "叢書",
-        "公式テキスト",
-        "シナリオ集",
-    ]
-    .iter()
-    .any(|word| text.contains(word))
+    SERIES_WORDS
+        .iter()
+        .chain(&["別冊", "公式テキスト", "シナリオ集"])
+        .any(|word| text.contains(word))
+}
+
+// These endings only identify a separate phrase before a code. Inside a
+// title, words like コミックス say nothing about a following volume.
+fn imprint(word: &str) -> bool {
+    SERIES_WORDS
+        .iter()
+        .chain(&[
+            "コミックス",
+            "ノベルス",
+            "ノベルズ",
+            "ノベル",
+            "双書",
+            "選書",
+            "KC",
+        ])
+        .any(|suffix| word.ends_with(suffix))
+}
+
+/// Before the catalogue answers, a separate imprint and code are not enough
+/// to remove text, but neither is the code evidence of a volume. Require a
+/// work before the imprint: `自然解体新書 2` still names volume 2.
+pub(super) fn work_text(title: &str) -> &str {
+    let Some((head, code)) = title.rsplit_once(' ') else {
+        return title;
+    };
+    if !code.ends_with(|c: char| c.is_ascii_digit())
+        || !(code.bytes().all(|b| b.is_ascii_digit()) || code.contains('-'))
+    {
+        return title;
+    }
+    let head = head.strip_suffix(';').unwrap_or(head).trim_end();
+    let Some((work, name)) = head.rsplit_once(' ') else {
+        return title;
+    };
+    if !work.ends_with(" :") && imprint(name) {
+        work
+    } else {
+        title
+    }
 }
 
 fn bracketed<'a>(before: &'a str, tail: &'a str, end: char) -> Option<Mark<'a>> {

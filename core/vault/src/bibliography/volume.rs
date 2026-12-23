@@ -129,7 +129,7 @@ fn ambiguous(value: &str, after: &str) -> bool {
 }
 
 mod marks;
-use marks::{detected_part, locate};
+use marks::{detected_part, locate, work_text};
 
 // A catalogue field can identify a volume that the free-text parser cannot
 // infer. Keep that spelling in place, without treating digits in 1Q84 as a mark.
@@ -154,7 +154,8 @@ pub(super) fn is_edition(value: &str) -> bool {
 
 impl Heading {
     pub fn new(mut title: String, volume: Option<&str>, part: Option<&str>) -> Self {
-        let mark = locate(&title);
+        let work = work_text(&title);
+        let mark = locate(work);
         // NDL also supplies "2 (部編名)" as a single volume field.
         let composite = volume.and_then(|v| v.strip_suffix(')')?.split_once(" ("));
         let explicit = present(composite.map(|(v, _)| v).or(volume));
@@ -163,7 +164,7 @@ impl Heading {
         let edition = explicit.as_deref().is_some_and(is_edition);
         let volume = explicit.or_else(|| mark.as_ref().map(|m| m.value.to_owned()));
         let part_title = present(part.or(composite.map(|(_, p)| p)))
-            .or_else(|| detected_part(&title, mark.as_ref()).map(str::to_owned))
+            .or_else(|| detected_part(work, mark.as_ref()).map(str::to_owned))
             .filter(|part| Some(part) != volume.as_ref());
         if let Some(value) = &volume
             && mark.is_none()
@@ -204,7 +205,8 @@ fn append_volume(key: &mut String, value: &str) {
 /// the subtitle. Legacy notes without structured fields use the same parser.
 pub(crate) fn heading_key(title: &str, volume: Option<&str>, part: Option<&str>) -> String {
     let tidied = tidy_title(title);
-    let mark = locate(&tidied);
+    let work = work_text(&tidied);
+    let mark = locate(work);
     let mut key = if let Some(m) = &mark {
         let mut stem = title_key(m.before);
         if !m.after.is_empty() {
@@ -212,7 +214,7 @@ pub(crate) fn heading_key(title: &str, volume: Option<&str>, part: Option<&str>)
         }
         stem
     } else {
-        title_key(&tidied)
+        title_key(work)
     };
     if let Some(part) = part {
         let suffix = title_key(part);
@@ -236,6 +238,9 @@ pub(crate) fn heading_key(title: &str, volume: Option<&str>, part: Option<&str>)
         } else {
             append_volume(&mut key, v);
         }
+    }
+    if work.len() != tidied.len() {
+        key.push_str(&title_key(&tidied[work.len()..]));
     }
     key
 }

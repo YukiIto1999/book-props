@@ -1,9 +1,8 @@
 //! The same non-destructive merge for an automatic lookup and a manual review.
 use super::{
     Described,
-    series::without_series,
+    series::source_title,
     text::SEPARATOR,
-    tidy_title,
     volume::{Heading, canonical},
 };
 use crate::identity::title_key;
@@ -72,11 +71,7 @@ pub(super) fn reconcile(
     found: Option<&Described>,
     revision: &mut BibliographyRevision,
 ) {
-    let tidied = tidy_title(current);
-    let title = match found.and_then(|record| record.series.as_deref()) {
-        Some(series) => without_series(&tidied, &[series]).to_owned(),
-        None => tidied,
-    };
+    let title = source_title(current, found.and_then(|record| record.series.as_deref()));
     let stored = Heading::new(
         title,
         revision.volume.as_deref().or(book.volume.as_deref()),

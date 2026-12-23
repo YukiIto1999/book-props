@@ -52,11 +52,7 @@ impl Product {
     pub(crate) fn normalized(&self) -> Self {
         let people = names::people(&self.authors);
         let series = present(self.series.as_deref());
-        let tidied = tidy_title(&self.title);
-        let title = match series.as_deref() {
-            Some(name) => series::without_series(&tidied, &[name]).to_owned(),
-            None => tidied,
-        };
+        let title = series::source_title(&self.title, series.as_deref());
         let label = present(self.label.as_deref()).or_else(|| title_edition(&title));
         let heading =
             volume::Heading::new(title, self.volume.as_deref(), self.part_title.as_deref());
@@ -138,8 +134,9 @@ fn classification(stated: &[StatedNdc]) -> Option<String> {
 }
 
 pub(crate) fn describe(record: &CatalogueRecord) -> Described {
+    let series = record.series.iter().find_map(|name| present(Some(name)));
     let heading = volume::Heading::new(
-        tidy_title(&record.title),
+        series::source_title(&record.title, series.as_deref()),
         record.volume.as_deref(),
         record.part_title.as_deref(),
     );
@@ -151,7 +148,7 @@ pub(crate) fn describe(record: &CatalogueRecord) -> Described {
         publisher: publisher(&record.publishers),
         label: present(record.edition.as_deref())
             .or_else(|| present(record.volume.as_deref()).filter(|v| volume::is_edition(v))),
-        series: record.series.iter().find_map(|name| present(Some(name))),
+        series,
         classification: classification(&record.ndc),
     }
 }

@@ -1357,6 +1357,29 @@ fn references_neither_override_volume_numbers_nor_replace_the_products_own_ident
 }
 
 #[test]
+fn a_numbered_series_cannot_select_its_number_instead_of_the_volume() {
+    let books = json!([
+        {"id":"two","title":"物語 2","volume":"2","authors":["山田"],"wanted":false,
+         "editions":[{"id":"a","owned":true,"isbns":["9780306406157"],"details":{"publisher":"北社"},
+           "series":[{"isbn":"9780306406157","name":"北文庫 ; 876"}]}]},
+        {"id":"other","title":"物語 876","volume":"876","authors":["山田"],"wanted":false,
+         "editions":[{"id":"b","owned":true,"isbns":[],"details":{"publisher":"北社"}}]}
+    ]);
+    for series in [Some("北文庫 ; 876"), None] {
+        let mut product = json!({"title":"物語 ２ 北文庫 ８７６","authors":["山田"],
+            "series":series,"details":{"publisher":"北社"}});
+        let found = request("inspect", product.clone(), books.clone());
+        assert_eq!(found["bookId"], "two", "{found}");
+        assert_eq!(found["editionId"], "a");
+        product["title"] = json!("物語 3 北文庫 876");
+        assert_eq!(
+            request("inspect", product, books.clone())["bookId"],
+            Value::Null
+        );
+    }
+}
+
+#[test]
 fn a_catalogue_series_code_may_be_absent_but_another_volume_or_subtitle_stays_distinct() {
     let mut books = catalog();
     books[0]["title"] = json!("設計入門 : 基礎");

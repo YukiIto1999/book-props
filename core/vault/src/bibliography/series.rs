@@ -31,6 +31,26 @@ pub(crate) fn trailing_parenthesis(title: &str) -> Option<(&str, &str)> {
     None
 }
 
+/// Outside parentheses the complete name and code must agree. A bare number
+/// can be the book's own volume, even if it happens to equal the series code.
+fn before_numbered_series<'a>(title: &'a str, series: &str) -> Option<&'a str> {
+    let (name, code) = series.split_once(';').or_else(|| series.rsplit_once(' '))?;
+    let name = name.trim_end();
+    let code = code.trim_start();
+    if !name.chars().any(char::is_alphabetic) || !code.bytes().any(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let stem = title
+        .strip_suffix(code)?
+        .strip_suffix([' ', ';'])?
+        .trim_end();
+    let stem = stem.strip_suffix(';').unwrap_or(stem).trim_end();
+    let (before, suffix) = stem.split_at_checked(stem.len().checked_sub(name.len())?)?;
+    let before = before.strip_suffix(' ')?;
+    (!before.is_empty() && !before.ends_with(" :") && suffix.eq_ignore_ascii_case(name))
+        .then_some(before)
+}
+
 /// A store may append the series in parentheses or as a separate phrase. Unlike a series
 /// supplied for this very ISBN, one from another edition cannot justify dropping a number or
 /// ignoring punctuation: they could identify another volume.
@@ -40,6 +60,9 @@ pub(crate) fn before_known_series<'a>(title: &'a str, series: &str) -> Option<&'
     }
 
     let series = super::tidy(series);
+    if let Some(before) = before_numbered_series(title, &series) {
+        return Some(before);
+    }
     let series = name(&series);
     if series.is_empty() {
         return None;
@@ -60,12 +83,14 @@ pub(crate) fn before_known_series<'a>(title: &'a str, series: &str) -> Option<&'
     (!before.is_empty() && !before.ends_with(" :") && same).then_some(before)
 }
 
-/// The title without a trailing `(series)` when the parenthesis names one of the series a source
-/// states, ignoring the series number. Any other parenthesis, such as a volume or a subtitle,
-/// stays.
+/// A source can confirm a parenthesised series by name alone. For an
+/// unbracketed suffix require its number as well.
 pub(crate) fn without_series<'t>(title: &'t str, series: &[&str]) -> &'t str {
     let Some((before, inside)) = trailing_parenthesis(title) else {
-        return title;
+        return series
+            .iter()
+            .find_map(|name| before_numbered_series(title, name))
+            .unwrap_or(title);
     };
     let key = series_key(inside);
     let named = !key.is_empty() && series.iter().any(|name| series_key(name) == key);
@@ -74,6 +99,15 @@ pub(crate) fn without_series<'t>(title: &'t str, series: &[&str]) -> &'t str {
     } else {
         title
     }
+}
+
+/// Strip the source's series before identifying an edition, volume or part.
+pub(super) fn source_title(title: &str, series: Option<&str>) -> String {
+    let mut title = super::tidy_title(title);
+    if let Some(name) = series {
+        title.truncate(without_series(&title, &[name]).len());
+    }
+    title
 }
 
 #[cfg(test)]

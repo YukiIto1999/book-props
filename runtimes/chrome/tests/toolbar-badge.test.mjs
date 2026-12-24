@@ -57,7 +57,8 @@ void test("a saved change marks its tab from a check afterwards, unless the tab 
   assert.deepEqual(await cleared, { kind: "saved" });
 });
 
-void test("the dot says ownership before a wish, and nothing for a book neither owned nor wanted", () => {
+void test("the dot says ownership before a wish, grey for an undetermined book, and nothing for a book neither owned nor wanted", () => {
+  const inferred = { inference: { of: "book", evidence: ["title", "authors"] } };
   const cases = [
     [observed("sameEdition", false), "owned", "所持"],
     [observed("sameEdition", false, { otherWanted: true }), "owned", "所持\n別版が欲しい"],
@@ -73,7 +74,25 @@ void test("the dot says ownership before a wish, and nothing for a book neither 
     [observed("unowned", false, { unspecifiedWish: true }), "wanted", "欲しい（版未指定）"],
     [observed("unowned", false, { otherWanted: true }), "wanted", "別版が欲しい"],
     [observed("unowned", false), undefined],
+    // An inferred match keeps its colour; only the tooltip tells it from an identified one.
+    [observed("sameEdition", false, inferred), "owned", "所持\n書名・著者から本を推定"],
+    [observed("unowned", false, inferred), undefined],
     [observed("undetermined", false), "unchecked", "判定不能"],
+    [
+      observed("undetermined", false, { otherOwned: true, otherWanted: true }),
+      "unchecked",
+      "判定不能\n候補に所持本あり\n候補に欲しい本あり",
+    ],
+    [
+      observed("undetermined", false, { otherOwned: true }),
+      "unchecked",
+      "判定不能\n候補に所持本あり",
+    ],
+    [
+      observed("undetermined", false, { otherWanted: true }),
+      "unchecked",
+      "判定不能\n候補に欲しい本あり",
+    ],
     [{ kind: "unreadable" }, "unchecked"],
     [{ kind: "unavailable" }, "unchecked"],
     [{ kind: "unauthorized" }, "unchecked"],

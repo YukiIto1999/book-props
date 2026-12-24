@@ -63,12 +63,14 @@ async function openFromExtension(
 /**
  * 拡張からの要求を目録で処理し、拡張に返す答えにする。購入や欲しい本の登録は、保存した後で
  * 国立国会図書館サーチの書誌を照会するが、拡張への答えはその照会を待たない。照合は照会しない。
+ * 推定した照合の根拠は、`inference` で求めた拡張にだけ返す。古い拡張は知らない項目を拒むため。
  */
 export async function answerExtension(
   host: ExtensionHost,
   catalog: Catalog,
   request: Exclude<Request, { action: "pair" | "status" }>,
   signal: AbortSignal,
+  inference: boolean,
 ): Promise<Response> {
   if (!host.current(catalog) || signal.aborted) return { kind: "unavailable" };
   if (request.action === "open") return openFromExtension(host, request, catalog, signal);
@@ -79,6 +81,6 @@ export async function answerExtension(
           request.action === "inspect" ? request : { ...request, lookup: true },
           signal,
         );
-  if (execution.kind === "observed") return observedResponse(execution.outcome);
+  if (execution.kind === "observed") return observedResponse(execution.outcome, inference);
   return { kind: execution.kind };
 }

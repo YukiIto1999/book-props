@@ -47,10 +47,18 @@ function unchangedMessage(action: LocalAction, { bookId, ownership, wanted }: Ou
   return operationMessages.observed;
 }
 
+/** 判定できない商品は、候補の本に所持本や欲しい本があることだけを示す。 */
+function undeterminedLines({ otherOwned, otherWanted }: Outcome): string[] {
+  const lines = ["判定不能"];
+  if (otherOwned.length) lines.push("候補に所持本あり");
+  if (otherWanted.length) lines.push("候補に欲しい本あり");
+  return lines;
+}
+
 /** 閲覧中の版、別版、版未指定の順に、該当する状態だけを一行ずつ表示する。 */
 function stateLines(outcome: Outcome): string[] {
   const { ownership, wanted, otherOwned, otherWanted, unknownWish, unspecifiedWish } = outcome;
-  if (ownership === "undetermined") return ["判定不能"];
+  if (ownership === "undetermined") return undeterminedLines(outcome);
   const lines: string[] = [];
   if (ownership === "sameEdition") lines.push("所持");
   if (wanted) lines.push("欲しい");

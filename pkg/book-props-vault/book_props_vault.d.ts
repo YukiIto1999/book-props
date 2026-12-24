@@ -706,9 +706,13 @@ export interface Outcome {
     unknownWish: boolean;
     unspecifiedWish: boolean;
     /**
-     * Display names of other active editions, only when the relationship is known.
+     * Display names of other active editions, only when the relationship is known. When the
+     * ownership is undetermined, the titles of the books the product may be that are owned.
      */
     otherOwned: string[];
+    /**
+     * As `other_owned`, for wanted editions or books.
+     */
     otherWanted: string[];
     bookId: string | null;
     editionId: string | null;

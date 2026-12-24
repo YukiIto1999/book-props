@@ -5,11 +5,13 @@ import { unavailable, unknownOutcome, type ConnectionStatus } from "./outcomes.t
 export type VaultPeer = { origin: string; anchor: string };
 /** Only "unsent" rules out delivery. Undefined means the request may have arrived without a valid reply. */
 export type ExchangeResult = Response | "unsent" | undefined;
+/** Sends one request; `inference` asks an inspection's reply to tell the basis of an inferred match. */
 export type Exchange = (
   peer: VaultPeer,
   request: Request,
   token?: string,
   signal?: AbortSignal,
+  inference?: boolean,
 ) => Promise<ExchangeResult>;
 /** The session credential the plugin issued for one Vault and book folder. */
 export type Connection = VaultPeer & { token: string; expiresAt: number; scope: string };
@@ -44,6 +46,8 @@ export class VaultSession {
   private changes: Promise<unknown> = Promise.resolve();
   // Aborted whenever the credential is replaced or dropped, so requests made with it stop.
   private lifetime = new AbortController();
+  // The credential of a plugin that refuses to tell the basis of an inferred match, as an older one does.
+  private plainInspections: string | undefined;
 
   constructor(exchange: Exchange, grants: Grants, store: SessionStore) {
     this.exchange = exchange;
@@ -113,10 +117,11 @@ export class VaultSession {
     request: Request,
     token?: string,
     signal?: AbortSignal,
+    inference?: boolean,
   ): Promise<Response> {
     const failure = request.action === "purchase" ? unknownOutcome : unavailable;
     try {
-      const reply = await this.exchange(peer, request, token, signal);
+      const reply = await this.exchange(peer, request, token, signal, inference);
       if (reply === "unsent")
         return request.action === "purchase" ? { kind: "notSaved" } : unavailable;
       return reply ?? failure;
@@ -125,10 +130,25 @@ export class VaultSession {
     }
   }
 
+  /**
+   * Sends with the credential, asking an inspection for the basis of an inferred match. An older plugin
+   * refuses to be asked, so the inspection goes again without it, and so does every later one under
+   * that credential once the plain one is accepted.
+   */
+  private async send(current: LiveConnection, request: Request): Promise<Response> {
+    const { token, signal } = current;
+    const inference = request.action === "inspect" && this.plainInspections !== token;
+    const reply = await this.call(current, request, token, signal, inference);
+    if (!inference || reply.kind !== "invalidRequest") return reply;
+    const plain = await this.call(current, request, token, signal);
+    if (plain.kind !== "invalidRequest") this.plainInspections = token;
+    return plain;
+  }
+
   /** Sends with the credential, and drops it once the plugin rejects it. */
   async authorized(current: LiveConnection, request: Request): Promise<Response> {
     if (current.signal.aborted || current.expiresAt <= Date.now()) return { kind: "unauthorized" };
-    const reply = await this.call(current, request, current.token, current.signal);
+    const reply = await this.send(current, request);
     if (reply.kind === "unauthorized") {
       await this.change(async () => {
         if (await this.store.forget(current.token)) this.resetLifetime();

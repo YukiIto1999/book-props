@@ -12,7 +12,10 @@ export type ToolbarIcon = {
   clearAll(): Promise<void>;
 };
 
-/** The dot for a checked book: ownership before a wish, and none when the book is neither owned nor wanted. */
+/**
+ * The dot for a checked book: ownership before a wish, and none when the book is neither owned nor wanted.
+ * A book that could not be determined is grey, even when a book it may be is owned or wanted.
+ */
 export function badgeFor(reply: Reply): Badge | undefined {
   const tone = toneOf(reply);
   return tone && { tone, title: `Book Props：${statusLabel(reply, true)}` };

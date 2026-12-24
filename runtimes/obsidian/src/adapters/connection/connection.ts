@@ -20,6 +20,8 @@ const extensionOrigin = /^chrome-extension:\/\/[a-p]{32}$/;
 const sessionMs = 4 * 60 * 60 * 1000;
 type Credentials = { value: string; expiresAt: number; origin: string };
 type Authorized = Exclude<Request, { action: "pair" | "status" }>;
+/** 書籍操作の要求を目録で処理する。`inference` は、推定した照合の根拠を読める拡張からの照合か。 */
+type Dispatch = (input: Authorized, signal: AbortSignal, inference: boolean) => Promise<Response>;
 
 /**
  * 購入結果の再確認先を接続時の書籍範囲に限定するための識別子
@@ -103,7 +105,7 @@ export class Connection {
     private readonly anchor: string,
     private readonly context: SecureContext,
     readonly grant: ConnectionGrant,
-    private readonly dispatch: (input: Authorized, signal: AbortSignal) => Promise<Response>,
+    private readonly dispatch: Dispatch,
   ) {
     this.listener = createServer({ maxHeaderSize: 4096 }, (_request, response) => {
       response.writeHead(404, { Connection: "close" }).end();
@@ -118,7 +120,7 @@ export class Connection {
     port: number,
     scope: string,
     grant: ConnectionGrant,
-    dispatch: (input: Authorized, signal: AbortSignal) => Promise<Response>,
+    dispatch: Dispatch,
   ): Promise<Connection> {
     if (
       !Number.isSafeInteger(port) ||
@@ -275,7 +277,7 @@ export class Connection {
   ): Promise<Response> {
     const parsed = decode(body);
     if (!parsed?.success) return { kind: "invalidRequest" };
-    const { request, token } = parsed.data;
+    const { request, token, inference } = parsed.data;
     if (request.action === "pair") return this.pair(request.code, disconnected, origin);
     if (!matches(this.session, token, origin)) return { kind: "unauthorized" };
     if (request.action === "status") return { kind: "connected" };
@@ -284,6 +286,6 @@ export class Connection {
       this.sessionLifetime.signal,
       AbortSignal.timeout(10_000),
     ]);
-    return this.dispatch(request, deadline);
+    return this.dispatch(request, deadline, inference === true);
   }
 }

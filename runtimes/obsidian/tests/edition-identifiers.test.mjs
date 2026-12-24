@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { enteredIdentifiers, identifierProblem } from "../src/views/edition-identifiers.ts";
-import { resultMessage } from "../src/views/registration-messages.ts";
+import { previewMessage, resultMessage } from "../src/views/registration-messages.ts";
 import { editionDetails, editionName } from "../src/views/shelf-fields.ts";
 import { editionSummary } from "../src/views/shelf-rows.ts";
 import { scope } from "./catalog-fixture.mjs";
@@ -48,6 +48,23 @@ void test("coreが受け付けなかった識別子は、照合の結果に種�
     decision: { kind: "invalidIdentifier", identifierKind: "magazine", input: "123" },
   };
   assert.match(resultMessage({ kind: "needsInput", outcome }, "purchase"), /^雑誌コードは.*: 123$/);
+});
+
+void test("本を判定できなくても、候補に所持本や欲しい本があることは選ぶ前に示す", () => {
+  const outcome = {
+    ownership: "undetermined",
+    wanted: false,
+    unknownWish: false,
+    unspecifiedWish: false,
+    otherOwned: ["設計入門"],
+    otherWanted: [],
+    decision: { kind: "chooseBook", bookIds: ["a", "b"], newBook: true },
+  };
+  assert.deepEqual(previewMessage(outcome, "purchase").lines, [
+    "判定不能",
+    "候補に所持本あり",
+    "本を一つに特定できません。候補から対象を選んでください。",
+  ]);
 });
 
 void test("ISBN以外の識別子は版の名前を変えず、版の選択と本棚ではISBNと分けて並べる", () => {

@@ -74,23 +74,55 @@ function requiresEditionWishes(input: Request): boolean {
   );
 }
 
+// `inference` asks for the basis of an inferred match with an inspection. An older plugin rejects the
+// marker, so the extension asks again without it; without the marker no reply carries `inference`,
+// which an older extension would reject.
 export const requestEnvelope = z
-  .strictObject({ request, token: token.optional(), editionWishes: z.literal(true).optional() })
+  .strictObject({
+    request,
+    token: token.optional(),
+    editionWishes: z.literal(true).optional(),
+    inference: z.literal(true).optional(),
+  })
   .refine((value) => (value.request.action === "pair") === (value.token === undefined))
-  .refine((value) => !requiresEditionWishes(value.request) || value.editionWishes === true);
+  .refine((value) => !requiresEditionWishes(value.request) || value.editionWishes === true)
+  .refine((value) => value.inference === undefined || value.request.action === "inspect");
 
-export function encodeEnvelope(request: Request, token?: string): z.input<typeof requestEnvelope> {
-  return { request, token, editionWishes: requiresEditionWishes(request) ? true : undefined };
+export function encodeEnvelope(
+  request: Request,
+  token?: string,
+  inference = false,
+): z.input<typeof requestEnvelope> {
+  return {
+    request,
+    token,
+    editionWishes: requiresEditionWishes(request) ? true : undefined,
+    inference: inference && request.action === "inspect" ? true : undefined,
+  };
 }
 
 // Only mixed states need names. Even at six escaped JSON bytes per UTF-16 unit,
-// both lists together take at most 1536 bytes of label text in a 2048-byte reply.
+// both lists together take at most 1536 bytes of label text in a 2048-byte reply,
+// leaving room for the other fields and the under 100 bytes of `inference`.
+// An undetermined product tells only whether a book it may be is owned or wanted, never which.
 const labelLimit = 32;
 const listLimit = 4;
 const otherEditions = z.union([
   z.boolean(),
   z.array(z.string().min(1).max(labelLimit)).min(1).max(listLimit),
 ]);
+// The kinds of bibliographic fields an inferred match rests on, in display order; never their values.
+const inferenceEvidence = z.enum(["title", "authors", "publisher", "date", "label"]);
+type InferenceEvidence = z.output<typeof inferenceEvidence>;
+// Whether the book, its edition, or both were inferred from similar bibliographic fields
+// rather than identified by a number or a unique match.
+const inferredMatch = z.strictObject({
+  of: z.enum(["book", "edition", "bookAndEdition"]),
+  evidence: z
+    .array(inferenceEvidence)
+    .max(inferenceEvidence.options.length)
+    .refine((kinds) => new Set(kinds).size === kinds.length),
+});
 const observation = z
   .strictObject({
     kind: z.literal("observed"),
@@ -100,12 +132,14 @@ const observation = z
     unspecifiedWish: z.boolean(),
     otherOwned: otherEditions,
     otherWanted: otherEditions,
+    inference: inferredMatch.exactOptional(),
   })
-  .refine(({ otherOwned, otherWanted }) =>
-    otherOwned && otherWanted
+  .refine(({ ownership, otherOwned, otherWanted }) =>
+    otherOwned && otherWanted && ownership !== "undetermined"
       ? Array.isArray(otherOwned) && Array.isArray(otherWanted)
       : typeof otherOwned === "boolean" && typeof otherWanted === "boolean",
-  );
+  )
+  .refine(({ ownership, inference }) => !inference || ownership !== "undetermined");
 
 function editionLabels(labels: readonly string[]): string[] {
   const more = labels.length > listLimit;
@@ -118,23 +152,66 @@ function editionLabels(labels: readonly string[]): string[] {
   return names;
 }
 
-/** Project only the states needed by the extension, never the matched book or its identifiers. */
-export function observedResponse({
-  ownership,
-  wanted,
-  unknownWish,
-  unspecifiedWish,
-  otherOwned,
-  otherWanted,
-}: {
-  ownership: z.output<typeof observation>["ownership"];
-  wanted: boolean;
-  unknownWish: boolean;
-  unspecifiedWish: boolean;
-  otherOwned: readonly string[];
-  otherWanted: readonly string[];
-}): z.output<typeof observation> {
-  const mixed = otherOwned.length > 0 && otherWanted.length > 0;
+// The catalog's reasons, by name, that tell what an inferred match rests on. Any other reason,
+// such as a matching identifier or competing candidates, is not shown as its basis.
+const evidenceOfReason: Readonly<Record<string, readonly InferenceEvidence[]>> = {
+  title: ["title"],
+  listingTitle: ["title"],
+  similarTitle: ["title"],
+  authors: ["authors"],
+  partialAuthors: ["authors"],
+  creatorImprint: ["publisher"],
+  publisher: ["publisher"],
+  sameDay: ["date"],
+  sameMonth: ["date"],
+  editionLabel: ["label"],
+  companion: ["label"],
+  reissue: ["label", "date"],
+};
+// The fields that tell one edition of a book from another.
+const editionEvidence: readonly InferenceEvidence[] = ["publisher", "date", "label"];
+
+function inferenceOf(reasons: readonly string[]): z.output<typeof inferredMatch> | undefined {
+  const book = reasons.includes("inferredBook");
+  const edition = reasons.includes("inferredEdition");
+  if (!book && !edition) return undefined;
+  const found = new Set(reasons.flatMap((reason) => evidenceOfReason[reason] ?? []));
+  return {
+    of: book ? (edition ? "bookAndEdition" : "book") : "edition",
+    evidence: inferenceEvidence.options.filter(
+      (kind) => found.has(kind) && (book || editionEvidence.includes(kind)),
+    ),
+  };
+}
+
+/**
+ * Project only the states needed by the extension, never the matched book or its identifiers.
+ * With `inference`, which only an extension that asked for it can read, an inferred match also
+ * tells what was inferred and the kinds of fields it rests on.
+ */
+export function observedResponse(
+  {
+    reasons = [],
+    ownership,
+    wanted,
+    unknownWish,
+    unspecifiedWish,
+    otherOwned,
+    otherWanted,
+  }: {
+    reasons?: readonly string[];
+    ownership: z.output<typeof observation>["ownership"];
+    wanted: boolean;
+    unknownWish: boolean;
+    unspecifiedWish: boolean;
+    otherOwned: readonly string[];
+    otherWanted: readonly string[];
+  },
+  inference: boolean,
+): z.output<typeof observation> {
+  const determined = ownership !== "undetermined";
+  const mixed = determined && otherOwned.length > 0 && otherWanted.length > 0;
+  const inferred = inference && determined ? inferenceOf(reasons) : undefined;
   return {
     kind: "observed",
     ownership,
@@ -143,6 +220,7 @@ export function observedResponse({
     unspecifiedWish,
     otherOwned: mixed ? editionLabels(otherOwned) : otherOwned.length > 0,
     otherWanted: mixed ? editionLabels(otherWanted) : otherWanted.length > 0,
+    ...(inferred ? { inference: inferred } : {}),
   };
 }
 

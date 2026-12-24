@@ -85,12 +85,7 @@ pub(crate) fn evaluate(request: &CatalogRequest, product: &Product) -> Outcome {
         &mut reasons,
     ) {
         Ok(book) => book,
-        Err(reason) => {
-            return Outcome {
-                reasons,
-                ..Outcome::undetermined(reason)
-            };
-        }
+        Err(reason) => return unsettled(request, product, &codes, reason, reasons),
     };
     let Some(book) = book else {
         return unknown_book(request, product, codes);
@@ -113,6 +108,66 @@ pub(crate) fn evaluate(request: &CatalogRequest, product: &Product) -> Outcome {
         inspect_only,
     }
     .outcome(reasons)
+}
+
+/// The outcome when no book is settled. A title alone narrows the books but lets the user pick any
+/// of them; either way, the user learns whether a book the product may be is owned or wanted.
+fn unsettled(
+    request: &CatalogRequest,
+    product: &Product,
+    codes: &Codes,
+    reason: Decision,
+    reasons: Vec<R>,
+) -> Outcome {
+    let mut outcome = Outcome {
+        reasons,
+        ..Outcome::undetermined(Decision::None)
+    };
+    let Decision::ChooseBook { book_ids, .. } = &reason else {
+        outcome.decision = reason;
+        return outcome;
+    };
+    note_candidates(
+        &mut outcome,
+        request
+            .books
+            .iter()
+            .filter(|book| book_ids.contains(&book.id)),
+    );
+    outcome.decision = if sparse(product, codes, &product_key(product)) {
+        insufficient_evidence(&request.books, request.action)
+    } else {
+        reason
+    };
+    outcome
+}
+
+/// Notes the titles of the books the product may be that are owned or wanted, for an outcome that
+/// settles none of them: a user who cannot tell which one the listing is still learns that one is
+/// on the shelf or on the list.
+fn note_candidates<'a>(outcome: &mut Outcome, books: impl IntoIterator<Item = &'a Book>) {
+    for book in books {
+        let active = || {
+            book.editions
+                .iter()
+                .filter(|edition| edition.archived_at.is_none())
+        };
+        if active().any(|edition| edition.owned) {
+            outcome.other_owned.push(book.title.clone());
+        }
+        if book.wanted || active().any(|edition| edition.wanted) {
+            outcome.other_wanted.push(book.title.clone());
+        }
+    }
+}
+
+/// Nothing but a title names the product: no author, no code, and no publisher with a date.
+fn sparse(product: &Product, codes: &Codes, title: &str) -> bool {
+    let named = !title.is_empty() && has_author(&product.authors, &product.roles);
+    let publication = !title.is_empty()
+        && product.details.publisher.is_some()
+        && product.details.published_on.is_some();
+    !named && codes.keys.is_empty() && !publication
 }
 
 fn stored_key(book: &Book) -> String {
@@ -297,12 +352,20 @@ fn locate_book<'a>(
     let inspect_only = action == Action::Inspect;
     let title = product_key(product);
     let named = !title.is_empty() && has_author(&product.authors, &product.roles);
-    let publication = !title.is_empty()
-        && product.details.publisher.is_some()
-        && product.details.published_on.is_some();
-    let sparse = !named && codes.keys.is_empty() && !publication;
-    if selection.is_none() && sparse && (!inspect_only || title.is_empty()) {
-        return Err(insufficient_evidence(books, action));
+    if selection.is_none() && sparse(product, codes, &title) && (!inspect_only || title.is_empty())
+    {
+        // A title alone settles no book for a write, yet `unsettled` still notes the books it names.
+        let titled = unarchived_ids(books.iter().filter(|book| {
+            !title.is_empty() && same_title(book, product, &title, &stored_key(book))
+        }));
+        return Err(if titled.is_empty() {
+            insufficient_evidence(books, action)
+        } else {
+            Decision::ChooseBook {
+                book_ids: titled,
+                new_book: creates_book(action),
+            }
+        });
     }
     let visible_books = || {
         books
@@ -382,11 +445,7 @@ fn locate_book<'a>(
     }
     // Nothing on the product names an edition: only the bibliographic fields can link it.
     if inspect_only && linkage::applies(product) {
-        let linked = linkage::locate(books, product, action, reasons);
-        if sparse && matches!(linked, Err(Decision::ChooseBook { .. })) {
-            return Err(insufficient_evidence(books, action));
-        }
-        return linked;
+        return linkage::locate(books, product, action, reasons);
     }
     // No direct or cited work matched. A separate ISBN advertised for this work
     // makes a title-only link to an unrelated numbered record unsafe (a catalogue
@@ -395,6 +454,8 @@ fn locate_book<'a>(
         .keys
         .iter()
         .any(|k| is_isbn_key(k) && !codes.names(k));
+    // A title can rule out the entire catalogue without identifying a book: `unsettled` then lets
+    // the user pick any.
     let resolved = resolution::resolve(
         books,
         product,
@@ -403,12 +464,7 @@ fn locate_book<'a>(
         unmatched_reference,
         codes.keys.iter().any(|key| is_isbn_key(key)),
         reasons,
-    );
-    // A title can rule out the entire catalogue without identifying a book.
-    if sparse && matches!(resolved, Err(Decision::ChooseBook { .. })) {
-        return Err(insufficient_evidence(books, action));
-    }
-    let resolved = resolved?;
+    )?;
     if resolved.is_none() && !inspect_only && !named && codes.keys.is_empty() {
         return Err(insufficient_evidence(books, action));
     }
@@ -480,10 +536,12 @@ impl<'a> Evidence<'a> {
             .filter(|edition| edition.archived_at.is_none())
             .collect();
         let Ok(matched) = self.edition(&active, &mut reasons) else {
-            return Outcome {
+            let mut outcome = Outcome {
                 book_id: Some(book.id.clone()),
                 ..Outcome::undetermined(Decision::ConflictingEvidence)
             };
+            note_candidates(&mut outcome, [book]);
+            return outcome;
         };
         let edition = match matched {
             EditionMatch::Recorded(edition) => Some(edition),

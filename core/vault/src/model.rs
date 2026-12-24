@@ -395,8 +395,10 @@ pub struct Outcome {
     /// Some edition is wanted but the product's edition is uncertain.
     pub(crate) unknown_wish: bool,
     pub(crate) unspecified_wish: bool,
-    /// Display names of other active editions, only when the relationship is known.
+    /// Display names of other active editions, only when the relationship is known. When the
+    /// ownership is undetermined, the titles of the books the product may be that are owned.
     pub(crate) other_owned: Vec<String>,
+    /// As `other_owned`, for wanted editions or books.
     pub(crate) other_wanted: Vec<String>,
     pub(crate) book_id: Option<String>,
     pub(crate) edition_id: Option<String>,

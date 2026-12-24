@@ -1,6 +1,26 @@
 import type { Reply } from "./outcomes.ts";
 
 type Observation = Extract<Reply, { kind: "observed" }>;
+type Inference = NonNullable<Observation["inference"]>;
+
+const inferredTargets: Record<Inference["of"], string> = {
+  book: "本",
+  edition: "版",
+  bookAndEdition: "本と版",
+};
+const evidenceNames: Record<Inference["evidence"][number], string> = {
+  title: "書名",
+  authors: "著者",
+  publisher: "出版社",
+  date: "出版日",
+  label: "版名",
+};
+
+/** Says that the book or edition was inferred, unlike one identified, and the kinds of fields it rests on. */
+function inferenceLine({ of, evidence }: Inference): string {
+  const basis = evidence.map((kind) => evidenceNames[kind]).join("・");
+  return `${basis ? `${basis}から` : ""}${inferredTargets[of]}を推定`;
+}
 
 function addOtherEditions(
   lines: string[],
@@ -16,16 +36,24 @@ function addOtherEditions(
 }
 
 function observedLabel(observation: Observation, manual: boolean): string {
-  const { ownership, wanted, unknownWish, unspecifiedWish } = observation;
-  if (ownership === "undetermined") return "判定不能";
+  const { ownership, wanted, unknownWish, unspecifiedWish, otherOwned, otherWanted } = observation;
   const lines: string[] = [];
+  if (ownership === "undetermined") {
+    lines.push("判定不能");
+    if (otherOwned) lines.push("候補に所持本あり");
+    if (otherWanted) lines.push("候補に欲しい本あり");
+    return lines.join("\n");
+  }
   if (ownership === "sameEdition") lines.push("所持");
   if (wanted) lines.push("欲しい");
   if (ownership === "unknownEdition") lines.push("所持（版不明）");
   if (unknownWish) lines.push("欲しい（版不明）");
   addOtherEditions(lines, observation);
   if (unspecifiedWish) lines.push("欲しい（版未指定）");
-  return lines.length ? lines.join("\n") : manual ? "未所持" : "";
+  if (!lines.length && manual) lines.push("未所持");
+  // A book neither owned nor wanted stays silent in an automatic check, inferred or not.
+  if (lines.length && observation.inference) lines.push(inferenceLine(observation.inference));
+  return lines.join("\n");
 }
 
 export function statusLabel(reply: Reply, manual: boolean): string {

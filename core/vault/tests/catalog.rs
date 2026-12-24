@@ -3090,6 +3090,45 @@ fn choosing_a_book_lists_the_unarchived_candidates_and_a_new_book_only_for_actio
 }
 
 #[test]
+fn an_undetermined_product_tells_whether_a_book_it_may_be_is_owned_or_wanted() {
+    let mut books = catalog();
+    books[0]["wanted"] = json!(false);
+    let rows = books.as_array_mut().expect("books");
+    rows.push(json!({"id": "other", "title": "設計入門", "authors": ["山田 太郎"], "wanted": true, "editions": []}));
+    rows.push(
+        json!({"id": "archived", "title": "設計入門", "authors": ["山田 太郎"], "wanted": true,
+        "archivedAt": "2025-01-01T00:00:00Z",
+        "editions": [{"id": "gone", "owned": true, "isbns": []}]}),
+    );
+    rows.push(
+        json!({"id": "unrelated", "title": "別の本", "authors": [], "wanted": true,
+        "editions": [{"id": "kept", "owned": true, "isbns": []}]}),
+    );
+    let named = request(
+        "inspect",
+        json!({"title": "設計入門", "authors": ["山田 太郎"]}),
+        books.clone(),
+    );
+    assert_eq!(named["ownership"], "undetermined");
+    assert_eq!(named["decision"]["bookIds"], json!(["book", "other"]));
+    assert_eq!(named["otherOwned"], json!(["設計入門"]));
+    assert_eq!(named["otherWanted"], json!(["設計入門"]));
+    // A title alone lets the user pick any book, but only the books it names are noted.
+    let titled = request("inspect", json!({"title": "設計入門"}), books.clone());
+    assert_eq!(titled["ownership"], "undetermined");
+    assert_eq!(titled["decision"]["kind"], "insufficientEvidence");
+    assert_eq!(titled["otherOwned"], json!(["設計入門"]));
+    assert_eq!(titled["otherWanted"], json!(["設計入門"]));
+    // A write settles nothing on a title either, and notes the same books before the user picks.
+    let purchase = request("purchase", json!({"title": "設計入門"}), books);
+    assert_eq!(purchase["ownership"], "undetermined");
+    assert_eq!(purchase["decision"]["kind"], "insufficientEvidence");
+    assert_eq!(purchase["decision"]["newBook"], true);
+    assert_eq!(purchase["otherOwned"], json!(["設計入門"]));
+    assert_eq!(purchase["otherWanted"], json!(["設計入門"]));
+}
+
+#[test]
 fn choosing_an_edition_lists_the_unarchived_editions_and_a_new_one_unless_ownership_is_cancelled() {
     let mut books = catalog();
     books[0]["editions"].as_array_mut().expect("editions").push(

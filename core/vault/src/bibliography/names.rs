@@ -20,6 +20,7 @@ const ROLES: &[(&str, Option<&str>)] = &[
     ("translator", Some("訳")),
     ("監訳", Some("監訳")),
     ("監修", Some("監修")),
+    ("総合監修", Some("総合監修")),
     ("編", Some("編")),
     ("編集", Some("編")),
     ("編者", Some("編")),
@@ -48,7 +49,7 @@ const ROLES: &[(&str, Option<&str>)] = &[
 
 /// Roles of people who helped with a book without writing it. Stores list them and the National
 /// Diet Library often leaves them out, so they do not tell two books apart.
-const SUPPORTING_ROLES: &[&str] = &["協力", "解説", "監修"];
+const SUPPORTING_ROLES: &[&str] = &["協力", "解説", "監修", "総合監修"];
 
 /// Whether a stored role, such as `協力` or `協力・解説`, only names help with the book.
 pub(crate) fn supporting(role: &str) -> bool {
@@ -64,6 +65,7 @@ const JOINED_ROLES: &[&str] = &[
     "翻訳",
     "共訳",
     "監訳",
+    "総合監修",
     "監修",
     "編著",
     "編訳",

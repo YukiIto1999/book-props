@@ -64,13 +64,41 @@ function namesSource(source: Product, entered: Product, catalog: IsbnReader): bo
   );
 }
 
+function sameList(entered: readonly string[] | undefined, shown: readonly string[]): boolean {
+  return (entered ?? []).join("\n") === shown.join("\n");
+}
+
+/**
+ * 取得した書誌を、本や版を名指す入力欄で一つも直していないかの判定
+ * @param source - 選択した書誌
+ * @param entered - 現在の入力
+ * @returns 書名・著者・ISBN・ISBN以外の識別子・版が取得したときのままの場合に真
+ */
+function untouched(source: Product, entered: Product): boolean {
+  const shown = inputValues(source);
+  const identifiers = (source.identifiers ?? []).flatMap(({ kind, value }) =>
+    value.trim() ? [`${kind}:${value.trim()}`] : [],
+  );
+  return (
+    entered.title === shown.title.trim() &&
+    entered.label === (shown.label.trim() || undefined) &&
+    sameList(entered.authors, listedValues(shown.authors)) &&
+    sameList(entered.isbns, listedValues(shown.isbns)) &&
+    sameList(
+      entered.identifiers?.map(({ kind, value }) => `${kind}:${value}`),
+      identifiers,
+    )
+  );
+}
+
 /**
  * 照合と保存で共有する現在の書誌入力
  * @param details - 出版日や表紙を含む取得済みの書誌
  * @param values - 画面に表示している入力値
  * @param identifiers - 画面に表示しているISBN以外の識別子。空の行を除いたもの
  * @param catalog - ISBNの正規化に使う蔵書
- * @returns 取得元の版を引き続き指定している場合だけ表示していない項目を含む書誌
+ * @returns 取得元の版を引き続き指定している場合だけ表示していない項目を含む書誌。同じ本の別の
+ * 商品の番号は取得元の商品についての手掛かりなので、本や版を名指す入力を直したら引き継がない
  */
 export function draftProduct(
   details: Product,
@@ -87,6 +115,20 @@ export function draftProduct(
     ...optionalField("publisher", values.publisher.trim() || undefined),
   };
   // 画面の入力欄にある項目は、空欄でも取得した書誌の値を引き継がない。
-  const { identifiers: _identifiers, label: _label, publisher: _publisher, ...hidden } = details;
-  return namesSource(details, entered, catalog) ? { ...hidden, ...entered } : entered;
+  const {
+    identifiers: _identifiers,
+    label: _label,
+    publisher: _publisher,
+    workReferences,
+    workIsbns,
+    ...hidden
+  } = details;
+  if (!namesSource(details, entered, catalog)) return entered;
+  if (!untouched(details, entered)) return { ...hidden, ...entered };
+  return {
+    ...hidden,
+    ...entered,
+    ...optionalField("workReferences", workReferences),
+    ...optionalField("workIsbns", workIsbns),
+  };
 }

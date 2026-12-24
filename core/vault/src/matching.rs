@@ -1,14 +1,16 @@
 //! Matching a product to a stored book and edition, and deciding the state change.
 
-use crate::bibliography::before_known_series;
+mod resolution;
+use crate::bibliography::{before_known_series, name_key};
 use crate::identity::{
-    added_identifiers, canonical_isbns, distinct_editions, edition_number, identity_keys,
-    names_revision, normalize_identifiers, normalized, printed_code, same_authors, same_label,
-    title_key,
+    added_identifiers, canonical_isbns, distinct_editions, edition_number, has_author,
+    identity_keys, is_isbn_key, names_revision, normalize_identifiers, normalized, same_authors,
+    same_label, title_key,
 };
+use crate::model::MatchReason as R;
 use crate::model::{
-    Action, Book, CatalogRequest, Decision, Edition, EditionIdentifier, EditionPatch,
-    IdentifierKind, Outcome, Ownership, Product, Selection, SeriesEntry,
+    Action, Book, CatalogRequest, Decision, Edition, EditionIdentifier, EditionPatch, Outcome,
+    Ownership, Product, Selection, SeriesEntry,
 };
 
 /// The product's ISBNs and other identifiers in canonical form, and the keys they name editions
@@ -20,11 +22,11 @@ struct Codes {
 }
 
 impl Codes {
-    fn of(product: &Product) -> Result<Self, Decision> {
-        let isbns = canonical_isbns(&product.isbns).map_err(|input| Decision::InvalidIsbn {
+    fn new(isbns: &[String], identifiers: &[EditionIdentifier]) -> Result<Self, Decision> {
+        let isbns = canonical_isbns(isbns).map_err(|input| Decision::InvalidIsbn {
             input: input.to_owned(),
         })?;
-        let identifiers = normalize_identifiers(&product.identifiers).map_err(|identifier| {
+        let identifiers = normalize_identifiers(identifiers).map_err(|identifier| {
             Decision::InvalidIdentifier {
                 identifier_kind: identifier.kind,
                 input: identifier.value.clone(),
@@ -62,20 +64,32 @@ pub fn inspect(request: &CatalogRequest) -> Outcome {
 
 /// Evaluates catalog evidence for a product already in the stored spelling.
 pub(crate) fn evaluate(request: &CatalogRequest, product: &Product) -> Outcome {
-    let codes = match Codes::of(product) {
+    let codes = match Codes::new(&product.isbns, &product.identifiers) {
         Ok(codes) => codes,
         Err(invalid) => return Outcome::undetermined(invalid),
     };
+    let references = match Codes::new(&product.work_isbns, &product.work_references) {
+        Ok(references) => references,
+        Err(invalid) => return Outcome::undetermined(invalid),
+    };
     let inspect_only = request.action == Action::Inspect;
+    let mut reasons = Vec::new();
     let book = match locate_book(
         &request.books,
         product,
         &codes,
+        &references,
         request.selection.as_ref(),
         request.action,
+        &mut reasons,
     ) {
         Ok(book) => book,
-        Err(reason) => return Outcome::undetermined(reason),
+        Err(reason) => {
+            return Outcome {
+                reasons,
+                ..Outcome::undetermined(reason)
+            };
+        }
     };
     let Some(book) = book else {
         return unknown_book(request, product, codes);
@@ -93,10 +107,11 @@ pub(crate) fn evaluate(request: &CatalogRequest, product: &Product) -> Outcome {
         product,
         book,
         codes,
+        references,
         label,
         inspect_only,
     }
-    .outcome()
+    .outcome(reasons)
 }
 
 /// Only this candidate's active editions can explain a series appended to a store title.
@@ -136,34 +151,6 @@ fn contains_title(listing: &str, key: &str) -> bool {
     false
 }
 
-fn has_asin(identifiers: &[EditionIdentifier]) -> bool {
-    identifiers
-        .iter()
-        .any(|id| id.kind == IdentifierKind::AmazonAsin)
-}
-
-fn title_candidates(books: &[Book], product: &Product, key: &str, has_author: bool) -> Vec<String> {
-    let listing =
-        has_asin(&product.identifiers).then(|| crate::identity::listing_words(&product.title));
-    books
-        .iter()
-        .filter(|book| book.archived_at.is_none() && (!has_author || book.authors.is_empty()))
-        .filter(|book| {
-            let stored = title_key(&book.title);
-            same_title(book, product, key, &stored)
-                || listing
-                    .as_ref()
-                    .is_some_and(|name| contains_title(name, &stored))
-                || (book
-                    .editions
-                    .iter()
-                    .any(|edition| edition.archived_at.is_none() && has_asin(&edition.identifiers))
-                    && contains_title(&crate::identity::listing_words(&book.title), key))
-        })
-        .map(|book| book.id.clone())
-        .collect()
-}
-
 /// A direct reference identifies the book, but rules out the edition that cites it: the cited
 /// ISBN is a key of the other side, which an EAN or ASIN of the same number also names.
 /// No inference through other books or through removed ISBNs.
@@ -175,21 +162,78 @@ fn cites(edition: &Edition, known: impl Fn(&str) -> bool) -> bool {
             .any(|link| known(&link.previous) && edition.isbns.contains(&link.isbn))
 }
 
+/// Keep the volume separate from the stem for corroboration, not for lookup.
+/// `1` isn't a prefix of `10`, nor `Ⅰ` of `Ⅱ` after width folding.
+fn volume_suffix(key: &str) -> Option<(&str, &str)> {
+    let number = |c: char| c.is_ascii_digit() || "ivxlcdm".contains(c);
+    if let Some((stem, part)) = key.strip_suffix(')').and_then(|s| s.rsplit_once('('))
+        && (matches!(part, "上" | "中" | "下") || !part.is_empty() && part.chars().all(number))
+    {
+        return Some((stem, part));
+    }
+    let stem = key.trim_end_matches(number);
+    (!stem.is_empty() && stem != key).then(|| (stem, &key[stem.len()..]))
+}
+
+fn contradictory_volume(stored: &str, title: &str) -> bool {
+    match (volume_suffix(stored), volume_suffix(title)) {
+        (Some((a, x)), Some((b, y))) => a == b && x != y,
+        _ => false,
+    }
+}
+
+/// Require independent support for a work reference. The catalogue can omit a
+/// subtitle or a volume; it must not contradict a volume it actually names.
+fn corroborated(book: &Book, product: &Product, title: &str) -> bool {
+    let stored = title_key(&book.title);
+    if stored.is_empty() {
+        return false;
+    }
+    if let Some((stem, volume)) = volume_suffix(&stored)
+        && let Some(rest) = title.strip_prefix(stem)
+    {
+        let part = rest.strip_prefix('(').unwrap_or(rest);
+        return part.strip_prefix(volume).is_some_and(|tail| {
+            !tail.starts_with(|c: char| c.is_ascii_digit() || "ivxlcdm".contains(c))
+        });
+    }
+    if title.starts_with(&stored) {
+        return true;
+    }
+    // Alternate titles may use a different script; contributors may be omitted.
+    book.authors.iter().any(|author| {
+        let key = name_key(author);
+        !key.is_empty() && product.authors.iter().any(|other| name_key(other) == key)
+    })
+}
+
+fn listing_words_for_book(book: &Book) -> Option<String> {
+    crate::identity::listing_words(
+        &book.title,
+        book.editions
+            .iter()
+            .filter(|e| e.archived_at.is_none())
+            .flat_map(|e| &e.identifiers),
+    )
+}
+
 fn locate_book<'a>(
     books: &'a [Book],
     product: &Product,
     codes: &Codes,
+    references: &Codes,
     selection: Option<&Selection>,
     action: Action,
+    reasons: &mut Vec<R>,
 ) -> Result<Option<&'a Book>, Decision> {
     let inspect_only = action == Action::Inspect;
     let title = title_key(&product.title);
-    let named = !title.is_empty()
-        && product
-            .authors
-            .iter()
-            .any(|author| !normalized(author).is_empty());
-    if selection.is_none() && !named && codes.keys.is_empty() {
+    let named = !title.is_empty() && has_author(&product.authors, &product.roles);
+    let publication = !title.is_empty()
+        && product.details.publisher.is_some()
+        && product.details.published_on.is_some();
+    let sparse = !named && codes.keys.is_empty() && !publication;
+    if selection.is_none() && sparse && (!inspect_only || title.is_empty()) {
         return Err(insufficient_evidence(books, action));
     }
     let visible_books = || {
@@ -209,6 +253,7 @@ fn locate_book<'a>(
         if selection.book_id == "new" {
             return Ok(None);
         }
+        reasons.push(R::Selection);
         return visible_books()
             .find(|book| book.id == selection.book_id)
             .map(Some)
@@ -225,36 +270,73 @@ fn locate_book<'a>(
                 )
         })
     };
-    if let Some(book) = identified.next() {
+    let contradicts_title = |book: &Book| {
         let mut names = named_books();
-        let different_book = names
+        names
             .next()
-            .is_some_and(|first| first.id != book.id && !names.any(|other| other.id == book.id));
-        if identified.next().is_some() || different_book {
+            .is_some_and(|first| first.id != book.id && !names.any(|other| other.id == book.id))
+    };
+    if let Some(book) = identified.next() {
+        if identified.next().is_some()
+            || contradicts_title(book)
+            || contradictory_volume(&title_key(&book.title), &title)
+        {
             return Err(Decision::ConflictingEvidence);
         }
+        reasons.push(if book.editions.iter().any(|e| codes.identify(e)) {
+            R::Identifier
+        } else {
+            R::Predecessor
+        });
         return Ok(Some(book));
     }
-    let mut matches = named_books();
-    let first = matches.next();
-    if let Some(first) = first
-        && let Some(second) = matches.next()
-    {
-        return Err(Decision::ChooseBook {
-            book_ids: unarchived_ids([first, second].into_iter().chain(matches)),
-            new_book: creates_book(action),
+    // A direct identifier is authoritative. In its absence an explicit work
+    // reference can distinguish identical catalogue titles (e.g. two volumes).
+    // Keep those numbers separate from the product's own codes throughout.
+    if named && !references.keys.is_empty() {
+        let mut related = visible_books().filter(|book| {
+            book.archived_at.is_none()
+                && book
+                    .editions
+                    .iter()
+                    .any(|edition| edition.archived_at.is_none() && references.identify(edition))
         });
-    }
-    if first.is_none() && !title.is_empty() {
-        let book_ids = title_candidates(books, product, &title, named);
-        if !book_ids.is_empty() {
-            return Err(Decision::ChooseBook {
-                book_ids,
-                new_book: creates_book(action),
-            });
+        if let Some(book) = related.next() {
+            if related.next().is_some()
+                || contradicts_title(book)
+                || !corroborated(book, product, &title)
+            {
+                return Err(Decision::ConflictingEvidence);
+            }
+            reasons.push(R::WorkReference);
+            return Ok(Some(book));
         }
     }
-    Ok(first)
+    // No direct or cited work matched. A separate ISBN advertised for this work
+    // makes a title-only link to an unrelated numbered record unsafe (a catalogue
+    // may have omitted a volume). The reference list is not exhaustive either.
+    let unmatched_reference = references
+        .keys
+        .iter()
+        .any(|k| is_isbn_key(k) && !codes.names(k));
+    let resolved = resolution::resolve(
+        books,
+        product,
+        &title,
+        action,
+        unmatched_reference,
+        codes.keys.iter().any(|key| is_isbn_key(key)),
+        reasons,
+    );
+    // A title can rule out the entire catalogue without identifying a book.
+    if sparse && matches!(resolved, Err(Decision::ChooseBook { .. })) {
+        return Err(insufficient_evidence(books, action));
+    }
+    let resolved = resolved?;
+    if resolved.is_none() && !inspect_only && !named && codes.keys.is_empty() {
+        return Err(insufficient_evidence(books, action));
+    }
+    Ok(resolved)
 }
 
 /// Whether the action may record the product as a book not stored yet.
@@ -308,19 +390,20 @@ struct Evidence<'a> {
     product: &'a Product,
     book: &'a Book,
     codes: Codes,
+    references: Codes,
     label: Option<String>,
     inspect_only: bool,
 }
 
 impl<'a> Evidence<'a> {
-    fn outcome(self) -> Outcome {
+    fn outcome(self, mut reasons: Vec<R>) -> Outcome {
         let book = self.book;
         let active: Vec<_> = book
             .editions
             .iter()
             .filter(|edition| edition.archived_at.is_none())
             .collect();
-        let Ok(matched) = self.edition(&active) else {
+        let Ok(matched) = self.edition(&active, &mut reasons) else {
             return Outcome {
                 book_id: Some(book.id.clone()),
                 ..Outcome::undetermined(Decision::ConflictingEvidence)
@@ -331,6 +414,7 @@ impl<'a> Evidence<'a> {
             _ => None,
         };
         let mut outcome = Outcome {
+            reasons,
             ownership: matched.ownership(&active),
             wanted: edition.is_some_and(|item| item.wanted),
             unspecified_wish: book.wanted,
@@ -378,9 +462,7 @@ impl<'a> Evidence<'a> {
     }
 
     /// Compare editions only after identifying the book and ruling out shared keys and labels.
-    /// An unlabelled printed code counts as an earlier edition opposite a revision, on either
-    /// side; an ASIN that is no ISBN may name a digital edition and does not. This does not give
-    /// the unlabelled edition a number.
+    /// The unlabelled side must have an ISBN to infer that it predates a revision.
     fn distinct_from(&self, stored: &Edition) -> bool {
         if self.cited_by(stored) {
             return true;
@@ -389,13 +471,35 @@ impl<'a> Evidence<'a> {
         match (self.label.as_deref(), label.as_deref()) {
             (Some(left), Some(right)) => distinct_editions(left, right),
             (Some(revision), None) => {
-                printed_code(&stored.isbns, &stored.identifiers) && names_revision(revision)
+                names_revision(revision) && stored.keys().any(|key| is_isbn_key(&key))
             }
             (None, Some(revision)) => {
-                printed_code(&self.codes.isbns, &self.codes.identifiers) && names_revision(revision)
+                names_revision(revision) && self.codes.keys.iter().any(|key| is_isbn_key(key))
             }
             (None, None) => false,
         }
+    }
+
+    /// Only a unique compatible reference identifies the content. A reference
+    /// to an earlier revision or to another labelled edition still names the work.
+    fn referenced_edition(&self, active: &[&'a Edition]) -> Option<&'a Edition> {
+        if self.references.keys.is_empty() {
+            return None;
+        }
+        let mut matches = active.iter().copied().filter(|edition| {
+            self.references.identify(edition)
+                && self.selectable(edition)
+                && !self.distinct_from(edition)
+                && match &self.label {
+                    Some(_) => self.has_label(edition),
+                    None => !edition
+                        .label
+                        .as_deref()
+                        .is_some_and(|s| names_revision(&normalized(s))),
+                }
+        });
+        let first = matches.next()?;
+        matches.next().is_none().then_some(first)
     }
 
     /// A shared label can corroborate an ISBN or selection, but not overrule it. A different
@@ -420,7 +524,11 @@ impl<'a> Evidence<'a> {
     }
 
     /// A shared label narrows the choice without identifying a single edition.
-    fn edition(&self, active: &[&Edition]) -> Result<EditionMatch<'a>, Ambiguous> {
+    fn edition(
+        &self,
+        active: &[&'a Edition],
+        reasons: &mut Vec<R>,
+    ) -> Result<EditionMatch<'a>, Ambiguous> {
         let selected = self
             .request
             .selection
@@ -444,9 +552,18 @@ impl<'a> Evidence<'a> {
                 return Err(Ambiguous);
             }
             target
+        } else if selected.is_none()
+            && let Some(referenced) = self.referenced_edition(active)
+        {
+            referenced
         } else {
             let mut labelled = visible().filter(|item| self.has_label(item));
             let Some(known) = labelled.next() else {
+                if selected.is_none()
+                    && let Some(inferred) = self.publication_match(active, reasons)
+                {
+                    return Ok(inferred);
+                }
                 return Ok(
                     if selected == Some("new")
                         || active.iter().all(|stored| self.distinct_from(stored))
@@ -461,12 +578,16 @@ impl<'a> Evidence<'a> {
                 return Err(Ambiguous);
             }
             if let Some(second) = labelled.next() {
+                reasons.push(R::CompetingEditions);
                 return [known, second]
                     .into_iter()
                     .chain(labelled)
                     .any(|item| self.selectable(item))
                     .then_some(EditionMatch::SharedLabel)
                     .ok_or(Ambiguous);
+            }
+            if !reasons.contains(&R::EditionLabel) {
+                reasons.push(R::EditionLabel);
             }
             known
         };

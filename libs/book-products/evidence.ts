@@ -1,4 +1,4 @@
-import { Codes, type BookCodes } from "./codes.ts";
+import { Codes, workReferences, type BookCodes, type WorkReferences } from "./codes.ts";
 
 /** A detail row as the store labels it, such as `["ISBN-13", "978-4-…"]` or `["大型本", "320ページ"]`. */
 export type Row = readonly [label: string, value: string];
@@ -16,6 +16,10 @@ export type AmazonFacts = {
   bookCategory: boolean;
   /** The product description and feature bullets. */
   description: string;
+  /** The ASINs of the other products the page offers as the same work, in the order shown. */
+  workAsins: readonly string[];
+  /** What the page says its page numbers follow, such as `印刷版（ISBN 4915512371）に基づく…`. */
+  pagination: readonly string[];
 };
 
 /** What a Rakuten Books product page says about whether it sells a book. */
@@ -56,8 +60,9 @@ function describesBook(text: string): boolean {
 /**
  * The codes of the book an Amazon page sells, or undefined when nothing on the page says it is a book.
  * An ASIN may match an ISBN-10 by chance. Only use it for lookup once the page identifies a book.
+ * The other editions of the same work the page names stay references and never join its codes.
  */
-export function amazonBook(facts: AmazonFacts): BookCodes | undefined {
+export function amazonBook(facts: AmazonFacts): (BookCodes & WorkReferences) | undefined {
   const codes = new Codes();
   let stated: string | undefined;
   for (const [label, value] of facts.rows) {
@@ -74,7 +79,16 @@ export function amazonBook(facts: AmazonFacts): BookCodes | undefined {
     describesBook(facts.description);
   if (!book) return undefined;
   if (asin) codes.asin(asin);
-  return codes.collected();
+  const own = codes.collected();
+  return { ...own, ...workReferences(own, facts.workAsins, facts.pagination) };
+}
+
+/** Keep only the added material, never the blurb or the format it advertises. */
+export function addedMaterial(description: string): string | undefined {
+  const added = /(あとがき|後書き|序文|解説|短編|新章|番外編)[」』]?[をも]追加収録(?=[。！!\s]|しました|$)/u.exec(
+    description,
+  );
+  return added?.[1] ? `${added[1]}追加収録` : undefined;
 }
 
 // Rows only discs, recordings and games carry.

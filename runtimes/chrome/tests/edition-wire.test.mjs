@@ -4,6 +4,7 @@ import {
   encodeEnvelope,
   maxReplyBytes,
   observedResponse,
+  product,
   requestEnvelope,
   response,
 } from "@book-props/vault-contract";
@@ -58,6 +59,44 @@ void test("mixed replies fit the TLS frame even when every label needs JSON esca
   assert.ok(Buffer.byteLength(`${JSON.stringify(long)}\n`) <= maxReplyBytes);
   const display = statusLabel(response.parse(long), true);
   assert.match(display, /^初版 上巻：所持\n改訂版.*…：欲しい$/u);
+});
+
+void test("same-work numbers cross the wire only as canonical EAN-13, ASIN or ISBN-10, up to 16 each", () => {
+  const accepts = (fields) => product.safeParse({ title: "本", ...fields }).success;
+  const ean = { kind: "ean", value: "9784915512377" };
+  const asin = { kind: "amazonAsin", value: "B0D1KINDLE" };
+  const asins = Array.from({ length: 16 }, (_, index) => ({
+    kind: "amazonAsin",
+    value: `B0WORK${String(index).padStart(4, "0")}`,
+  }));
+  const isbns = Array.from(
+    { length: 16 },
+    (_, index) => `49155123${String(index).padStart(2, "0")}`,
+  );
+  assert.equal(accepts({ workReferences: [ean, asin], workIsbns: ["491551237X"] }), true);
+  assert.equal(accepts({ workReferences: asins, workIsbns: isbns }), true);
+  for (const workReferences of [
+    [],
+    [...asins, asin],
+    [{ kind: "magazine", value: "4910123450124" }],
+    [{ kind: "legacyBook", value: "0012345678" }],
+    [{ kind: "ean", value: "4915512371" }],
+    [{ kind: "ean", value: "978-4-915512-37-7" }],
+    [{ kind: "ean", value: "45802812" }],
+    [{ kind: "amazonAsin", value: "b0d1kindle" }],
+    [{ kind: "amazonAsin", value: "B0D1KINDLE1" }],
+    [{ ...asin, label: "Kindle" }],
+  ])
+    assert.equal(accepts({ workReferences }), false, JSON.stringify(workReferences));
+  for (const workIsbns of [
+    [],
+    [...isbns, "4915512371"],
+    ["9784915512377"],
+    ["491551237x"],
+    ["4-915512-37-1"],
+    [" 4915512371"],
+  ])
+    assert.equal(accepts({ workIsbns }), false, JSON.stringify(workIsbns));
 });
 
 void test("old wish semantics cannot write, but old pending purchases can still be reconciled", () => {

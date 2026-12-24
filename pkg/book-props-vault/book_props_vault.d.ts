@@ -335,6 +335,11 @@ export interface Product {
      * Identifiers other than ISBNs, normalised before matching.
      */
     identifiers?: EditionIdentifier[];
+    /**
+     * Other publications of this work. Never add these codes to the product's edition.
+     */
+    workIsbns?: string[];
+    workReferences?: EditionIdentifier[];
     label?: string;
     details?: Details;
     /**
@@ -452,6 +457,11 @@ export interface LookupAnswer {
     record?: CatalogueRecord;
     previousIsbn?: string;
 }
+
+/**
+ * Independent observations behind the catalog's judgement, never stored on a book.
+ */
+export type MatchReason = "identifier" | "predecessor" | "workReference" | "selection" | "title" | "listingTitle" | "similarTitle" | "authors" | "partialAuthors" | "creatorImprint" | "publisher" | "sameDay" | "sameMonth" | "editionLabel" | "companion" | "reissue" | "inferredBook" | "inferredEdition" | "competingBooks" | "competingEditions";
 
 /**
  * One NDC number a record states, such as NDC10 `007.64`, with the edition it follows; no
@@ -671,6 +681,7 @@ export interface BooksRequest {
  * The catalog's judgement of a product, without any Vault I/O.
  */
 export interface Outcome {
+    reasons?: MatchReason[];
     ownership: Ownership;
     /**
      * Whether the edition identified by the product is wanted.

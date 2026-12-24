@@ -172,8 +172,19 @@ export class CatalogRules {
     { action, product, selection }: Operation,
     entries: readonly StoredBook[],
   ): CatalogRequest {
-    const { title, authors, isbns, identifiers, label, series, classification, ...details } =
-      product;
+    // 同じ本の別の商品の番号は照合の手掛かりにだけ渡し、版に書く`details`へ混ぜない。
+    const {
+      title,
+      authors,
+      isbns,
+      identifiers,
+      workReferences,
+      workIsbns,
+      label,
+      series,
+      classification,
+      ...details
+    } = product;
     return {
       action,
       product: {
@@ -181,6 +192,8 @@ export class CatalogRules {
         ...optionalField("authors", authors),
         ...optionalField("isbns", isbns),
         ...optionalField("identifiers", identifiers),
+        ...optionalField("workReferences", workReferences),
+        ...optionalField("workIsbns", workIsbns),
         ...optionalField("label", label),
         ...optionalField("series", series),
         ...optionalField("classification", classification),

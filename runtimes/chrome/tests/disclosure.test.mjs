@@ -41,8 +41,8 @@ void test("an install, or an update without consent, opens the disclosure", asyn
   });
 });
 
-for (const version of [1, 2, 3]) {
-  void test(`consent v${version} predates the product code disclosure and must be renewed once`, async () => {
+for (const version of [1, 2, 3, 4, 5]) {
+  void test(`consent v${version} predates the current edition disclosure and must be renewed once`, async () => {
     const { local } = install({ consent: { version, at: 1 } }, {});
     const consent = storedConsent();
     await withInstallEvents(consent, async (fire) => {

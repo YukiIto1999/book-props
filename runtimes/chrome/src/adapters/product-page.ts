@@ -19,7 +19,7 @@ function changesProduct(event: MutationRecord, parts: string): boolean {
     if (target?.localName === "script") {
       return event.oldValue === "application/ld+json" || target.matches(parts);
     }
-    if (target?.localName !== "link") return false;
+    if (target?.localName !== "link") return Boolean(target?.closest(parts));
     if (event.attributeName === "rel" && event.oldValue?.split(/\s+/).includes("canonical")) {
       return true;
     }

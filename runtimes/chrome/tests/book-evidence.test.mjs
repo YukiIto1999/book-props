@@ -1,8 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Codes } from "../../../libs/book-products/codes.ts";
-import { amazonBook, rakutenBook } from "../../../libs/book-products/evidence.ts";
-import { titleEvidence } from "../../../libs/book-products/page-text.ts";
+import { addedMaterial, amazonBook, rakutenBook } from "../../../libs/book-products/evidence.ts";
+import { titleEvidence, withoutImprint } from "../../../libs/book-products/page-text.ts";
+
+void test("only a stated addition identifies new content, not a change of format", () => {
+  assert.equal(addedMaterial("「文庫版あとがき」も追加収録 知人が…"), "あとがき追加収録");
+  assert.equal(addedMaterial("新章を追加収録しました。"), "新章追加収録");
+  for (const text of ["文庫化！", "解説を追加収録していません", "あとがきも収録"]) {
+    assert.equal(addedMaterial(text), undefined);
+  }
+});
 
 void test("presentation annotations neither hide a revision nor supply one", () => {
   for (const title of [
@@ -15,9 +23,48 @@ void test("presentation annotations neither hide a revision nor supply one", () 
     assert.equal(titleEvidence(title, "第3版"), undefined);
   }
   assert.deepEqual(titleEvidence("設計入門 (上)", "電子版"), { title: "設計入門 (上)" });
-  for (const title of ["設計入門［発展編］", "設計入門 新装合本版", "電子版の作り方"]) {
+  for (const title of ["設計入門［発展編］", "設計入門 合本版", "電子版の作り方"]) {
     assert.deepEqual(titleEvidence(title), { title });
   }
+});
+
+void test("a reissued omnibus states its edition, which a different stated edition contradicts", () => {
+  for (const title of ["設計入門 新装合本版", "設計入門（新装合本版）"]) {
+    assert.deepEqual(titleEvidence(title), { title: "設計入門", label: "新装合本版" });
+    assert.equal(titleEvidence(title, "新装版"), undefined);
+  }
+});
+
+void test("a closing 文庫 or 新書 imprint leaves the title only when the store files the book under it", () => {
+  const filed = ["社会と文化", "コミュニティ (本)", "ちくま学芸文庫", "講談社現代新書", "文庫"];
+  for (const title of [
+    "民俗のこころ (ちくま学芸文庫 タ-34-3)",
+    "民俗のこころ (ちくま学芸文庫)",
+    "民俗のこころ（ちくま学芸文庫　タ－３４－３）",
+    "民俗のこころ(ちくま学芸文庫)",
+  ]) {
+    assert.equal(withoutImprint(title, filed), "民俗のこころ");
+  }
+  assert.equal(withoutImprint("日本の民俗 (講談社現代新書)", filed), "日本の民俗");
+  for (const title of [
+    // A volume, another kind of bracket, an unfiled imprint, a category or format but no imprint.
+    "民俗のこころ (ちくま学芸文庫 3)",
+    "民俗のこころ (ちくま学芸文庫 上)",
+    "民俗のこころ【ちくま学芸文庫】",
+    "民俗のこころ［ちくま学芸文庫］",
+    "民俗のこころ (岩波文庫)",
+    "民俗のこころ (社会と文化)",
+    "民俗のこころ (文庫)",
+    // Nothing but the imprint, or an imprint that does not close the title.
+    "(ちくま学芸文庫)",
+    "民俗のこころ (ちくま学芸文庫) 上",
+  ]) {
+    assert.equal(withoutImprint(title, filed), title);
+  }
+  assert.equal(
+    withoutImprint("民俗のこころ (ちくま学芸文庫)", []),
+    "民俗のこころ (ちくま学芸文庫)",
+  );
 });
 
 // An Amazon page that says nothing about being a book; each test adds what its page shows.
@@ -27,6 +74,8 @@ const page = (facts) => ({
   bookDetails: false,
   bookCategory: false,
   description: "",
+  workAsins: [],
+  pagination: [],
   ...facts,
 });
 const asin = (value) => ({ kind: "amazonAsin", value });
@@ -121,6 +170,90 @@ void test("an ISBN row decides the book, and the ASIN the details name wins over
   assert.deepEqual(amazonBook(page({ asin: "not-an-asin", rows: [["ISBN-10", "4101010013"]] })), {
     isbns: ["4101010013"],
   });
+});
+
+void test("other formats and the print edition a Kindle book paginates by are references, not its codes", () => {
+  const kindle = (facts) => page({ asin: "B01GR77JZ8", bookDetails: true, ...facts });
+  const note = "印刷版（ISBN 4915512371）に基づく実際のページ番号が含まれています。";
+  assert.deepEqual(
+    amazonBook(
+      kindle({
+        workAsins: ["404070830X", "B01GR77JZ8", "B01M8PMPCK", "404070830X"],
+        pagination: [note, `<span>${note}</span>`],
+      }),
+    ),
+    {
+      isbns: [],
+      identifiers: [asin("B01GR77JZ8")],
+      workReferences: [asin("404070830X"), asin("B01M8PMPCK")],
+      workIsbns: ["4915512371"],
+    },
+  );
+  // An ASIN shaped like an ISBN-10 stays an ASIN, and a number needs the ISBN label to count.
+  assert.deepEqual(
+    amazonBook(kindle({ workAsins: ["4915512371"], pagination: ["印刷版（4040708302）に基づく"] })),
+    { isbns: [], identifiers: [asin("B01GR77JZ8")], workReferences: [asin("4915512371")] },
+  );
+  // A valid ISBN-13 is an EAN reference; wrong check digits, other lengths and eISBNs are not.
+  assert.deepEqual(
+    amazonBook(
+      kindle({
+        pagination: [
+          "Based on the print edition (ISBN-13: 978-4-480-51209-3).",
+          "印刷版（ＩＳＢＮ ９７８４４８０５１２０９４）",
+          "印刷版（ISBN 4915512372）",
+          "印刷版（ISBN 491551237）",
+          "eISBN 4915512371",
+        ],
+      }),
+    ),
+    { isbns: [], identifiers: [asin("B01GR77JZ8")], workReferences: [ean("9784480512093")] },
+  );
+  // The page's own numbers are never references, and nothing makes a non-book a book.
+  assert.deepEqual(
+    amazonBook(
+      page({
+        asin: "4480512098",
+        rows: [
+          ["ISBN-10", "4480512098"],
+          ["ISBN-13", "978-4480512093"],
+        ],
+        workAsins: ["4480512098"],
+        pagination: ["ISBN 4480512098", "ISBN 978-4480512093"],
+      }),
+    ),
+    { isbns: ["4480512098", "9784480512093"], identifiers: [asin("4480512098")] },
+  );
+  assert.equal(
+    amazonBook(page({ asin: "B09TSTMDCG", workAsins: ["404070830X"], pagination: [note] })),
+    undefined,
+  );
+});
+
+void test("each list of references stops at the 16 the wire accepts, keeping the page's first", () => {
+  const asins = Array.from(
+    { length: 20 },
+    (_, index) => `B0000000${String(index).padStart(2, "0")}`,
+  );
+  // Valid ISBN-10s 4-915512-NN-c for twenty titles.
+  const isbns = Array.from({ length: 20 }, (_, index) => {
+    const body = `4915512${String(index).padStart(2, "0")}`;
+    const sum = body
+      .split("")
+      .reduce((total, digit, position) => total + (10 - position) * Number(digit), 0);
+    const check = (11 - (sum % 11)) % 11;
+    return body + (check === 10 ? "X" : String(check));
+  });
+  const book = amazonBook(
+    page({
+      asin: "B01GR77JZ8",
+      bookDetails: true,
+      workAsins: asins,
+      pagination: isbns.map((isbn) => `印刷版（ISBN ${isbn}）`),
+    }),
+  );
+  assert.deepEqual(book?.workReferences, asins.slice(0, 16).map(asin));
+  assert.deepEqual(book?.workIsbns, isbns.slice(0, 16));
 });
 
 void test("JANs are kept only with a valid check digit, and numbers many products share are dropped", () => {

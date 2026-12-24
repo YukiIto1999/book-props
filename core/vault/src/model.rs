@@ -76,6 +76,13 @@ pub struct Product {
     #[serde(default)]
     #[tsify(optional)]
     pub(crate) identifiers: Vec<EditionIdentifier>,
+    /// Other publications of this work. Never add these codes to the product's edition.
+    #[serde(default)]
+    #[tsify(optional)]
+    pub(crate) work_isbns: Vec<String>,
+    #[serde(default)]
+    #[tsify(optional)]
+    pub(crate) work_references: Vec<EditionIdentifier>,
     #[tsify(optional)]
     pub(crate) label: Option<String>,
     #[serde(default)]
@@ -340,11 +347,40 @@ pub enum Decision {
     },
 }
 
+/// Independent observations behind the catalog's judgement, never stored on a book.
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Tsify)]
+#[serde(rename_all = "camelCase")]
+pub enum MatchReason {
+    Identifier,
+    Predecessor,
+    WorkReference,
+    Selection,
+    Title,
+    ListingTitle,
+    SimilarTitle,
+    Authors,
+    PartialAuthors,
+    CreatorImprint,
+    Publisher,
+    SameDay,
+    SameMonth,
+    EditionLabel,
+    Companion,
+    Reissue,
+    InferredBook,
+    InferredEdition,
+    CompetingBooks,
+    CompetingEditions,
+}
+
 /// The catalog's judgement of a product, without any Vault I/O.
 #[derive(Serialize, Tsify)]
 #[serde(rename_all = "camelCase")]
 #[tsify(missing_as_null)]
 pub struct Outcome {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[tsify(optional)]
+    pub(crate) reasons: Vec<MatchReason>,
     pub(crate) ownership: Ownership,
     /// Whether the edition identified by the product is wanted.
     pub(crate) wanted: bool,
@@ -366,6 +402,7 @@ pub struct Outcome {
 impl Outcome {
     pub(crate) fn undetermined(decision: Decision) -> Self {
         Self {
+            reasons: Vec::new(),
             ownership: Ownership::Undetermined,
             wanted: false,
             unknown_wish: false,

@@ -8,7 +8,7 @@ This policy covers the Book Props browser extension and the Book Props Obsidian 
 
 ### What the extension reads
 
-On supported product pages (Amazon.co.jp, Rakuten Books, VALUE BOOKS, and BOOKOFF Online), the extension checks the category and description to recognize books. It reads the book's title, authors, ISBN, JAN/EAN, Amazon ASIN, Japanese magazine and legacy book codes, edition label, publisher, publication date, and cover image address. It uses the page address to recognize supported pages and extract Amazon's ASIN. It sends the identifiers with the book details, not the page address or description. It does not read other pages, your browsing history, form input, or account information on these sites.
+On supported product pages (Amazon.co.jp, Rakuten Books, VALUE BOOKS, and BOOKOFF Online), the extension checks the category and description to recognize books and identify added content. It reads the book's title, authors, ISBN, JAN/EAN, Amazon ASIN, Japanese magazine and legacy book codes, edition label, publisher, publication date, and cover image address. When the page names other products of the same book, such as other formats, it also reads their ISBN, JAN/EAN, or ASIN; these help identify the book and edition and are never saved as its numbers. It uses the page address to recognize supported pages and extract Amazon's ASIN. It sends the identifiers with the book details, not the page address or description. It does not read other pages, your browsing history, form input, or account information on these sites.
 
 ### Where the data goes
 
@@ -49,7 +49,7 @@ Report questions or concerns as an issue at <https://github.com/YukiIto1999/book
 
 ### 拡張が読み取るもの
 
-対応サイト（Amazon.co.jp、楽天ブックス、バリューブックス、BOOKOFF オンライン）の商品ページで、書籍かどうかを見分けるために商品の分類や説明を確認する。書籍の場合は書名、著者、ISBN、JAN・EAN、Amazon の ASIN、雑誌コード、旧書籍コード、版の表記、出版社、発行日、表紙画像のアドレスを読み取る。ページのアドレスは、対応ページの判定と Amazon の ASIN の取得に使う。書誌と一緒に識別子を送るが、ページのアドレス自体や説明文は送らない。それ以外のページ、閲覧履歴、フォームの入力、これらのサイトのアカウント情報は読み取らない。
+対応サイト（Amazon.co.jp、楽天ブックス、バリューブックス、BOOKOFF オンライン）の商品ページで、書籍かどうかや追加収録の有無を確かめるために商品の分類や説明を確認する。書籍の場合は書名、著者、ISBN、JAN・EAN、Amazon の ASIN、雑誌コード、旧書籍コード、版の表記、出版社、発行日、表紙画像のアドレスを読み取る。ページが同じ本の別の商品（別の形式など）を示していれば、その ISBN、JAN・EAN、ASIN も読み取る。これらは本と版を照合するために使い、その本の番号としては保存しない。ページのアドレスは、対応ページの判定と Amazon の ASIN の取得に使う。書誌と一緒に識別子を送るが、ページのアドレス自体や説明文は送らない。それ以外のページ、閲覧履歴、フォームの入力、これらのサイトのアカウント情報は読み取らない。
 
 ### データの送り先
 

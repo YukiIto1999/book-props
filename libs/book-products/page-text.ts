@@ -1,14 +1,15 @@
-import type { BookCodes } from "./codes.ts";
+import type { BookCodes, WorkReferences } from "./codes.ts";
 
 // A recognized book has a title, but may have neither authors nor numbers.
-export type ProductEvidence = BookCodes & {
-  title: string;
-  label?: string;
-  authors: string[];
-  publisher?: string;
-  publishedOn?: string;
-  cover?: string;
-};
+export type ProductEvidence = BookCodes &
+  WorkReferences & {
+    title: string;
+    label?: string;
+    authors: string[];
+    publisher?: string;
+    publishedOn?: string;
+    cover?: string;
+  };
 
 export function clean(text?: string | null): string | undefined {
   return (
@@ -91,7 +92,7 @@ const presentationNote = new RegExp(
 const presentationOnly = new RegExp(`^(?:${presentation})$`, "u");
 
 const editionWord =
-  "改訂新版|増補改訂版|改訂増補版|新装改訂版|新装版|改訂版|増補版|新版|初版|(?:改訂)?第?[０-９0-9一二三四五六七八九十]+版";
+  "改訂新版|増補改訂版|改訂増補版|新装改訂版|新装合本版|新装版|改訂版|増補版|新版|初版|(?:改訂)?第?[０-９0-9一二三四五六七八九十]+版";
 const editionInTitle = new RegExp(
   `(?<!\\S)(${editionWord})(?!\\S)|[（(［\\[【〔](${editionWord})[）)］\\]】〕]`,
   "gu",
@@ -134,4 +135,26 @@ export function titleEvidence(
   if (conflict) return undefined;
   const title = stripped === input ? input : clean(stripped);
   return title ? { title, ...optionalField("label", label) } : undefined;
+}
+
+// A catalog number within an imprint, as in `タ-34-3`; a bare volume number is not one.
+const catalogNumber =
+  "[\\p{Script=Katakana}\\p{Script=Hiragana}A-Za-zＡ-Ｚａ-ｚ]{1,3}[-‐－]?[0-9０-９]+(?:[-‐－][0-9０-９]+)*";
+const imprintNote = new RegExp(
+  `^(.*?\\S)\\s*[(（]([^()（）]+?)(?:\\s+${catalogNumber})?[)）]$`,
+  "u",
+);
+
+/**
+ * The title without a closing imprint such as `(ちくま学芸文庫 タ-34-3)`, which names a series of
+ * 文庫 or 新書 rather than the work. Only an imprint the store itself files the product under counts.
+ */
+export function withoutImprint(title: string, imprints: readonly string[]): string {
+  const [, work, imprint = ""] = imprintNote.exec(title) ?? [];
+  const label = imprint.normalize("NFKC").trim();
+  return work &&
+    /^.+(?:文庫|新書)$/u.test(label) &&
+    imprints.some((filed) => filed.normalize("NFKC") === label)
+    ? work
+    : title;
 }

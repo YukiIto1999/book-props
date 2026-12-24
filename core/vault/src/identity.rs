@@ -26,7 +26,8 @@ pub(crate) fn normalized(text: &str) -> String {
 }
 
 /// The words of a title that only name an edition, as the requirements count editions of one book.
-const EDITION_WORDS: [&str; 8] = [
+const EDITION_WORDS: &[&str] = &[
+    "新装合本版",
     "新版",
     "改訂版",
     "改訂新版",
@@ -83,14 +84,31 @@ fn title_characters(text: &str) -> impl Iterator<Item = char> {
         })
 }
 
-/// Keep word boundaries so a store listing can surround, but not truncate, a title.
-pub(crate) fn listing_words(text: &str) -> String {
+/// An ASIN can accompany a listing with a brand and model around the title. This
+/// affects candidate suggestions only, never the title key or the edition.
+pub(crate) fn listing_words<'a>(
+    text: &str,
+    mut identifiers: impl Iterator<Item = &'a EditionIdentifier>,
+) -> Option<String> {
+    if !identifiers.any(|id| id.kind == IdentifierKind::AmazonAsin) {
+        return None;
+    }
     let mut words = String::with_capacity(text.len());
     for (word, _) in title_parts(&tidy_title(text)) {
-        words.extend(title_characters(word));
+        for ch in title_characters(word) {
+            // A brand, a quoted title and a model number can touch. Keep the delimiters
+            // as tokens: parentheses inside a title, e.g. (上), must still match literally.
+            if "()[]{}【】〔〕「」『』〈〉《》“”‘’\"|/、,;:".contains(ch) {
+                words.push(' ');
+                words.push(ch);
+                words.push(' ');
+            } else {
+                words.push(ch);
+            }
+        }
         words.push(' ');
     }
-    words
+    Some(words)
 }
 
 /// The key a title names its book by: the title in the stored spelling without width, case, or
@@ -99,7 +117,16 @@ pub(crate) fn listing_words(text: &str) -> String {
 /// edition into it; every other word, such as a volume `(上)` or a sister book's `[発展編]`, still
 /// tells books apart.
 pub(crate) fn title_key(text: &str) -> String {
-    title_parts(&tidy_title(text))
+    let tidied = tidy_title(text);
+    // Paired waves around a subtitle delimit it; an internal wave in a range is significant.
+    let stem = tidied.strip_suffix(['～', '〜', '~']).and_then(|s| {
+        let (main, subtitle) = s.rsplit_once(['～', '〜', '~'])?;
+        (!main.trim().is_empty() && main.ends_with(' ') && !subtitle.is_empty())
+            .then_some((main, subtitle))
+    });
+    let (main, subtitle) = stem.unwrap_or((&tidied, ""));
+    title_parts(main)
+        .chain(title_parts(subtitle))
         .flat_map(|(word, _)| title_characters(word))
         .collect()
 }
@@ -118,19 +145,27 @@ pub(crate) fn same_authors(
     stored: (&[String], &[AuthorRole]),
     source: (&[String], &[AuthorRole]),
 ) -> bool {
-    author_keys(&writers(stored)) == author_keys(&writers(source))
+    writer_keys(stored.0, stored.1) == writer_keys(source.0, source.1)
 }
 
-fn writers((names, roles): (&[String], &[AuthorRole])) -> Vec<String> {
-    names
-        .iter()
-        .filter(|name| {
-            !roles
-                .iter()
-                .any(|role| role.name == **name && supporting(&role.role))
-        })
-        .cloned()
-        .collect()
+pub(crate) fn writer_keys(names: &[String], roles: &[AuthorRole]) -> Vec<String> {
+    if roles.is_empty() {
+        return author_keys(names);
+    }
+    author_keys(&writers(names, roles).cloned().collect::<Vec<_>>())
+}
+
+fn writers<'a>(names: &'a [String], roles: &'a [AuthorRole]) -> impl Iterator<Item = &'a String> {
+    names.iter().filter(|name| {
+        !roles
+            .iter()
+            .any(|role| role.name == **name && supporting(&role.role))
+    })
+}
+
+/// A contributor excluded from author comparison cannot establish authorship on their own.
+pub(crate) fn has_author(names: &[String], roles: &[AuthorRole]) -> bool {
+    writers(names, roles).any(|name| !name.trim().is_empty())
 }
 
 /// Canonical ISBN-13s of the inputs without duplicates, or the first input that is not an ISBN.
@@ -335,15 +370,10 @@ pub(crate) fn identity_keys<'a>(
         .chain(identifiers.iter().filter_map(identifier_key))
 }
 
-/// Whether the ISBNs or identifiers hold a printed code: an ISBN, an EAN, or an ASIN that is an
-/// ISBN-10. Another ASIN may name a digital edition of the same printing.
-pub(crate) fn printed_code(isbns: &[String], identifiers: &[EditionIdentifier]) -> bool {
-    !isbns.is_empty()
-        || identifiers.iter().any(|identifier| match identifier.kind {
-            IdentifierKind::Ean => true,
-            IdentifierKind::AmazonAsin => isbn13(&identifier.value).is_some(),
-            IdentifierKind::Magazine | IdentifierKind::LegacyBook => false,
-        })
+/// Only for validated identity keys: ISBN-10 has already been widened, and
+/// every 13-digit key has a valid check digit, regardless of its source.
+pub(crate) fn is_isbn_key(key: &str) -> bool {
+    key.len() == 13 && (key.starts_with("978") || key.starts_with("979"))
 }
 
 /// The product's identifiers a written edition takes: those it lacks, without an EAN that only
@@ -404,12 +434,22 @@ pub(crate) fn edition_number(label: &str) -> Option<u32> {
 }
 
 pub(crate) fn same_label(left: &str, right: &str) -> bool {
-    left == right || edition_number(left).is_some_and(|n| edition_number(right) == Some(n))
+    // A Japanese listing may omit the language qualifier. Preserve every
+    // other qualifier, including other languages and special editions.
+    let number = |s: &str| edition_number(s.strip_suffix(" 日本語版").unwrap_or(s));
+    left == right || number(left).is_some_and(|n| number(right) == Some(n))
 }
 
 /// Whether a label names an edition after the first: a number above one, or a word such as `新版`.
 pub(crate) fn names_revision(label: &str) -> bool {
-    edition_number(label).is_some_and(|number| number > 1)
+    // A publication year qualifies a revision; it does not number it.
+    let label = label
+        .strip_suffix("年)")
+        .and_then(|s| s.rsplit_once('('))
+        .filter(|(_, year)| year.len() == 4 && year.bytes().all(|b| b.is_ascii_digit()))
+        .map_or(label, |(name, _)| name.trim_end());
+    label.ends_with("追加収録")
+        || edition_number(label).is_some_and(|number| number > 1)
         || matches!(
             label,
             "新版" | "改訂新版" | "改訂版" | "増補改訂版" | "改訂増補版" | "増補版" | "新装改訂版"
@@ -422,8 +462,8 @@ pub(crate) fn distinct_editions(left: &str, right: &str) -> bool {
     let first = edition_number(left);
     let second = edition_number(right);
     matches!((first, second), (Some(a), Some(b)) if a != b)
-        || first == Some(1) && names_revision(right)
-        || second == Some(1) && names_revision(left)
+        || (first == Some(1) || left == "改訂前") && names_revision(right)
+        || (second == Some(1) || right == "改訂前") && names_revision(left)
 }
 
 #[cfg(test)]

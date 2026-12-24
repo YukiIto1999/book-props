@@ -9,6 +9,13 @@ export type EditionIdentifier = {
 /** What a page's numbers say about its book: ISBNs as read, and other identifiers in canonical form. */
 export type BookCodes = { isbns: string[]; identifiers?: EditionIdentifier[] };
 
+/**
+ * Numbers a page explicitly gives for other editions of the same work. They corroborate a match
+ * with a book already owned, but never name the page's own edition.
+ * `workReferences` holds ASINs and canonical ISBN-13s as EANs; `workIsbns` holds ISBN-10s.
+ */
+export type WorkReferences = { workReferences?: EditionIdentifier[]; workIsbns?: string[] };
+
 function digitsOf(text: string): string {
   return text.replace(/\D/g, "");
 }
@@ -19,6 +26,62 @@ function hasGtinCheck(digits: string): boolean {
     sum += Number(digits[index]) * weight;
   }
   return (10 - (sum % 10)) % 10 === Number(digits.at(-1));
+}
+
+function hasIsbn10Check(isbn: string): boolean {
+  let sum = 0;
+  for (let index = 0; index < 10; index++) {
+    sum += (10 - index) * (isbn[index] === "X" ? 10 : Number(isbn[index]));
+  }
+  return sum % 11 === 0;
+}
+
+// An ISBN the text labels as one, as in `印刷版（ISBN 4915512371）` or `ISBN-13: 978-4-…`.
+const labeledIsbn = /(?<![A-Z])ISBN(?:-?1[03])?[\s:]*(\d[\d-]{8,15}[\dX])(?![\dX-])/giu;
+
+function labeledIsbns(texts: readonly string[]): string[] {
+  return texts.flatMap((text) =>
+    [...text.normalize("NFKC").matchAll(labeledIsbn)].map(([, written = ""]) =>
+      written.replace(/-/g, "").toUpperCase(),
+    ),
+  );
+}
+
+/** The most references of each kind the wire accepts for one product. */
+const referenceLimit = 16;
+
+/**
+ * The page's references to the same work apart from its own numbers, each kept once in page order,
+ * up to the first `referenceLimit` of each list.
+ * An ASIN stays an ASIN and an ISBN-10 an ISBN-10; neither is converted into the other.
+ */
+export function workReferences(
+  own: BookCodes,
+  asins: readonly string[],
+  texts: readonly string[],
+): WorkReferences {
+  const ownIdentifiers = new Set(own.identifiers?.map(({ kind, value }) => `${kind}:${value}`));
+  const references = new Map<string, EditionIdentifier>();
+  const isbns = new Set<string>();
+  const refer = (kind: "amazonAsin" | "ean", value: string) => {
+    const key = `${kind}:${value}`;
+    if (!ownIdentifiers.has(key) && references.size < referenceLimit) {
+      references.set(key, { kind, value });
+    }
+  };
+  for (const value of asins) if (/^[0-9A-Z]{10}$/.test(value)) refer("amazonAsin", value);
+  for (const isbn of labeledIsbns(texts)) {
+    if (own.isbns.includes(isbn)) continue;
+    if (/^97[89]\d{10}$/.test(isbn)) {
+      if (hasGtinCheck(isbn)) refer("ean", isbn);
+    } else if (/^\d{9}[\dX]$/.test(isbn) && hasIsbn10Check(isbn) && isbns.size < referenceLimit) {
+      isbns.add(isbn);
+    }
+  }
+  return {
+    ...(references.size ? { workReferences: [...references.values()] } : {}),
+    ...(isbns.size ? { workIsbns: [...isbns] } : {}),
+  };
 }
 
 // Restricted in-store numbers (prefix 2) and Japan's second book barcode (191 or 192, price and

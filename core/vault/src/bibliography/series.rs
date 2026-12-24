@@ -51,8 +51,13 @@ pub(crate) fn before_known_series<'a>(title: &'a str, series: &str) -> Option<&'
         let (before, suffix) = text.split_at_checked(text.len().checked_sub(series.len())?)?;
         (before.strip_suffix(' ')?, suffix)
     };
-    (!before.is_empty() && !before.ends_with(" :") && suffix.eq_ignore_ascii_case(series))
-        .then_some(before)
+    // A catalogue separates the series name and its call number with a semicolon.
+    // The listing may omit the call number, but a different number must never match.
+    let same = suffix.eq_ignore_ascii_case(series)
+        || series
+            .split_once(';')
+            .is_some_and(|(base, _)| suffix.eq_ignore_ascii_case(name(base.trim_end())));
+    (!before.is_empty() && !before.ends_with(" :") && same).then_some(before)
 }
 
 /// The title without a trailing `(series)` when the parenthesis names one of the series a source

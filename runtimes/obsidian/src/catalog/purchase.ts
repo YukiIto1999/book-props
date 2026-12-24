@@ -85,6 +85,11 @@ export async function inputHash(input: Operation): Promise<string> {
   if (input.product.classification !== undefined) stable.push(input.product.classification);
   if (input.product.identifiers?.length)
     stable.push(input.product.identifiers.map(({ kind, value }) => [kind, value]));
+  // 名前を付けて足し、版の識別子だけを送った購入と同じ指紋にならないようにする。
+  const { workReferences, workIsbns } = input.product;
+  if (workReferences?.length)
+    stable.push({ workReferences: workReferences.map(({ kind, value }) => [kind, value]) });
+  if (workIsbns?.length) stable.push({ workIsbns });
   return sha256Hex(JSON.stringify(stable));
 }
 

@@ -20,6 +20,14 @@ const editionIdentifier = z.strictObject({
   value: z.string().min(1).max(40),
 });
 export type EditionIdentifier = z.output<typeof editionIdentifier>;
+// Numbers a page gives for other products of the same work, such as other formats. They help find
+// the book but never name the edition at hand, so they are neither the product's identifiers nor
+// saved as an edition's. An ISBN-13 travels as an EAN; an ISBN-10 has no EAN form and goes in `workIsbns`.
+const workReference = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("ean"), value: z.string().regex(/^\d{13}$/) }),
+  z.strictObject({ kind: z.literal("amazonAsin"), value: z.string().regex(/^[0-9A-Z]{10}$/) }),
+]);
+const workIsbn = z.string().regex(/^\d{9}[\dX]$/);
 
 // An absent field has no key, so the inferred type matches the extension's and the plugin's own records.
 export const product = z.strictObject({
@@ -27,6 +35,8 @@ export const product = z.strictObject({
   authors: z.array(text).max(24).exactOptional(),
   isbns: z.array(z.string().min(1).max(40)).max(12).exactOptional(),
   identifiers: z.array(editionIdentifier).max(24).exactOptional(),
+  workReferences: z.array(workReference).min(1).max(16).exactOptional(),
+  workIsbns: z.array(workIsbn).min(1).max(16).exactOptional(),
   label: text.exactOptional(),
   publisher: text.exactOptional(),
   publishedOn: text.exactOptional(),

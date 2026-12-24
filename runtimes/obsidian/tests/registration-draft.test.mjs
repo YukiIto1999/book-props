@@ -105,6 +105,37 @@ void test("ISBN以外の識別子は入力欄の値だけを使い、消した�
   assert.equal(elsewhere.cover, undefined);
 });
 
+void test("同じ本の別の商品の番号は、本や版を名指す入力を一つでも直すと引き継がない", () => {
+  const { catalog } = scope();
+  const workReferences = [{ kind: "amazonAsin", value: "B0D1KINDLE" }];
+  const workIsbns = ["4915512371"];
+  const page = { ...fetched, identifiers: codes, workReferences, workIsbns };
+  const values = inputValues(page);
+  const kept = draftProduct(page, values, codes, catalog);
+  assert.deepEqual(kept.workReferences, workReferences);
+  assert.deepEqual(kept.workIsbns, workIsbns);
+  // 出版社は版を名指さないので、直しても番号を保つ。前後の空白だけの違いも直したことにしない。
+  for (const draft of [
+    draftProduct(page, { ...values, publisher: "新潮社" }, codes, catalog),
+    draftProduct(page, { ...values, title: ` ${values.title} ` }, codes, catalog),
+  ])
+    assert.deepEqual(draft.workIsbns, workIsbns);
+  for (const draft of [
+    draftProduct(page, { ...values, title: `${values.title} 上` }, codes, catalog),
+    draftProduct(page, { ...values, authors: "別の 著者" }, codes, catalog),
+    draftProduct(page, { ...values, label: "第3版" }, codes, catalog),
+    // 同じ本のISBN-10に書き換えても、取得元の商品を名指したままとはしない。
+    draftProduct(page, { ...values, isbns: "0-306-40615-2" }, codes, catalog),
+    draftProduct(page, values, [codes[1]], catalog),
+    draftProduct(page, values, [...codes, { kind: "ean", value: "4580281270560" }], catalog),
+  ]) {
+    assert.equal(Object.hasOwn(draft, "workReferences"), false);
+    assert.equal(Object.hasOwn(draft, "workIsbns"), false);
+  }
+  // 書き換えた入力でも取得元の版を名指したままなら、表紙などは引き継ぐ。
+  assert.equal(draftProduct(page, values, [codes[1]], catalog).cover, fetched.cover);
+});
+
 void test("商品ページの識別子を残して購入すると、新しい版にISBNと別に記録する", async () => {
   const notes = await purchase(undefined, {}, codes);
   const [raw] = notes.values();

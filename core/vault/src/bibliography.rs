@@ -60,6 +60,8 @@ impl Product {
             authors: people.iter().map(|person| person.name.clone()).collect(),
             isbns: self.isbns.clone(),
             identifiers: self.identifiers.clone(),
+            work_isbns: self.work_isbns.clone(),
+            work_references: self.work_references.clone(),
             label,
             details: Details {
                 publisher: present(self.details.publisher.as_deref()),
@@ -248,6 +250,8 @@ mod tests {
             authors: texts(&["島田 浩二（翻訳）", "トレバ-・フォシェ"]),
             isbns: texts(&["9784062880046"]),
             identifiers: Vec::new(),
+            work_isbns: Vec::new(),
+            work_references: Vec::new(),
             label: Some("　".to_owned()),
             details: Details {
                 publisher: Some("オライリー・ジャパン ".to_owned()),

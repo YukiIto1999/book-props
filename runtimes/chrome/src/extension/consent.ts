@@ -4,8 +4,10 @@
  * 2: the disclosure names the identifiers sent with a purchase.
  * 3: the disclosure names the plugin's ISBN lookups, including optional edition links.
  * 4: the disclosure names the product codes read besides ISBNs: JAN/EAN, ASIN, magazine and old book codes.
+ * 5: the disclosure names the numbers a page gives for other products of the same book, such as other formats.
+ * 6: descriptions can identify added material, and references can help identify the edition.
  */
-export const consentVersion = 4;
+export const consentVersion = 6;
 /** The user's agreement to the disclosure of `version`, given at `at` (epoch milliseconds). */
 export type ConsentRecord = { version: number; at: number };
 /** Keeps the agreement on this browser profile. */

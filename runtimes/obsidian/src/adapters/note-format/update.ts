@@ -1,24 +1,48 @@
+import type { EditionIdentifier } from "@book-props/vault-contract";
 import type { AppliedPurchase, BookRecord, BookUpdate, EditionRecord } from "./book-record.ts";
 import {
   appendRows,
+  dropPair,
   editableRange,
   fieldEdits,
+  holdsStaleAlternates,
   replace,
+  storeAlternate,
   storeEdition,
   storePurchase,
   type Edit,
 } from "./edit.ts";
 import { classificationEdits, type SectionRule } from "./classification.ts";
 import { BookNoteError } from "./error.ts";
-import { checkPurchase, map, type ParsedNote } from "./parse.ts";
+import { checkPurchase, type ParsedNote } from "./parse.ts";
+import { map } from "./values.ts";
 
-function supplement(stored: string | undefined, requested: string | undefined): string | undefined {
+function supplement<T>(stored: T | undefined, requested: T | undefined): T | undefined {
   return stored === undefined ? requested : undefined;
 }
 
+function sameIdentifiers(
+  left: readonly EditionIdentifier[] | undefined,
+  right: readonly EditionIdentifier[] | undefined,
+): boolean {
+  const keys = (list: readonly EditionIdentifier[] | undefined) =>
+    (list ?? []).map(({ kind, value }) => `${kind}:${value}`);
+  return keys(left).join("\n") === keys(right).join("\n");
+}
+
+function mergeAlternates(target: EditionRecord, requested: EditionRecord) {
+  const kept = target.alternates ?? [];
+  const extra = requested.alternates?.filter(
+    ({ isbn }) => requested.isbns.includes(isbn) && !kept.some((entry) => entry.isbn === isbn),
+  );
+  return extra?.length ? [...kept, ...extra] : undefined;
+}
+
 /**
- * 登録済みの版は所持と購入希望を変え、ISBNと識別子の追加と空欄の補完をする。利用者が書いた書誌は
- * 上書きしない。
+ * 登録済みの版は所持と購入希望を変え、ISBNと識別子の追加と空欄の補完をする。同じ本の別の商品の番号は
+ * coreが合わせて渡した一覧に置き換え、一覧がなければ項目ごと取り除く。利用者が書いた書誌は上書き
+ * しない。ISBNごとの別の表記は、表記のないISBNの分だけ足す。ISBNを足すときは、版のISBNから外した
+ * ISBNの古い表記がよみがえらないよう、読んだ表記だけに書き直す。
  */
 function editionEdits({ header, editions, book }: ParsedNote, requested: EditionRecord): Edit[] {
   const index = book.editions.findIndex(({ id }) => id === requested.id);
@@ -31,10 +55,16 @@ function editionEdits({ header, editions, book }: ParsedNote, requested: Edition
   const series = (requested.series ?? []).filter(
     ({ isbn }) => !stated.some((entry) => entry.isbn === isbn),
   );
+  const stale = additions.length > 0 && holdsStaleAlternates(node, target);
+  const alternates = mergeAlternates(target, requested) ?? (stale ? target.alternates : undefined);
   const known = target.identifiers ?? [];
   const identifiers = (requested.identifiers ?? []).filter(
     ({ kind, value }) => !known.some((entry) => entry.kind === kind && entry.value === value),
   );
+  const replaced = !sameIdentifiers(target.workReferences, requested.workReferences);
+  const references = requested.workReferences?.length
+    ? requested.workReferences.map(({ kind, value }) => ({ kind, value }))
+    : undefined;
   const fields = {
     owned: requested.owned !== target.owned ? requested.owned : undefined,
     wanted: wanted !== (target.wanted ?? false) ? wanted : undefined,
@@ -44,15 +74,26 @@ function editionEdits({ header, editions, book }: ParsedNote, requested: Edition
       : undefined,
     label: supplement(target.label, requested.label),
     publisher: supplement(target.publisher, requested.publisher),
+    issuers: supplement(target.issuers, requested.issuers?.length ? requested.issuers : undefined),
     "published-on": supplement(target.publishedOn, requested.publishedOn),
+    "published-month": supplement(target.publishedMonth, requested.publishedMonth),
+    "work-references": replaced ? references : undefined,
     cover: supplement(target.cover, requested.cover),
     "purchased-on": supplement(target.purchasedOn, requested.purchasedOn),
     "purchased-from": supplement(target.purchasedFrom, requested.purchasedFrom),
     series: series.length
       ? [...stated, ...series].map(({ isbn, name }) => ({ isbn, name }))
       : undefined,
+    alternates: alternates?.map(storeAlternate),
   };
-  return fieldEdits(header, node, fields, { appendIsbnAliases: true });
+  const edits = fieldEdits(header, node, fields, { appendIsbnAliases: true });
+  if (stale && !alternates) {
+    edits.push(dropPair(header, node, "alternates"));
+  }
+  if (!replaced || references) return edits;
+  return node.has("work-references")
+    ? [...edits, dropPair(header, node, "work-references")]
+    : edits;
 }
 
 function receiptEdit({ header, purchases, book }: ParsedNote, receipt: AppliedPurchase): Edit {
@@ -90,7 +131,7 @@ export function updateEdits(note: ParsedNote, input: BookUpdate, rules: SectionR
   return edits;
 }
 
-/** 指定した版の所持、購入希望、ISBN、識別子が保存されたか。 */
+/** 指定した版の所持、購入希望、ISBN、識別子と、同じ本の別の商品の番号の一覧が保存されたか。 */
 export function confirmsEdition(saved: EditionRecord, edition: EditionRecord): boolean {
   return (
     saved.id === edition.id &&
@@ -99,6 +140,12 @@ export function confirmsEdition(saved: EditionRecord, edition: EditionRecord): b
     edition.isbns.every((isbn) => saved.isbns.includes(isbn)) &&
     (edition.identifiers ?? []).every(({ kind, value }) =>
       (saved.identifiers ?? []).some((entry) => entry.kind === kind && entry.value === value),
+    ) &&
+    sameIdentifiers(saved.workReferences, edition.workReferences) &&
+    (edition.alternates ?? []).every(
+      ({ isbn }) =>
+        !saved.isbns.includes(isbn) ||
+        (saved.alternates ?? []).some((entry) => entry.isbn === isbn),
     )
   );
 }

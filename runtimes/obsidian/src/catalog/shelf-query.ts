@@ -17,7 +17,8 @@ import type {
   ShelfView,
 } from "../core/catalog-core.ts";
 import { optionalField } from "../shared/optional-field.ts";
-import { catalogEdition, catalogField } from "./rules.ts";
+import { catalogEdition } from "./edition.ts";
+import { catalogField } from "./rules.ts";
 
 export type ShelfEntry = Readonly<{ path: string; book: BookRecord }>;
 export type Bounds = { key: FieldKey; from: string; through: string };

@@ -1,4 +1,4 @@
-//! Linking a product without any identifier to a stored book, on inspection only.
+//! Reading a listing without a matching identifier, on inspection only.
 //!
 //! Compare the work before comparing editions. A conflicting volume, part or writer cannot be
 //! outweighed by a publisher or a date shared across a series. Rank the remaining books using
@@ -6,21 +6,21 @@
 //! Only corroborated, unambiguous matches can name a book. Nothing here authorizes a write.
 
 mod credits;
-mod forms;
 mod listing;
 mod publication;
-mod text;
 mod title;
 
+use super::publisher::{Imprint, imprint, joint_imprint};
+use super::text;
 use credits::Credit;
 use listing::Page;
-use publication::{Imprint, When, imprint, joint_imprint, labels_conflict, when};
+use publication::{When, labels_conflict, when};
 use text::{folded, format, ordinal, same_statement, spelled};
 use title::{Overlap, Title, TitleSignals};
 
-use super::{EditionMatch, Evidence, creates_book, unarchived_ids};
-use crate::identity::names_revision;
-use crate::model::{Action, Book, Decision, Edition, MatchReason as R, Product};
+use super::{EditionMatch, Evidence, main_heading, unarchived_ids};
+use crate::identity::{distinct_editions, is_isbn_key, names_revision, normalized};
+use crate::model::{Book, Decision, Edition, MatchReason as R, Product};
 
 /// Five-fold validation grouped by heading. Scores below OFFER do not compete;
 /// a strong match must also lead the best reading of every other work.
@@ -30,12 +30,33 @@ const MARGIN: f64 = 1.0;
 /// The points an edition needs to be named, and its lead over the next edition.
 const EDITION: i32 = 2;
 
-/// Whether the product carries no code of its own or of its work.
-pub(super) fn applies(product: &Product) -> bool {
-    product.isbns.is_empty()
-        && product.identifiers.is_empty()
-        && product.work_isbns.is_empty()
-        && product.work_references.is_empty()
+impl Title {
+    fn of(product: &Product) -> Self {
+        Self::new(
+            &main_heading(&product.title),
+            product.volume.as_deref(),
+            product.part_title.as_deref(),
+        )
+    }
+}
+
+/// Reuse the volume, year and part parser, not the candidate score, for
+/// explicit references. Credits alone cannot corroborate a format link.
+pub(super) fn supports_reference(product: &Product, book: &Book, repeated: bool) -> bool {
+    let listing = Title::of(product);
+    let stored = Title::new(
+        &main_heading(&book.title),
+        book.volume.as_deref(),
+        book.part_title.as_deref(),
+    );
+    listing.supports_reference(&stored, repeated)
+        && !matches!(
+            credits::credit(
+                &credits::names(&product.authors, &product.roles),
+                &credits::names(&book.authors, &book.author_roles),
+            ),
+            Credit::Conflict
+        )
 }
 
 /// What the product and one stored book share, field by field.
@@ -47,11 +68,16 @@ struct Signals {
     manual: bool,
     /// No active edition can have the product's revision or language.
     different_edition: bool,
+    /// The maker appears alongside the heading, not in a separate publisher field.
+    maker: bool,
+    /// Only supporting roles are listed or the matched name is a supporting credit.
+    supporting: bool,
     credit: Credit,
+    collective_heading: bool,
     joint: bool,
     imprint: Imprint,
     when: When,
-    /// The product states the edition number this edition, or the title of its book, states.
+    /// Both edition statements agree, including an explicit name with no number.
     numbered: bool,
 }
 
@@ -60,19 +86,128 @@ struct Candidate<'a> {
     book: &'a Book,
     signals: Signals,
     score: f64,
+    /// A warning can offer a choice, but never win by score.
+    warning: bool,
+}
+
+impl<'a> Candidate<'a> {
+    fn consider(book: &'a Book, signals: Signals) -> Option<Self> {
+        let score = signals.score();
+        let warning = signals.warning();
+        if score < OFFER && !warning {
+            return None;
+        }
+        Some(Self {
+            book,
+            signals,
+            score,
+            warning: warning || signals.imprint == Imprint::Different && !signals.credit.shared(),
+        })
+    }
+
+    fn rank(&self, other: &Self) -> std::cmp::Ordering {
+        other
+            .warning
+            .cmp(&self.warning)
+            .then_with(|| self.score.total_cmp(&other.score))
+    }
+
+    fn better(self, other: Self) -> Self {
+        if other.rank(&self).is_gt() {
+            other
+        } else {
+            self
+        }
+    }
+
+    /// A missing byline is not a shared credit. For a fully anonymous, uncoded
+    /// publication check the *one* active edition before even the label shortcut.
+    fn corroborated(&self, page: &Page<'_>, unique: bool) -> bool {
+        let facts = &self.signals;
+        if facts.supporting {
+            return facts.credit.shared() && (facts.numbered || facts.imprint == Imprint::Same);
+        }
+        if !matches!(facts.credit, Credit::Missing | Credit::Anonymous) {
+            return true;
+        }
+        if facts.imprint != Imprint::Same && !facts.when.dated() && !facts.numbered {
+            return false;
+        }
+        if facts.credit != Credit::Anonymous {
+            return true;
+        }
+        let mut editions = self
+            .book
+            .editions
+            .iter()
+            .filter(|e| e.archived_at.is_none());
+        if editions.clone().any(|e| e.keys().next().is_some()) {
+            return true;
+        }
+        let Some(edition) = editions.next() else {
+            return false;
+        };
+        if !unique || editions.next().is_some() {
+            return false;
+        }
+        // The maker printed in a game listing corroborates the work, not its edition.
+        if facts.maker && facts.title.heading {
+            return true;
+        }
+        let label = edition.label.as_deref().map(folded);
+        let publisher = imprint(&page.imprints, edition);
+        facts.title.exact
+            && publisher != Imprint::Different
+            && page
+                .date
+                .as_deref()
+                .zip(edition.details.publication_date())
+                .is_none_or(|(a, b)| a == b || (a.len() == 7 || b.len() == 7) && a[..7] == b[..7])
+            && match (page.label.as_deref(), label.as_deref()) {
+                (None, None) => publisher == Imprint::Same,
+                (Some(a), Some(b)) => crate::identity::same_label(a, b),
+                _ => false,
+            }
+    }
+}
+
+/// Facts from the winning reading that an edition can rely on, independent of its explanation.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct Basis {
+    exact: bool,
+    listing: bool,
+    maker: bool,
+    credit: Credit,
+}
+
+impl Basis {
+    pub(super) fn work_only(self) -> bool {
+        self.credit == Credit::Anonymous && self.maker
+    }
 }
 
 impl Candidate<'_> {
+    fn basis(&self) -> Basis {
+        let t = &self.signals.title;
+        Basis {
+            exact: t.exact,
+            listing: t.named_part || t.abridged || t.heading || t.parallel,
+            maker: self.signals.maker,
+            credit: self.signals.credit,
+        }
+    }
+
     fn explain(&self, reasons: &mut Vec<R>) {
+        let basis = self.basis();
         let title = &self.signals.title;
-        if title.exact {
+        if basis.exact {
             reasons.push(R::Title);
-        } else if title.named_part || title.abridged || title.heading || title.parallel {
+        } else if basis.listing {
             reasons.push(R::ListingTitle);
         } else if title.body.dice.max(title.full.dice) >= 0.5 {
             reasons.push(R::SimilarTitle);
         }
-        match self.signals.credit {
+        match basis.credit {
             Credit::Same => reasons.push(R::Authors),
             Credit::Partial | Credit::Surname => reasons.push(R::PartialAuthors),
             _ => {}
@@ -101,14 +236,9 @@ fn explain_publication(imprint: Imprint, when: When, reasons: &mut Vec<R>) {
 pub(super) fn locate<'a>(
     books: &'a [Book],
     product: &Product,
-    action: Action,
     reasons: &mut Vec<R>,
-) -> Result<Option<&'a Book>, Decision> {
-    let title = Title::new(
-        &product.title,
-        product.volume.as_deref(),
-        product.part_title.as_deref(),
-    );
+) -> Result<Option<(&'a Book, Basis)>, Decision> {
+    let title = Title::of(product);
     if title.key.is_empty() {
         return Ok(None);
     }
@@ -118,17 +248,23 @@ pub(super) fn locate<'a>(
         .filter(|book| book.archived_at.is_none())
         .filter_map(|book| page.candidate(&title, book, books))
         .collect();
-    candidates.sort_by(|left, right| right.score.total_cmp(&left.score));
+    candidates.sort_by(|left, right| right.rank(left));
     let Some(best) = candidates.first() else {
         return Ok(None);
     };
     let next = candidates
         .get(1)
+        .filter(|other| !other.warning)
         .map_or(f64::NEG_INFINITY, |next| next.score);
-    if best.score >= IDENTIFY && best.score - next >= MARGIN {
+    if !best.warning
+        && best.score >= IDENTIFY
+        && best.corroborated(&page, candidates.len() == 1)
+        && best.score - next >= MARGIN
+        && !(best.signals.title.exact && page.missing_volume(best.book, books))
+    {
         best.explain(reasons);
         reasons.push(R::InferredBook);
-        return Ok(Some(best.book));
+        return Ok(Some((best.book, best.basis())));
     }
     if candidates.len() == 1 {
         best.explain(reasons);
@@ -137,8 +273,70 @@ pub(super) fn locate<'a>(
     }
     Err(Decision::ChooseBook {
         book_ids: unarchived_ids(candidates.iter().map(|candidate| candidate.book)),
-        new_book: creates_book(action),
+        new_book: false,
     })
+}
+
+/// An unmatched ISBN is not a license to infer an edition from similarity.
+/// Require a revision contrast with every active ISBN, the complete heading
+/// (including the volume), a shared writer and the same publishing house.
+pub(super) fn revision<'a>(
+    books: &'a [Book],
+    product: &Product,
+    reasons: &mut Vec<R>,
+) -> Result<Option<&'a Book>, Decision> {
+    let label = product.label.as_deref().map(normalized);
+    let title = Title::of(product);
+    if title.key.is_empty() {
+        return Ok(None);
+    }
+    let page = Page::new(product, &title);
+    let different = |edition: &Edition| {
+        let other = edition.label.as_deref().map(normalized);
+        let revised = match (label.as_deref(), other.as_deref()) {
+            (Some(a), Some(b)) => distinct_editions(a, b),
+            (Some(a), None) | (None, Some(a)) => names_revision(a),
+            (None, None) => false,
+        };
+        revised && edition.keys().any(|key| is_isbn_key(&key))
+    };
+    let mut candidates = Vec::new();
+    for book in books.iter().filter(|b| b.archived_at.is_none()) {
+        let mut active = book
+            .editions
+            .iter()
+            .filter(|e| e.archived_at.is_none())
+            .peekable();
+        if active.peek().is_none() || !active.all(different) {
+            continue;
+        }
+        if let Some(candidate) = page.candidate(&title, book, books)
+            && candidate.signals.title.exact
+            && candidate.signals.credit.shared()
+            && book.editions.iter().any(|edition| {
+                edition.archived_at.is_none() && imprint(&page.imprints, edition) == Imprint::Same
+            })
+            && !page.missing_volume(book, books)
+        {
+            candidates.push(candidate);
+        }
+    }
+    match candidates.as_slice() {
+        [] => Ok(None),
+        [only] => {
+            only.explain(reasons);
+            explain_publication(Imprint::Same, When::Unknown, reasons);
+            reasons.push(R::InferredBook);
+            Ok(Some(only.book))
+        }
+        _ => {
+            reasons.push(R::CompetingBooks);
+            Err(Decision::ChooseBook {
+                book_ids: unarchived_ids(candidates.iter().map(|c| c.book)),
+                new_book: false,
+            })
+        }
+    }
 }
 
 /// Both sides state a value and the values differ.
@@ -170,15 +368,12 @@ struct Fit<'a> {
 /// or none known.
 pub(super) fn edition<'a>(
     evidence: &Evidence<'a>,
+    basis: Basis,
     active: &[&'a Edition],
     reasons: &mut Vec<R>,
 ) -> EditionMatch<'a> {
     let product = evidence.product;
-    let title = Title::new(
-        &product.title,
-        product.volume.as_deref(),
-        product.part_title.as_deref(),
-    );
+    let title = Title::of(product);
     let page = Page::new(product, &title);
     let clipped = page
         .label
@@ -223,16 +418,21 @@ pub(super) fn edition<'a>(
                         && !same_statement(&label, &stored)
                 });
             let when = when(page.date.as_deref(), edition);
+            // A catalogue month may date a later printing. A listing without
+            // a label could still be the recorded revision, not its predecessor.
+            let possible_reprint = label.is_none()
+                && stored.is_some_and(names_revision)
+                && edition.details.published_month.is_some();
             let conflict = labels_conflict(label, stored)
                 || differ(title.format, stored_format)
-                || when.conflict()
+                || when.conflict() && !possible_reprint
                 || embedded.is_none() && evidence.distinct_from(edition);
             let mut imprint = imprint(&page.imprints, edition);
             if !conflict
                 && imprint == Imprint::Different
                 && active.len() == 1
-                && (reasons.contains(&R::Title)
-                    || reasons.contains(&R::ListingTitle)
+                && (basis.exact
+                    || basis.listing
                         && heading.as_ref().is_some_and(|stored| {
                             spelled(&title.words, &stored.key)
                                 || title.clips_subtitle(
@@ -240,7 +440,7 @@ pub(super) fn edition<'a>(
                                     Overlap::of(&title.grams, &stored.grams),
                                 )
                         }))
-                && (reasons.contains(&R::Authors) || reasons.contains(&R::PartialAuthors))
+                && basis.credit.shared()
                 && joint_imprint(&evidence.request.books, edition, &page.imprints)
             {
                 imprint = Imprint::Same;
@@ -261,18 +461,38 @@ pub(super) fn edition<'a>(
     let mut open: Vec<&Fit<'a>> = fits.iter().filter(|fit| !fit.conflict).collect();
     open.sort_by_key(|fit| std::cmp::Reverse(fit.points));
     // A publisher that differs, as the current name of a renamed one, yields only to the same day.
-    // A date months apart, as of another printing, neither names an edition nor rules one out.
+    // A store's release day and the catalogue month can describe different printings.
+    // Two distinct catalogue months alone give no such evidence of a common edition.
     let alone = |fit: &Fit<'_>| {
         open.len() == 1
-            && !matches!(fit.when, When::Near | When::Apart)
+            && (!matches!(fit.when, When::Near | When::Apart)
+                || fit.when == When::Apart
+                    && fit.imprint == Imprint::Same
+                    && (fit.edition.details.published_month.is_some()
+                        != product.details.published_month.is_some())
+                    && basis.credit.shared()
+                    && (fit.revision == revised
+                        || label.is_some() && !fit.unmatched && !fit.unnumbered))
             && (fit.imprint != Imprint::Different || fit.when == When::Day)
             && (fit.points > 0 || !fit.revision && !revised)
     };
     // Which revision an edition that states none is takes a date to tell.
     if let Some(best) = open.first()
+        && !best.when.conflict()
         && (!best.unmatched || best.when == When::Day)
         && (!best.revision || revised || page.date.is_some())
         && (!best.unnumbered || best.when.points() > 0)
+        // Even one ISBN on the shelf need not be the edition in the store.
+        // Without a date or edition statement on either side the publisher
+        // identifies the work, not the printing.
+        && (!unlabelled
+            || best.edition.isbns.is_empty()
+            || label.is_some()
+            || embedded.is_some()
+            || page.date.is_some()
+            || best.edition.details.published_on.is_some()
+            || best.edition.details.published_month.is_some()
+            || evidence.book.volume.as_deref().is_some_and(|v| text::year_volume(&folded(v))))
         && (alone(best)
             || best.points >= EDITION
                 && best.when != When::Apart

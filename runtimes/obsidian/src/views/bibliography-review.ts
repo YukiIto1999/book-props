@@ -1,5 +1,5 @@
 import { Modal, Notice, Setting, type App } from "obsidian";
-import type { AuthorRole, BookRecord } from "../adapters/note-format/book-record.ts";
+import type { Alternate, AuthorRole, BookRecord } from "../adapters/note-format/book-record.ts";
 import type { Proposals } from "../catalog/bibliography.ts";
 import { optionalField } from "../shared/optional-field.ts";
 import type { Catalog } from "../catalog/catalog.ts";
@@ -19,6 +19,14 @@ function people(authors: readonly string[], roles: readonly AuthorRole[] | undef
 
 function seriesText(series: readonly Readonly<{ isbn: string; name: string }>[] | undefined) {
   return series?.map(({ isbn, name }) => `${name}（${isbn}）`).join("、") || "なし";
+}
+
+function alternateText(entry: Alternate | undefined): string {
+  if (!entry) return "なし";
+  const fields: string[] = [];
+  if (entry.title) fields.push(`書名「${entry.title}」`);
+  if (entry.authors?.length) fields.push(`著者「${people(entry.authors, entry.authorRoles)}」`);
+  return fields.join("、");
 }
 
 /** 一冊の本で、書き換える項目ごとの「いま → 書き換え後」。 */
@@ -50,10 +58,26 @@ function editionChanges(
   const name = edition ? editionName(edition, book.editions) : text.id;
   if (text.publisher !== undefined)
     lines.push(`${name}の出版社：${edition?.publisher ?? "なし"} → ${text.publisher}`);
+  if (text.issuers !== undefined) {
+    const before = edition?.issuers?.join("、") || "なし";
+    lines.push(`${name}の出版社・発売元：${before} → ${text.issuers.join("、") || "なし"}`);
+  }
+  if (text.publishedMonth !== undefined)
+    lines.push(`${name}の出版年月：${edition?.publishedMonth ?? "なし"} → ${text.publishedMonth}`);
   if (text.label !== undefined)
     lines.push(`${name}の版：${edition?.label ?? "なし"} → ${text.label}`);
   if (text.series !== undefined)
     lines.push(`${name}のシリーズ：${seriesText(edition?.series)} → ${seriesText(text.series)}`);
+  if (text.alternates !== undefined) {
+    const before = edition?.alternates ?? [];
+    const after = text.alternates;
+    const isbns = new Set([...before, ...after].map((entry) => entry.isbn));
+    for (const isbn of isbns) {
+      const from = alternateText(before.find((entry) => entry.isbn === isbn));
+      const to = alternateText(after.find((entry) => entry.isbn === isbn));
+      if (from !== to) lines.push(`ISBN ${isbn} の照合用の別表記：${from} → ${to}`);
+    }
+  }
   for (const link of text.predecessors ?? []) {
     if (!edition?.predecessors?.some(({ isbn }) => isbn === link.isbn))
       lines.push(`ISBN ${link.isbn} の旧版：ISBN ${link.previous}（版元ドットコム）`);
@@ -120,7 +144,7 @@ export class BibliographyReview extends Modal {
     new Setting(content)
       .setName("国立国会図書館サーチで確かめる")
       .setDesc(
-        "ISBNのある本は、国立国会図書館の書誌の書名・著者・出版社・シリーズを使い、分類の番号がない本には書誌の日本十進分類法の番号を入れます。ISBNごとに間をあけて問い合わせ、混み合っているときは待って問い直すため、1冊に数十秒から1分ほどかかることがあります。",
+        "登録済みの書名と著者は残し、図書館での別表記を照合に使います。巻次・部編名や未登録の著者を補い、出版社・発売元・出版年月・シリーズも照らし合わせます。分類が空欄なら日本十進分類法の番号を入れます。ISBNごとに間をあけて問い合わせるため、混み合うと1冊に数十秒から1分ほどかかることがあります。",
       )
       .addToggle((toggle) =>
         toggle.setValue(false).onChange((value) => {

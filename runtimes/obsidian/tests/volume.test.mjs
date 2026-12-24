@@ -84,11 +84,12 @@ void test("登録後の照会で巻次が異なると、保存できたときだ
   assert.equal(book.pendingLookup, undefined);
   assert.equal(book.title, volumeProduct.title);
   assert.equal(book.volume, volumeProduct.volume);
+  assert.equal(book.editions[0].alternates, undefined);
   assert.doesNotMatch(raw, /第3巻/);
   assert.deepEqual(conflicts, [{ path, title: volumeProduct.title, incoming: "設計入門 第3巻" }]);
 });
 
-void test("巻次の不一致だけでは書き換えを提案せず、同じ本の出版社は別に直せる", async () => {
+void test("別の巻の出版社は取り込まず、同じ巻の書誌で補う", async () => {
   const { catalog, notes, lookup } = scope();
   await catalog.execute({ action: "setWish", product: volumeProduct });
   const { path, raw } = onlyBook(notes);
@@ -104,7 +105,13 @@ void test("巻次の不一致だけでは書き換えを提案せず、同じ本
   lookup.answers.set(readable, { ...otherVolume, publishers: ["設計社"] });
   const mixed = await review();
   assert.deepEqual(mixed.titleConflicts, conflicts);
-  assert.deepEqual(await catalog.bibliography.apply(mixed.proposals), {
+  assert.deepEqual(mixed.proposals, []);
+  assert.equal(onlyBook(notes).raw, raw);
+
+  lookup.answers.set(readable, { ...otherVolume, volume: "2", publishers: ["設計社"] });
+  const compatible = await review();
+  assert.deepEqual(compatible.titleConflicts, []);
+  assert.deepEqual(await catalog.bibliography.apply(compatible.proposals), {
     applied: 1,
     changed: 0,
     failed: 0,
@@ -113,6 +120,7 @@ void test("巻次の不一致だけでは書き換えを提案せず、同じ本
   assert.equal(saved.book.title, volumeProduct.title);
   assert.equal(saved.book.volume, volumeProduct.volume);
   assert.equal(saved.book.editions[0].publisher, "設計社");
+  assert.equal(saved.book.editions[0].alternates, undefined);
   assert.doesNotMatch(saved.raw, /第3巻/);
 });
 

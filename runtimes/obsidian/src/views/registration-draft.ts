@@ -98,7 +98,8 @@ function untouched(source: Product, entered: Product): boolean {
  * @param identifiers - 画面に表示しているISBN以外の識別子。空の行を除いたもの
  * @param catalog - ISBNの正規化に使う蔵書
  * @returns 取得元の版を引き続き指定している場合だけ表示していない項目を含む書誌。同じ本の別の
- * 商品の番号は取得元の商品についての手掛かりなので、本や版を名指す入力を直したら引き継がない
+ * 商品の番号は取得元の商品についての手掛かりなので、本や版を名指す入力を直したら引き継がない。
+ * 出版者の表示は出版社の入力を直したら引き継がない
  */
 export function draftProduct(
   details: Product,
@@ -123,12 +124,17 @@ export function draftProduct(
     partTitle,
     workReferences,
     workIsbns,
+    issuers,
     ...hidden
   } = details;
   if (!namesSource(details, entered, catalog)) return entered;
-  if (!untouched(details, entered)) return { ...hidden, ...entered };
-  return {
+  const shown = {
     ...hidden,
+    ...optionalField("issuers", entered.publisher === details.publisher ? issuers : undefined),
+  };
+  if (!untouched(details, entered)) return { ...shown, ...entered };
+  return {
+    ...shown,
     ...entered,
     ...optionalField("volume", volume),
     ...optionalField("partTitle", partTitle),

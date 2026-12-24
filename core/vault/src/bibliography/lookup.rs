@@ -4,11 +4,14 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::alternate::{self, Answer, Settled};
+use super::title::{self, BookHeading};
 use super::{Described, describe, roles};
 use crate::model::{
     BibliographyRequest, BibliographyRevision, Book, Edition, EditionText, EditionWrite,
     EnrichmentPlan, LookupAnswer, Person, Predecessor, SeriesEntry,
 };
+use crate::text::date_key;
 
 /// What a write left in one field the record may replace; no value when it left the field blank.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -33,6 +36,14 @@ enum Written {
         value: Option<String>,
     },
     Series {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value: Option<String>,
+    },
+    Issuers {
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        value: Vec<String>,
+    },
+    PublishedMonth {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         value: Option<String>,
     },
@@ -99,6 +110,9 @@ fn updated(written: Option<&String>, stored: Option<&String>) -> Option<Option<S
     }
 }
 
+/// The fields of an edition the record may replace. The issuers and the month come after the
+/// publisher, as they follow the publisher the record gives, and only with another field: they
+/// alone are no reason to look the edition up.
 fn edition_fields(isbn: &str, written: &WrittenEdition<'_>) -> Vec<Written> {
     let edition = written.edition;
     let series = series_of(&edition.series, isbn).map(str::to_owned);
@@ -111,6 +125,12 @@ fn edition_fields(isbn: &str, written: &WrittenEdition<'_>) -> Vec<Written> {
                 value: edition.label.clone(),
             },
             Written::Series { value: series },
+            Written::Issuers {
+                value: edition.issuers.clone(),
+            },
+            Written::PublishedMonth {
+                value: edition.published_month.clone(),
+            },
         ];
     };
     let publisher = updated(
@@ -123,7 +143,22 @@ fn edition_fields(isbn: &str, written: &WrittenEdition<'_>) -> Vec<Written> {
     let series = series_of(&stored.series, isbn)
         .is_none()
         .then_some(Written::Series { value: series });
-    [publisher, label, series].into_iter().flatten().collect()
+    let mut fields: Vec<Written> = [publisher, label, series].into_iter().flatten().collect();
+    if fields.is_empty() {
+        return fields;
+    }
+    if !edition.issuers.is_empty() || stored.details.issuers.is_empty() {
+        fields.push(Written::Issuers {
+            value: edition.issuers.clone(),
+        });
+    }
+    if let Some(value) = updated(
+        edition.published_month.as_ref(),
+        stored.details.published_month.as_ref(),
+    ) {
+        fields.push(Written::PublishedMonth { value });
+    }
+    fields
 }
 
 /// The lookups a book waits for after a write: those it waited for before, with this write's
@@ -159,21 +194,6 @@ pub(crate) fn pending_lookup(
     serde_json::to_string(&lookups).ok()
 }
 
-/// The people a book names now, with the roles kept beside its author list.
-pub(crate) fn current_people(book: &Book) -> Vec<Person> {
-    book.authors
-        .iter()
-        .map(|name| Person {
-            name: name.clone(),
-            role: book
-                .author_roles
-                .iter()
-                .find(|role| role.name == *name)
-                .map(|role| role.role.clone()),
-        })
-        .collect()
-}
-
 fn edition_text<'r>(revision: &'r mut BibliographyRevision, id: &str) -> &'r mut EditionText {
     let index = match revision.editions.iter().position(|text| text.id == id) {
         Some(index) => index,
@@ -200,40 +220,48 @@ fn replacement(
         .flatten()
 }
 
-fn revise_book(
+/// The title the write left, with the volume and part a record of the same book adds to it.
+fn revise_title(
     book: &Book,
     field: &Written,
     found: &Described,
     revision: &mut BibliographyRevision,
 ) {
-    match field {
-        Written::Title { value } if book.title == *value && !found.title.is_empty() => {
-            let prior = revision.title.take();
-            super::title::reconcile(
-                book,
-                prior.as_deref().unwrap_or(value),
-                Some(found),
-                revision,
-            );
-            if revision.title_conflict.is_some() {
-                revision.title = prior;
-            }
-        }
-        Written::Authors { people }
-            if current_people(book) == *people
-                && !found.people.is_empty()
-                && found.people != *people =>
-        {
-            revision.authors = Some(
-                found
-                    .people
-                    .iter()
-                    .map(|person| person.name.clone())
-                    .collect(),
-            );
-            revision.author_roles = Some(roles(&found.people));
-        }
-        _ => {}
+    if let Written::Title { value } = field
+        && book.title == *value
+        && !found.title.is_empty()
+    {
+        let prior = revision.title.take();
+        title::reconcile(
+            book,
+            prior.as_deref().unwrap_or(value),
+            Some(found),
+            revision,
+        );
+    }
+}
+
+/// The authors of a book the write left without any, as a record of the same book names them.
+fn revise_authors(
+    book: &Book,
+    field: &Written,
+    found: &Described,
+    revision: &mut BibliographyRevision,
+) {
+    if let Written::Authors { people } = field
+        && people.is_empty()
+        && book.authors.is_empty()
+        && revision.authors.is_none()
+        && !found.people.is_empty()
+    {
+        revision.authors = Some(
+            found
+                .people
+                .iter()
+                .map(|person| person.name.clone())
+                .collect(),
+        );
+        revision.author_roles = Some(roles(&found.people));
     }
 }
 
@@ -276,6 +304,41 @@ fn revise_edition(
                     name,
                 });
                 edition_text(revision, &edition.id).series = Some(series);
+            }
+        }
+        Written::Issuers { value } => {
+            let current = &edition.details.issuers;
+            let publisher = revision
+                .editions
+                .iter()
+                .find(|text| text.id == edition.id)
+                .and_then(|text| text.publisher.as_deref())
+                .or(edition.details.publisher.as_deref())
+                .map(str::trim);
+            if current == value
+                && !found.issuers.is_empty()
+                && found.issuers != *current
+                && publisher.is_some()
+                && publisher == found.publisher.as_deref()
+            {
+                edition_text(revision, &edition.id).issuers = Some(found.issuers.clone());
+            }
+        }
+        Written::PublishedMonth { value } => {
+            let dated = edition
+                .details
+                .published_on
+                .as_deref()
+                .and_then(date_key)
+                .is_some();
+            if !dated
+                && let Some(month) = replacement(
+                    edition.details.published_month.as_deref(),
+                    value.as_deref(),
+                    found.published_month.as_deref(),
+                )
+            {
+                edition_text(revision, &edition.id).published_month = Some(month);
             }
         }
         _ => {}
@@ -325,7 +388,14 @@ pub(super) fn add_predecessors<'a>(
 /// What finishing the lookups of a book leads to: the ISBNs still to fetch, or the revision that
 /// replaces each field still holding what its write left with the library's record, gives a book
 /// without an NDC number the first one a record states, and removes the record of the lookups.
-/// An ISBN the library has no record for leaves its fields as written.
+/// The title the write left keeps its spelling and gains only the volume and part it lacks, and
+/// the record names the authors only when the write left none; the record's spelling of each
+/// looked-up ISBN is kept beside its edition where it differs from the book's. The record's
+/// issuers go only beside the publisher they were read with, and its month never to an edition
+/// with a day of publication. An ISBN the library has no record for leaves its fields as written.
+/// A record that names another volume or part than the book, once the other records have added
+/// theirs, gives nothing: the first such record is reported as the conflict, and the ISBN keeps
+/// no spelling of the book.
 #[must_use]
 pub fn plan_enrichment(request: &BibliographyRequest) -> EnrichmentPlan {
     let book = &request.book;
@@ -350,31 +420,73 @@ pub fn plan_enrichment(request: &BibliographyRequest) -> EnrichmentPlan {
         ends_lookups: true,
         ..BibliographyRevision::default()
     };
-    for lookup in &lookups {
-        let Some(record) = request
-            .answers
-            .iter()
-            .find(|answer| answer.isbn == lookup.isbn)
-            .and_then(|answer| answer.record.as_ref())
-        else {
-            continue;
-        };
-        let found = describe(record);
+    let records: Vec<(&Lookup, Described)> = lookups
+        .iter()
+        .filter_map(|lookup| {
+            let answer = request
+                .answers
+                .iter()
+                .find(|answer| answer.isbn == lookup.isbn)?;
+            Some((lookup, describe(answer.record.as_ref()?)))
+        })
+        .collect();
+    for (lookup, found) in &records {
+        if !BookHeading::new(book, &revision).contradicted_by(found) {
+            for field in &lookup.written {
+                revise_title(book, field, found, &mut revision);
+            }
+        }
+    }
+    let heading = BookHeading::new(book, &revision);
+    let (spoken, contradicting): (Vec<_>, Vec<_>) = records
+        .into_iter()
+        .partition(|(_, found)| !heading.contradicted_by(found));
+    revision.title_conflict = contradicting
+        .first()
+        .map(|(_, found)| title::conflict(found));
+    for (lookup, found) in &spoken {
         let edition = lookup.edition_id.as_deref().and_then(|id| book.edition(id));
         for field in &lookup.written {
-            revise_book(book, field, &found, &mut revision);
+            revise_authors(book, field, found, &mut revision);
             if let Some(edition) = edition {
-                revise_edition(edition, &lookup.isbn, field, &found, &mut revision);
+                revise_edition(edition, &lookup.isbn, field, found, &mut revision);
             }
         }
         if revision.classification.is_none() && book.unclassified() {
-            revision.classification = found.classification;
+            revision.classification.clone_from(&found.classification);
         }
     }
-    let current = request
-        .answers
+    let settled = Settled::new(book, &revision);
+    for edition in book
+        .editions
         .iter()
-        .filter(|answer| lookups.iter().any(|lookup| lookup.isbn == answer.isbn));
+        .filter(|edition| edition.archived_at.is_none())
+    {
+        let of_edition = |lookup: &Lookup, isbn: &str| {
+            lookup.isbn == isbn && lookup.edition_id.as_deref() == Some(edition.id.as_str())
+        };
+        let answer = |isbn: &str| {
+            if let Some((_, found)) = spoken.iter().find(|(lookup, _)| of_edition(lookup, isbn)) {
+                Answer::Speaks(found)
+            } else if contradicting
+                .iter()
+                .any(|(lookup, _)| of_edition(lookup, isbn))
+            {
+                Answer::Contradicts
+            } else {
+                Answer::Silent
+            }
+        };
+        if let Some(alternates) = alternate::revised(edition, answer, &settled) {
+            edition_text(&mut revision, &edition.id).alternates = Some(alternates);
+        }
+    }
+    let current = request.answers.iter().filter(|answer| {
+        lookups.iter().any(|lookup| lookup.isbn == answer.isbn)
+            && !contradicting
+                .iter()
+                .any(|(lookup, _)| lookup.isbn == answer.isbn)
+    });
     add_predecessors(book, current, &mut revision);
     EnrichmentPlan::Write {
         revision: Box::new(revision),

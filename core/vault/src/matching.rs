@@ -1,18 +1,22 @@
 //! Matching a product to a stored book and edition, and deciding the state change.
 
+mod forms;
 mod linkage;
+mod publisher;
 mod resolution;
-use crate::bibliography::{before_known_series, heading_key, name_key};
+mod text;
+use crate::bibliography::{before_known_series, heading_key};
 use crate::identity::{
     added_identifiers, canonical_isbns, distinct_editions, edition_number, has_author,
-    identity_keys, is_isbn_key, names_revision, normalize_identifiers, normalized, same_authors,
-    same_label,
+    identifier_key, identity_keys, is_isbn_key, names_edition, names_revision,
+    normalize_identifiers, normalized, same_authors, same_label,
 };
 use crate::model::MatchReason as R;
 use crate::model::{
-    Action, Book, CatalogRequest, Decision, Edition, EditionIdentifier, EditionPatch, Outcome,
-    Ownership, Product, Selection, SeriesEntry,
+    Action, AuthorRole, Book, CatalogRequest, Decision, Details, Edition, EditionIdentifier,
+    EditionPatch, IdentifierKind, Outcome, Ownership, Product, Selection, SeriesEntry,
 };
+use std::borrow::Cow;
 
 /// The product's ISBNs and other identifiers in canonical form, and the keys they name editions
 /// by.
@@ -46,6 +50,18 @@ impl Codes {
         })
     }
 
+    /// Other formats of the work, each named by an ISBN, an EAN or an ASIN: a magazine or legacy
+    /// book code names no edition to refer to.
+    fn references(isbns: &[String], identifiers: &[EditionIdentifier]) -> Result<Self, Decision> {
+        if let Some(code) = identifiers.iter().find(|code| !names_edition(code.kind)) {
+            return Err(Decision::InvalidIdentifier {
+                identifier_kind: code.kind,
+                input: code.value.clone(),
+            });
+        }
+        Self::new(isbns, identifiers)
+    }
+
     fn names(&self, key: &str) -> bool {
         self.keys.iter().any(|known| known == key)
     }
@@ -53,6 +69,27 @@ impl Codes {
     /// Whether one of the edition's ISBNs or identifiers names the product.
     fn identify(&self, edition: &Edition) -> bool {
         edition.keys().any(|key| self.names(&key))
+    }
+
+    /// Follow one edge in either direction. Two references to an absent
+    /// third product are not a link between these two editions.
+    fn related(&self, references: &Self, edition: &Edition) -> bool {
+        edition.archived_at.is_none()
+            && (!references.keys.is_empty() && references.identify(edition)
+                || edition
+                    .work_references
+                    .iter()
+                    .filter_map(identifier_key)
+                    .any(|key| self.names(&key)))
+    }
+
+    fn into_references(mut self) -> Vec<EditionIdentifier> {
+        self.identifiers
+            .extend(self.isbns.into_iter().map(|value| EditionIdentifier {
+                kind: IdentifierKind::Ean,
+                value,
+            }));
+        self.identifiers
     }
 }
 
@@ -69,7 +106,7 @@ pub(crate) fn evaluate(request: &CatalogRequest, product: &Product) -> Outcome {
         Ok(codes) => codes,
         Err(invalid) => return Outcome::undetermined(invalid),
     };
-    let references = match Codes::new(&product.work_isbns, &product.work_references) {
+    let references = match Codes::references(&product.work_isbns, &product.work_references) {
         Ok(references) => references,
         Err(invalid) => return Outcome::undetermined(invalid),
     };
@@ -87,8 +124,8 @@ pub(crate) fn evaluate(request: &CatalogRequest, product: &Product) -> Outcome {
         Ok(book) => book,
         Err(reason) => return unsettled(request, product, &codes, reason, reasons),
     };
-    let Some(book) = book else {
-        return unknown_book(request, product, codes);
+    let Some((book, route)) = book else {
+        return unknown_book(request, product, codes, references);
     };
     if book.archived_at.is_some() {
         return Outcome::undetermined(Decision::ConflictingEvidence);
@@ -102,6 +139,7 @@ pub(crate) fn evaluate(request: &CatalogRequest, product: &Product) -> Outcome {
         request,
         product,
         book,
+        route,
         codes,
         references,
         label,
@@ -161,26 +199,159 @@ fn note_candidates<'a>(outcome: &mut Outcome, books: impl IntoIterator<Item = &'
     }
 }
 
+impl Details {
+    /// Prefer a full date. The length of the key retains its precision.
+    fn publication_date(&self) -> Option<String> {
+        self.published_on
+            .as_deref()
+            .and_then(crate::text::date_key)
+            .or_else(|| {
+                self.published_month
+                    .as_ref()
+                    .filter(|month| crate::text::valid_month(month))
+                    .cloned()
+            })
+    }
+
+    fn publishers(&self) -> impl Iterator<Item = &str> {
+        self.publisher
+            .iter()
+            .chain(&self.issuers)
+            .map(String::as_str)
+    }
+}
+
 /// Nothing but a title names the product: no author, no code, and no publisher with a date.
 fn sparse(product: &Product, codes: &Codes, title: &str) -> bool {
     let named = !title.is_empty() && has_author(&product.authors, &product.roles);
     let publication = !title.is_empty()
-        && product.details.publisher.is_some()
-        && product.details.published_on.is_some();
+        && product.details.publishers().next().is_some()
+        && product.details.publication_date().is_some();
     !named && codes.keys.is_empty() && !publication
 }
 
+/// In an ISBD heading the parallel title ends before the subtitle.
+/// A trailing volume belongs to both titles. Keep any other distinguishing
+/// digits (versions, dates, etc.) unless the main title already states them.
+fn main_heading(title: &str) -> Cow<'_, str> {
+    let Some((main, rest)) = title.split_once(" = ") else {
+        return title.into();
+    };
+    let (parallel, subtitle) = rest.split_at(rest.find(" : ").unwrap_or(rest.len()));
+    if main.is_ascii()
+        || !parallel.is_ascii()
+        || !parallel.bytes().any(|b| b.is_ascii_alphabetic())
+        || parallel.contains('=')
+        || crate::identity::title_edition(parallel).is_some()
+    {
+        return title.into();
+    }
+    let (translation, volume) = parallel
+        .rsplit_once(' ')
+        .filter(|(_, last)| {
+            let digits = last
+                .split_at_checked(4)
+                .filter(|(prefix, _)| prefix.eq_ignore_ascii_case("vol."))
+                .map_or(*last, |(_, number)| number);
+            !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
+        })
+        .map_or((parallel, ""), |(name, _)| (name, &parallel[name.len()..]));
+    let numbers = |c: char| !c.is_ascii_digit();
+    if translation
+        .split(numbers)
+        .any(|n| !n.is_empty() && !main.split(numbers).any(|m| m == n))
+    {
+        return title.into();
+    }
+    if volume.is_empty() && subtitle.is_empty() {
+        main.into()
+    } else {
+        format!("{main}{volume}{subtitle}").into()
+    }
+}
+
+/// One way the work is written. An alternative belongs to a single live ISBN:
+/// never borrow the heading of one record and the writers of another.
+#[derive(Clone, Copy)]
+struct Spelling<'a> {
+    title: &'a str,
+    volume: Option<&'a str>,
+    part: Option<&'a str>,
+    authors: &'a [String],
+    roles: &'a [AuthorRole],
+    source: Option<&'a Edition>,
+}
+
+impl<'a> Spelling<'a> {
+    fn primary(book: &'a Book) -> Self {
+        Self {
+            title: &book.title,
+            volume: book.volume.as_deref(),
+            part: book.part_title.as_deref(),
+            authors: &book.authors,
+            roles: &book.author_roles,
+            source: None,
+        }
+    }
+
+    fn key(self) -> String {
+        heading_key(&main_heading(self.title), self.volume, self.part)
+    }
+
+    fn names(self, product: &Product, title: &str) -> bool {
+        self.key() == title
+            && same_authors(
+                (self.authors, self.roles),
+                (&product.authors, &product.roles),
+            )
+    }
+}
+
+fn alternatives(book: &Book) -> impl Iterator<Item = Spelling<'_>> {
+    let main = Spelling::primary(book);
+    book.editions
+        .iter()
+        .filter(|e| e.archived_at.is_none())
+        .flat_map(move |edition| {
+            edition
+                .alternates
+                .iter()
+                .filter(|a| edition.isbns.contains(&a.isbn))
+                .flat_map(move |a| {
+                    let base = Spelling {
+                        source: Some(edition),
+                        ..main
+                    };
+                    let heading = Spelling {
+                        title: a.title.as_deref().unwrap_or(main.title),
+                        volume: main.volume.or(a.volume.as_deref()),
+                        part: main.part.or(a.part_title.as_deref()),
+                        ..base
+                    };
+                    let credited = |spelling| Spelling {
+                        authors: &a.authors,
+                        roles: &a.author_roles,
+                        ..spelling
+                    };
+                    // A store may use the local title and the library's byline, or vice versa.
+                    [
+                        a.title.is_some().then_some(heading),
+                        (!a.authors.is_empty()).then(|| credited(base)),
+                        (a.title.is_some() && !a.authors.is_empty()).then(|| credited(heading)),
+                    ]
+                    .into_iter()
+                    .flatten()
+                })
+        })
+}
+
 fn stored_key(book: &Book) -> String {
-    heading_key(
-        &book.title,
-        book.volume.as_deref(),
-        book.part_title.as_deref(),
-    )
+    Spelling::primary(book).key()
 }
 
 fn product_key(product: &Product) -> String {
     heading_key(
-        &product.title,
+        &main_heading(&product.title),
         product.volume.as_deref(),
         product.part_title.as_deref(),
     )
@@ -302,32 +473,20 @@ fn referenced_heading(book: &Book, stem: &str, volume: &str, title: &str) -> Opt
     )
 }
 
-/// Require independent support for a work reference. The catalogue can omit a
-/// subtitle or a volume; it must not contradict a volume it actually names.
+/// A format selector may group different volumes. Check the heading
+/// independently, even when the reference and the writer both agree.
 fn corroborated(book: &Book, product: &Product, title: &str) -> bool {
     let stored = stored_key(book);
-    if stored.is_empty() {
+    if title.is_empty() || stored.is_empty() || contradictory_volume(&stored, title) {
         return false;
     }
-    if let Some((stem, volume)) = volume_suffix(&stored)
-        && let Some(rest) = title.strip_prefix(stem)
-    {
-        if let Some(matches) = referenced_heading(book, stem, volume, title) {
-            return matches;
-        }
-        let part = rest.strip_prefix('(').unwrap_or(rest);
-        return part.strip_prefix(volume).is_some_and(|tail| {
-            !tail.starts_with(|c: char| c.is_ascii_digit() || "ivxlcdm".contains(c))
-        });
+    let repeated = volume_suffix(&stored)
+        .and_then(|(stem, number)| referenced_heading(book, stem, number, title));
+    if repeated == Some(false) {
+        return false;
     }
-    if title.starts_with(&stored) {
-        return true;
-    }
-    // Alternate titles may use a different script; contributors may be omitted.
-    book.authors.iter().any(|author| {
-        let key = name_key(author);
-        !key.is_empty() && product.authors.iter().any(|other| name_key(other) == key)
-    })
+    linkage::supports_reference(product, book, title == stored || repeated == Some(true))
+        || alternatives(book).any(|spelling| spelling.names(product, title))
 }
 
 fn listing_words_for_book(book: &Book) -> Option<String> {
@@ -340,6 +499,15 @@ fn listing_words_for_book(book: &Book) -> Option<String> {
     )
 }
 
+/// Only a corroborated format link can identify a related edition. The
+/// statistical comparison is confined to an unnumbered inspection.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Route {
+    Direct,
+    Format,
+    Bibliography(linkage::Basis),
+}
+
 fn locate_book<'a>(
     books: &'a [Book],
     product: &Product,
@@ -348,7 +516,7 @@ fn locate_book<'a>(
     selection: Option<&Selection>,
     action: Action,
     reasons: &mut Vec<R>,
-) -> Result<Option<&'a Book>, Decision> {
+) -> Result<Option<(&'a Book, Route)>, Decision> {
     let inspect_only = action == Action::Inspect;
     let title = product_key(product);
     let named = !title.is_empty() && has_author(&product.authors, &product.roles);
@@ -356,7 +524,9 @@ fn locate_book<'a>(
     {
         // A title alone settles no book for a write, yet `unsettled` still notes the books it names.
         let titled = unarchived_ids(books.iter().filter(|book| {
-            !title.is_empty() && same_title(book, product, &title, &stored_key(book))
+            !title.is_empty()
+                && (same_title(book, product, &title, &stored_key(book))
+                    || alternatives(book).any(|spelling| spelling.key() == title))
         }));
         return Err(if titled.is_empty() {
             insufficient_evidence(books, action)
@@ -387,7 +557,7 @@ fn locate_book<'a>(
         reasons.push(R::Selection);
         return visible_books()
             .find(|book| book.id == selection.book_id)
-            .map(Some)
+            .map(|book| Some((book, Route::Direct)))
             .ok_or(Decision::ConflictingEvidence);
     }
     let named_books = || {
@@ -406,6 +576,7 @@ fn locate_book<'a>(
         names
             .next()
             .is_some_and(|first| first.id != book.id && !names.any(|other| other.id == book.id))
+            && !alternatives(book).any(|spelling| spelling.names(product, &title))
     };
     if let Some(book) = identified.next() {
         if identified.next().is_some()
@@ -419,18 +590,16 @@ fn locate_book<'a>(
         } else {
             R::Predecessor
         });
-        return Ok(Some(book));
+        return Ok(Some((book, Route::Direct)));
     }
-    // A direct identifier is authoritative. In its absence an explicit work
-    // reference can distinguish identical catalogue titles (e.g. two volumes).
-    // Keep those numbers separate from the product's own codes throughout.
-    if named && !references.keys.is_empty() {
+    // Look in both directions, never through another work or an archived edition.
+    if !title.is_empty() && (!references.keys.is_empty() || !codes.keys.is_empty()) {
         let mut related = visible_books().filter(|book| {
             book.archived_at.is_none()
                 && book
                     .editions
                     .iter()
-                    .any(|edition| edition.archived_at.is_none() && references.identify(edition))
+                    .any(|edition| codes.related(references, edition))
         });
         if let Some(book) = related.next() {
             if related.next().is_some()
@@ -440,12 +609,13 @@ fn locate_book<'a>(
                 return Err(Decision::ConflictingEvidence);
             }
             reasons.push(R::WorkReference);
-            return Ok(Some(book));
+            return Ok(Some((book, Route::Format)));
         }
     }
     // Nothing on the product names an edition: only the bibliographic fields can link it.
-    if inspect_only && linkage::applies(product) {
-        return linkage::locate(books, product, action, reasons);
+    if inspect_only && codes.keys.is_empty() && references.keys.is_empty() {
+        return linkage::locate(books, product, reasons)
+            .map(|found| found.map(|(book, basis)| (book, Route::Bibliography(basis))));
     }
     // No direct or cited work matched. A separate ISBN advertised for this work
     // makes a title-only link to an unrelated numbered record unsafe (a catalogue
@@ -468,7 +638,15 @@ fn locate_book<'a>(
     if resolved.is_none() && !inspect_only && !named && codes.keys.is_empty() {
         return Err(insufficient_evidence(books, action));
     }
-    Ok(resolved)
+    if resolved.is_none()
+        && inspect_only
+        && references.keys.is_empty()
+        && codes.keys.iter().any(|key| is_isbn_key(key))
+    {
+        return linkage::revision(books, product, reasons)
+            .map(|found| found.map(|book| (book, Route::Direct)));
+    }
+    Ok(resolved.map(|book| (book, Route::Direct)))
 }
 
 /// Whether the action may record the product as a book not stored yet.
@@ -498,7 +676,12 @@ fn insufficient_evidence(books: &[Book], action: Action) -> Decision {
 }
 
 /// A new book starts with the edition the user wants or owns, even without an ISBN.
-fn unknown_book(request: &CatalogRequest, product: &Product, codes: Codes) -> Outcome {
+fn unknown_book(
+    request: &CatalogRequest,
+    product: &Product,
+    codes: Codes,
+    references: Codes,
+) -> Outcome {
     let action = request.action;
     let decision = match action {
         _ if !creates_book(action) => Decision::None,
@@ -509,6 +692,7 @@ fn unknown_book(request: &CatalogRequest, product: &Product, codes: Codes) -> Ou
         ownership: Ownership::Unowned,
         isbns: codes.isbns,
         identifiers: codes.identifiers,
+        work_references: references.into_references(),
         ..Outcome::undetermined(decision)
     }
 }
@@ -521,6 +705,7 @@ struct Evidence<'a> {
     request: &'a CatalogRequest,
     product: &'a Product,
     book: &'a Book,
+    route: Route,
     codes: Codes,
     references: Codes,
     label: Option<String>,
@@ -557,6 +742,7 @@ impl<'a> Evidence<'a> {
             decision: decision(&self, &matched, &active),
             isbns: self.codes.isbns,
             identifiers: self.codes.identifiers,
+            work_references: self.references.into_references(),
             ..Outcome::undetermined(Decision::None)
         };
         if matches!(matched, EditionMatch::Uncertain | EditionMatch::SharedLabel) {
@@ -624,11 +810,8 @@ impl<'a> Evidence<'a> {
     /// Only a unique compatible reference identifies the content. A reference
     /// to an earlier revision or to another labelled edition still names the work.
     fn referenced_edition(&self, active: &[&'a Edition]) -> Option<&'a Edition> {
-        if self.references.keys.is_empty() {
-            return None;
-        }
         let mut matches = active.iter().copied().filter(|edition| {
-            self.references.identify(edition)
+            self.codes.related(&self.references, edition)
                 && self.selectable(edition)
                 && !self.distinct_from(edition)
                 && match &self.label {
@@ -670,6 +853,11 @@ impl<'a> Evidence<'a> {
         active: &[&'a Edition],
         reasons: &mut Vec<R>,
     ) -> Result<EditionMatch<'a>, Ambiguous> {
+        if let Route::Bibliography(basis) = self.route
+            && basis.work_only()
+        {
+            return Ok(EditionMatch::Uncertain);
+        }
         let selected = self
             .request
             .selection
@@ -693,15 +881,15 @@ impl<'a> Evidence<'a> {
                 return Err(Ambiguous);
             }
             target
-        } else if selected.is_none()
+        } else if self.route == Route::Format
             && let Some(referenced) = self.referenced_edition(active)
         {
             referenced
         } else {
             let mut labelled = visible().filter(|item| self.has_label(item));
             let Some(known) = labelled.next() else {
-                if selected.is_none() && self.inspect_only && linkage::applies(self.product) {
-                    return Ok(linkage::edition(self, active, reasons));
+                if let Route::Bibliography(basis) = self.route {
+                    return Ok(linkage::edition(self, basis, active, reasons));
                 }
                 if selected.is_none()
                     && let Some(inferred) = self.publication_match(active, reasons)
@@ -905,6 +1093,15 @@ fn edition_patch(
         identifiers: added_identifiers(&codes.identifiers, &old.identifiers, &written),
         label: fill(old.label.as_deref(), source.label.as_deref()),
         publisher: fill(stored.publisher.as_deref(), found.publisher.as_deref()),
+        issuers: if stored.issuers.is_empty() {
+            found.issuers.clone()
+        } else {
+            Vec::new()
+        },
+        published_month: fill(
+            stored.published_month.as_deref(),
+            found.published_month.as_deref(),
+        ),
         published_on: fill(
             stored.published_on.as_deref(),
             found.published_on.as_deref(),
@@ -922,6 +1119,8 @@ fn edition_patch(
     };
     (!patch.isbns.is_empty()
         || !patch.identifiers.is_empty()
+        || !patch.issuers.is_empty()
+        || patch.published_month.is_some()
         || [
             &patch.label,
             &patch.publisher,

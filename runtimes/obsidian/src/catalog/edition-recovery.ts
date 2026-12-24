@@ -5,7 +5,7 @@ import type { ManagementResult } from "./management.ts";
 import type { MoveCopy } from "./ports.ts";
 import { assertUnchanged, CatalogChanged } from "./purchase.ts";
 import { readEntry } from "./read.ts";
-import { catalogEdition } from "./rules.ts";
+import { catalogEdition } from "./edition.ts";
 
 /** Vaultの外に控えた版のうち、どの本にもないもの。`restoreTo`は戻してよい本で、移動元、移動先の順。 */
 export type MissingCopy = MoveCopy &

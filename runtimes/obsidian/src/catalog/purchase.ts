@@ -92,6 +92,8 @@ export async function inputHash(input: Operation): Promise<string> {
   if (workReferences?.length)
     stable.push({ workReferences: workReferences.map(({ kind, value }) => [kind, value]) });
   if (workIsbns?.length) stable.push({ workIsbns });
+  const { issuers, publishedMonth } = input.product;
+  if (issuers?.length || publishedMonth) stable.push({ issuers, publishedMonth });
   return sha256Hex(JSON.stringify(stable));
 }
 

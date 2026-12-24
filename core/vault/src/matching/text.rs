@@ -3,6 +3,34 @@ use super::forms;
 use crate::identity::{edition_number, names_revision};
 use unicode_normalization::UnicodeNormalization;
 
+// A single interior spelling edit can suggest a long title, never identify it.
+// Keep the edges, digits and part markers intact even when the authors agree.
+pub(super) fn similar(a: &str, b: &str) -> bool {
+    let common = a.chars().zip(b.chars()).take_while(|(x, y)| x == y).count();
+    if common < 2 {
+        return false;
+    }
+    let mut left = a.chars();
+    let mut right = b.chars();
+    let _ = left.nth(common - 1);
+    let _ = right.nth(common - 1);
+    let (before_left, before_right) = (left.as_str(), right.as_str());
+    let (Some(x), Some(y)) = (left.next(), right.next()) else {
+        return false;
+    };
+    let editable = |c: char| {
+        c.is_alphabetic()
+            && !c.is_numeric()
+            && !"上中下前後続新改増補巻編一二三四五六七八九十百千零壱弐参ivxlcdm".contains(c)
+    };
+    let tail =
+        |l: &str, r: &str| l == r && l.chars().count() >= 2.max(7usize.saturating_sub(common));
+    let (l, r) = (left.as_str(), right.as_str());
+    editable(x) && editable(y) && tail(l, r)
+        || editable(x) && tail(l, before_right)
+        || editable(y) && tail(before_left, r)
+}
+
 /// The text without width, case, accents or old character forms.
 pub(super) fn folded(text: &str) -> String {
     let folded = text
@@ -31,6 +59,21 @@ pub(super) fn title_text(text: &str) -> String {
     let katakana = |c: char| matches!(c, 'ァ'..='ヺ');
     let kanji = |c: char| matches!(c, '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}' | '々');
     let mut text = joined_years(era_digits(without_readings(&folded(text))));
+    // Brackets around a half-year after the year are not a removable
+    // store note: both halves carry the same year.
+    if text.contains("半期") {
+        for half in ["上半期", "下半期"] {
+            for (open, close) in [('〈', '〉'), ('【', '】'), ('(', ')'), ('[', ']')] {
+                if let Some(at) = text.find(&format!("年{open}{half}{close}")) {
+                    let start = at + '年'.len_utf8();
+                    text.replace_range(
+                        start..start + open.len_utf8() + half.len() + close.len_utf8(),
+                        half,
+                    );
+                }
+            }
+        }
+    }
     let mut start = 0;
     while let Some(at) = text[start..].find('ー') {
         let at = start + at;
@@ -598,7 +641,7 @@ fn volumes(note: &str, japanese: bool) -> bool {
 
 /// Whether a folded note states only the year an annual book covers, as `令和09年`, `2027年版`,
 /// `令和09-10年度` or `令和9年(2027)`: a catalogue records it as the volume.
-fn year_volume(note: &str) -> bool {
+pub(super) fn year_volume(note: &str) -> bool {
     let (era, rest) = ["令和", "平成", "昭和"]
         .iter()
         .find_map(|era| note.strip_prefix(era))
@@ -623,7 +666,9 @@ fn year_volume(note: &str) -> bool {
             era && western.len() == 4 && western.bytes().all(|b| b.is_ascii_digit())
         })
         .map_or(suffix, |(rest, _)| rest.trim_end());
-    years.len() <= 2 && years.iter().all(year) && ["", "版", "度", "度版"].contains(&suffix)
+    years.len() <= 2
+        && years.iter().all(year)
+        && ["", "版", "度", "度版", "上半期", "下半期"].contains(&suffix)
 }
 
 /// The title without bracketed notes at either end, such as a store's series, imprint, format or

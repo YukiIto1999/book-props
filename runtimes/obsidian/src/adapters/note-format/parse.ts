@@ -1,10 +1,9 @@
-import { isMap, isNode, isScalar, isSeq, parseDocument, type YAMLMap, type YAMLSeq } from "yaml";
+import { isNode, isScalar, isSeq, parseDocument, type YAMLMap, type YAMLSeq } from "yaml";
 import type { CatalogCore, ReadingStatus } from "../../core/catalog-core.ts";
 import { isJsonObject } from "../../shared/json-object.ts";
 import { optionalField } from "../../shared/optional-field.ts";
 import type {
   AppliedPurchase,
-  AuthorRole,
   BookRecord,
   Capture,
   CustomField,
@@ -21,20 +20,28 @@ import {
   absent,
   decodeCustomFields,
   flag,
+  map,
   optionalText,
-  readVolume,
   plainMap,
+  readAlternates,
+  readAuthorRoles,
+  readVolume,
   seq,
   text,
+  texts,
 } from "./values.ts";
 
 /**
- * 本ページの書式が使うcoreの規則。保存済みのISBNが正規のISBN-13か、ISBN以外の識別子が正しい形式かを
- * 決め、日本十進分類法の番号から要目と細目の名前を作る。
+ * 本ページの書式が使うcoreの規則。保存済みのISBNが正規のISBN-13か、ISBN以外の識別子と同じ本の別の
+ * 商品の番号が正しい形式かを決め、日本十進分類法の番号から要目と細目の名前を作る。
  */
 export type NoteRules = Pick<
   CatalogCore,
-  "isCanonicalIsbnList" | "validIdentifiers" | "ndcSection" | "ndcSubsection"
+  | "isCanonicalIsbnList"
+  | "validIdentifiers"
+  | "validWorkReferences"
+  | "ndcSection"
+  | "ndcSubsection"
 >;
 
 /** 読み取った本と、書き換えに使うYAMLのノード。 */
@@ -74,19 +81,9 @@ function frontmatter(raw: string): Frontmatter {
   };
 }
 
-export function map(node: unknown, field: string): YAMLMap {
-  return isMap(node) ? node : unreadable(`${field} はYAMLのマップではありません。`);
-}
-
 function readId(node: unknown, field: string): string {
   const value = text(node, field);
   return uuid.test(value) ? value : unreadable(`${field} のIDを読み取れません。`);
-}
-
-function texts(record: YAMLMap, field: string): string[] {
-  const node = record.get(field, true);
-  if (absent(node)) return [];
-  return seq(node, field).items.map((item) => text(item, field));
 }
 
 /** 版のシリーズ。ISBNごとに一つまで。 */
@@ -123,16 +120,6 @@ function readPredecessors(edition: YAMLMap, rules: NoteRules) {
   return links.length ? links : undefined;
 }
 
-/** 著者の役割。著者の名前から役割へのマップ。 */
-function readAuthorRoles(managed: YAMLMap): AuthorRole[] {
-  const node = managed.get("author-roles", true);
-  if (absent(node)) return [];
-  return map(node, "著者の役割").items.map(({ key, value }) => ({
-    name: text(key, "役割を持つ著者"),
-    role: text(value, "著者の役割"),
-  }));
-}
-
 function readEdition(node: unknown, rules: NoteRules): EditionRecord {
   const edition = map(node, "版");
   const isbns = texts(edition, "isbns");
@@ -144,21 +131,27 @@ function readEdition(node: unknown, rules: NoteRules): EditionRecord {
   const wanted = wish !== undefined && flag(wish, "版の購入希望");
   if (owned && wanted) return unreadable("同じ版の所持と購入希望を両方trueにはできません。");
   const series = readSeries(edition);
+  const issuers = texts(edition, "issuers");
+  const alternates = readAlternates(edition, isbns, rules);
   return {
     id: readId(edition.get("id", true), "版"),
     owned,
     ...optionalField("wanted", wanted || undefined),
     isbns,
     ...optionalField("identifiers", readIdentifiers(edition, rules)),
+    ...optionalField("workReferences", readIdentifiers(edition, rules, "work-references")),
     ...optionalField("label", optionalText(edition, "label")),
     ...optionalField("publisher", optionalText(edition, "publisher")),
+    ...optionalField("issuers", issuers.length ? issuers : undefined),
     ...optionalField("publishedOn", optionalText(edition, "published-on")),
+    ...optionalField("publishedMonth", optionalText(edition, "published-month")),
     ...optionalField("cover", optionalText(edition, "cover")),
     ...optionalField("purchasedOn", optionalText(edition, "purchased-on")),
     ...optionalField("purchasedFrom", optionalText(edition, "purchased-from")),
     ...optionalField("archivedAt", optionalText(edition, "archived-at")),
     ...optionalField("series", series.length ? series : undefined),
     ...optionalField("predecessors", readPredecessors(edition, rules)),
+    ...optionalField("alternates", alternates.length ? alternates : undefined),
   };
 }
 

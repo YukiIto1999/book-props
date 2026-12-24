@@ -1,14 +1,16 @@
 //! Read a listing against a book, accounting for edition labels and series in the title.
-use super::credits::{Credit, Name, credit, names, same_name};
-use super::publication::{Imprint, When, imprint, imprints, labels_conflict, when};
+use super::credits::{Credit, Name, credit, names, only_supporting, same_name};
+use super::publication::{When, labels_conflict, when};
 use super::text::{
     SEPARATORS, digit_runs, digits, folded, kana_sound, key, latin_sound, length, piece, pieces,
     same_statement, spans, split_scripts, strip_notes, title_text, volume_word, yearly,
 };
 use super::title::{CORE, SeriesCode, Title, TitleSignals, series_code, telling};
-use super::{Candidate, OFFER, Signals};
+use super::{Candidate, Signals};
+use crate::bibliography::before_known_series;
+use crate::matching::publisher::{Imprint, imprint, imprints, issuer_names};
+use crate::matching::{Spelling, alternatives, main_heading};
 use crate::model::{Book, Edition, Product};
-use crate::text::date_key;
 
 /// The words of a series name or an edition label, split at spaces and separators.
 fn name_words(name: &str, japanese: bool, words: &mut Vec<String>) {
@@ -103,6 +105,7 @@ impl Stated {
 
 /// What the product page states besides the title.
 pub(super) struct Page<'p> {
+    original: &'p str,
     /// The product title, folded, and its volume and part.
     text: String,
     volume: Option<&'p str>,
@@ -119,7 +122,7 @@ pub(super) struct Page<'p> {
 
 impl<'p> Page<'p> {
     pub(super) fn new(product: &'p Product, title: &Title) -> Self {
-        let text = title_text(&product.title);
+        let text = title_text(&main_heading(&product.title));
         let mut codes = title.codes.clone();
         codes.extend(
             product
@@ -129,17 +132,13 @@ impl<'p> Page<'p> {
         );
         Self {
             japanese: !key(&text).is_ascii(),
+            original: &product.title,
             text,
             volume: product.volume.as_deref(),
             part: product.part_title.as_deref(),
             names: names(&product.authors, &product.roles),
-            imprints: product
-                .details
-                .publisher
-                .as_deref()
-                .map(imprints)
-                .unwrap_or_default(),
-            date: product.details.published_on.as_deref().and_then(date_key),
+            imprints: issuer_names(&product.details),
+            date: product.details.publication_date(),
             label: product
                 .label
                 .as_deref()
@@ -147,6 +146,29 @@ impl<'p> Page<'p> {
                 .or_else(|| title.label.clone()),
             codes,
         }
+    }
+
+    /// The first volume may be catalogued under just the series heading.
+    /// Without a volume, series number or date, even a verbatim listing
+    /// under that heading could describe one of the later volumes.
+    pub(super) fn missing_volume(&self, book: &Book, books: &[Book]) -> bool {
+        if self.volume.is_some()
+            || self.part.is_some()
+            || !self.codes.is_empty()
+            || self.date.is_some()
+            || book.volume.is_some()
+            || book.part_title.is_some()
+        {
+            return false;
+        }
+        let heading = super::super::stored_key(book);
+        books.iter().any(|other| {
+            other.archived_at.is_none()
+                && other.volume.is_some()
+                && other.authors == book.authors
+                && super::super::volume_suffix(&super::super::stored_key(other))
+                    .is_some_and(|(stem, _)| stem == heading)
+        })
     }
 
     /// Whether the product names a number in a series in which the book has another number,
@@ -174,18 +196,13 @@ impl<'p> Page<'p> {
 
     /// How the product's publisher agrees with the edition's. A product without a publisher may
     /// name its maker in the title, as a store lists a game.
-    fn imprint(&self, title: &Title, edition: &Edition) -> Imprint {
+    fn imprint(&self, title: &Title, stored: &Title, edition: &Edition) -> Imprint {
         if !self.imprints.is_empty() {
             return imprint(&self.imprints, edition);
         }
-        let named = edition
-            .details
-            .publisher
-            .as_deref()
-            .map(imprints)
-            .unwrap_or_default()
+        let named = issuer_names(&edition.details)
             .iter()
-            .any(|name| title.words.contains(name));
+            .any(|name| title.words.contains(name) && !stored.words.contains(name));
         if named {
             Imprint::Same
         } else {
@@ -373,32 +390,35 @@ impl<'p> Page<'p> {
         if self.other_number(book) {
             return None;
         }
-        let parse =
-            |text: &str| Title::new(text, book.volume.as_deref(), book.part_title.as_deref());
-        // In catalogue notation `日本語書名 = English title : 副題` the
-        // parallel title is optional. Drop it only if everything else,
-        // including the subtitle and volume, exactly matches the listing.
-        let primary = book.title.split_once(" = ").and_then(|(name, rest)| {
-            let (translation, subtitle) = rest.split_at(rest.find(" : ").unwrap_or(rest.len()));
-            if name.is_ascii()
-                || !translation.is_ascii()
-                || translation.bytes().any(|c| c.is_ascii_digit())
-            {
-                return None;
-            }
-            let primary = parse(&format!("{name}{subtitle}"));
-            // The listing may put the series before it, as `外国法入門双書 アメリカ憲法入門`,
-            // or the label of another format, as `中公文庫 アスリーツ` for the hardcover
-            // `アスリーツ = ATHLETES`.
-            (title.same_words(&primary)
-                || title.key.ends_with(primary.key.as_str())
-                    && title.words.ends_with(&primary.words)
-                || self
-                    .without_series(book, &primary)
-                    .is_some_and(|reading| reading.same_words(&primary)))
-            .then_some(primary)
-        });
-        let mut stored = primary.unwrap_or_else(|| parse(&book.title));
+        std::iter::once(Spelling::primary(book))
+            .chain(alternatives(book))
+            .filter_map(|spelling| self.reading(title, book, books, spelling))
+            .reduce(Candidate::better)
+    }
+
+    fn reading<'a>(
+        &self,
+        title: &Title,
+        book: &'a Book,
+        books: &[Book],
+        spelling: Spelling<'a>,
+    ) -> Option<Candidate<'a>> {
+        let parse = |text: &str| Title::new(text, spelling.volume, spelling.part);
+        let main = main_heading(spelling.title);
+        let primary = (main != spelling.title)
+            .then(|| parse(&main))
+            .filter(|primary| {
+                // The listing may put the series before it, as `外国法入門双書 アメリカ憲法入門`,
+                // or the label of another format, as `中公文庫 アスリーツ` for the hardcover
+                // `アスリーツ = ATHLETES`.
+                title.same_words(primary)
+                    || title.key.ends_with(primary.key.as_str())
+                        && title.words.ends_with(&primary.words)
+                    || self
+                        .without_series(book, primary)
+                        .is_some_and(|reading| reading.same_words(primary))
+            });
+        let mut stored = primary.unwrap_or_else(|| parse(spelling.title));
         // A listing that names the series of the book in a note states the number the series
         // gives it there, if at all, as `ドレッドダンジョン (アリアンロッドシナリオ集)` for
         // `アリアンロッドRPG シナリオ集3 ドレッドダンジョン` of `アリアンロッドシナリオ集 ; 3`.
@@ -425,6 +445,16 @@ impl<'p> Page<'p> {
             }
         }
         let reduced = self.without_series(book, &stored);
+        // A trailing imprint in parentheses can hide another bracketed part
+        // from the parser. Remove only a series recorded on this book, then
+        // parse the remaining title just as we parse the stored heading.
+        let unmarked = book
+            .editions
+            .iter()
+            .filter(|e| e.archived_at.is_none() && spelling.source.is_none_or(|s| s.id == e.id))
+            .flat_map(|edition| &edition.series)
+            .find_map(|series| before_known_series(self.original, &series.name))
+            .map(|text| Title::new(&main_heading(text), self.volume, self.part));
         // With several books under the same heading a suffix can be the name
         // of another book, not a descriptive subtitle.
         let shared = |heading: &str| {
@@ -450,7 +480,7 @@ impl<'p> Page<'p> {
                     .eq(telling(&stored.words))
             })
         };
-        let authors = names(&book.authors, &book.author_roles);
+        let authors = names(spelling.authors, spelling.roles);
         let credit = match credit(&self.names, &authors) {
             // A body that publishes the book may stand as its writer, as an association for the
             // book its committee wrote: names that only repeat a publisher credit nobody.
@@ -459,8 +489,7 @@ impl<'p> Page<'p> {
                     .editions
                     .iter()
                     .filter(|edition| edition.archived_at.is_none())
-                    .filter_map(|edition| edition.details.publisher.as_deref())
-                    .flat_map(imprints)
+                    .flat_map(|edition| issuer_names(&edition.details))
                     .chain(self.imprints.iter().cloned())
                     .collect();
                 let people = |list: &[Name]| -> Vec<Name> {
@@ -482,6 +511,27 @@ impl<'p> Page<'p> {
             Credit::Conflict => return None,
             other => other,
         };
+        // A supervisor credited only by the library is not a contradictory byline.
+        // Require independent support if the listing credits nobody else, or if
+        // the matched name itself is only a supporting credit.
+        let supporting =
+            only_supporting(&self.names) || credit.shared() && only_supporting(&authors);
+        // The first volume can be filed under a series compiled by a group
+        // that bears its name. Require that name in the individual title too.
+        let collective_heading = self.names.len() >= 3
+            && authors.len() == 1
+            && !credit.shared()
+            && spelling.volume == Some("1")
+            && title.binding.is_empty()
+            && ["同人", "研究会", "編集委員会", "編纂委員会"]
+                .iter()
+                .any(|suffix| {
+                    authors[0].key.strip_suffix(suffix).is_some_and(|stem| {
+                        length(stem) >= 4
+                            && stored.key.starts_with(stem)
+                            && title.key.contains(stem)
+                    })
+                });
         let joint = authors
             .iter()
             .filter(|author| self.names.iter().any(|n| same_name(n, author)))
@@ -498,19 +548,25 @@ impl<'p> Page<'p> {
         let mut publications = book
             .editions
             .iter()
-            .filter(|edition| edition.archived_at.is_none())
+            .filter(|edition| {
+                edition.archived_at.is_none()
+                    && spelling.source.is_none_or(|source| source.id == edition.id)
+            })
             .filter_map(|edition| {
                 let label = edition.label.as_deref().map(folded);
                 let label = label.as_deref().or(embedded);
                 (!labels_conflict(self.label.as_deref(), label)).then(|| {
                     (
-                        self.imprint(title, edition),
+                        self.imprint(title, &stored, edition),
                         when(self.date.as_deref(), edition),
                         Some(edition),
                         self.label
                             .as_deref()
                             .zip(label)
-                            .is_some_and(|(mine, theirs)| same_statement(mine, theirs)),
+                            .is_some_and(|(mine, theirs)| {
+                                same_statement(mine, theirs)
+                                    || crate::identity::same_label(mine, theirs)
+                            }),
                     )
                 })
             })
@@ -529,12 +585,12 @@ impl<'p> Page<'p> {
                     annual(self.label.as_deref())
                         && annual(edition.label.as_deref().map(folded).as_deref().or(embedded))
                 })
-                .map(|edition| self.imprint(title, edition))
+                .map(|edition| self.imprint(title, &stored, edition))
                 .max_by_key(|imprint| imprint.points())
                 .unwrap_or(Imprint::Missing);
             publications.push((imprint, When::Unknown, None, false));
         }
-        [Some(title), reduced.as_ref()]
+        [Some(title), reduced.as_ref(), unmarked.as_ref()]
             .into_iter()
             .flatten()
             .filter_map(|reading| {
@@ -555,25 +611,17 @@ impl<'p> Page<'p> {
                                 })
                             }),
                         different_edition,
+                        maker: imprint == Imprint::Same && self.imprints.is_empty(),
+                        supporting,
                         credit,
+                        collective_heading,
                         joint,
                         imprint,
                         when,
                         numbered,
                     })
             })
-            .map(|signals| Candidate {
-                book,
-                score: signals.score(),
-                signals,
-            })
-            .filter(|candidate| candidate.score >= OFFER)
-            .reduce(|best, other| {
-                if other.score > best.score {
-                    other
-                } else {
-                    best
-                }
-            })
+            .filter_map(|signals| Candidate::consider(book, signals))
+            .reduce(Candidate::better)
     }
 }

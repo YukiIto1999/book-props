@@ -168,9 +168,11 @@ function withoutBonusNote(title: string): string {
 }
 
 /**
- * The title and edition statement of the book an Amazon page sells. The title's own statement comes
- * first, then material the description says was added. The selected format matters: a Kindle
- * book can have its own ISBN, and a print page may repeat the digital blurb.
+ * The title and edition label of the book an Amazon page sells: the title's own statement, then
+ * each material the description says was added, joined by a space, as
+ * `新装版 描き下ろし漫画追加収録`. Material only the digital edition adds counts when the selected
+ * format is digital: a Kindle book can have its own ISBN, and a print page may repeat the digital
+ * blurb. The title drops a bonus note only once the label keeps the material it advertises.
  */
 export function amazonEdition(
   read: { title: string; label?: string | undefined },
@@ -185,7 +187,8 @@ export function amazonEdition(
     ? digitalMaterial(description)
     : undefined;
   const title = digital ? withoutBonusNote(read.title) : read.title;
-  return { title, ...optionalField("label", read.label ?? addedMaterial(description) ?? digital) };
+  const label = [read.label, addedMaterial(description), digital].filter(Boolean).join(" ");
+  return { title, ...optionalField("label", label || undefined) };
 }
 
 // Rows only discs, recordings and games carry.

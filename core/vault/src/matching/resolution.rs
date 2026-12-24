@@ -1,5 +1,7 @@
 //! Only independent observations may corroborate each other. Compare candidates by
 //! confidence bands, never by adding points for repeated names, codes or editions.
+use super::publisher::{Imprint, imprint, issuer_names};
+use super::text::similar;
 use super::{
     EditionMatch, Evidence, contains_title, creates_book, listing_words_for_book, product_key,
     same_title, stored_key, unarchived_ids,
@@ -9,7 +11,6 @@ use crate::identity::{
     edition_number, is_isbn_key, listing_words, normalized, same_label, writer_keys,
 };
 use crate::model::{Action, Book, Decision, Edition, MatchReason as R, Product};
-use crate::text::date_key;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Confidence {
@@ -69,7 +70,7 @@ fn authors(left: &[String], right: &[String]) -> Agreement {
 
 struct Page {
     writers: Vec<String>,
-    publisher: Option<String>,
+    publishers: Vec<String>,
     date: Option<String>,
     label: Option<String>,
 }
@@ -78,42 +79,28 @@ impl Page {
     fn new(product: &Product) -> Self {
         Self {
             writers: writer_keys(&product.authors, &product.roles),
-            publisher: product
-                .details
-                .publisher
-                .as_deref()
-                .map(name_key)
-                .filter(|s| !s.is_empty()),
-            date: product.details.published_on.as_deref().and_then(date_key),
+            publishers: issuer_names(&product.details),
+            date: product.details.publication_date(),
             label: product.label.as_deref().map(normalized),
         }
     }
 
     fn compare(&self, edition: &Edition) -> Publication {
-        let imprint = edition
-            .details
-            .publisher
-            .as_deref()
-            .map(name_key)
-            .filter(|s| !s.is_empty());
-        let publisher = match (&self.publisher, &imprint) {
-            (Some(a), Some(b)) if a == b => Agreement::Same,
-            (Some(_), Some(_)) => Agreement::Different,
-            _ => Agreement::Missing,
-        };
-        let date = match (
-            &self.date,
-            edition.details.published_on.as_deref().and_then(date_key),
-        ) {
-            (Some(a), Some(b)) if *a == b => Agreement::Same,
+        let date = match (&self.date, edition.details.publication_date()) {
+            (Some(a), Some(b)) if *a == b && a.len() == 10 => Agreement::Same,
             (Some(a), Some(b)) if a[..7] == b[..7] => Agreement::Partial,
             (Some(_), Some(_)) => Agreement::Different,
             _ => Agreement::Missing,
         };
         Publication {
-            publisher,
+            publisher: imprint(&self.publishers, edition),
             date,
-            creator: imprint.is_some_and(|key| self.writers.contains(&key)),
+            // A creator must be credited by name, not merely share a publisher's lineage.
+            creator: edition.details.publishers().next().is_some_and(|name| {
+                self.writers.contains(&name_key(
+                    name.trim_end_matches("(発売)").trim_end_matches("（発売）"),
+                ))
+            }),
             numbered: self.label.as_ref().is_some_and(|label| {
                 edition_number(label).is_some()
                     && edition
@@ -127,7 +114,7 @@ impl Page {
 
 #[derive(Clone, Copy)]
 struct Publication {
-    publisher: Agreement,
+    publisher: Imprint,
     date: Agreement,
     creator: bool,
     numbered: bool,
@@ -135,12 +122,11 @@ struct Publication {
 
 impl Publication {
     fn corroboration(self) -> bool {
-        self.publisher == Agreement::Same
-            && matches!(self.date, Agreement::Same | Agreement::Partial)
+        self.publisher == Imprint::Same && matches!(self.date, Agreement::Same | Agreement::Partial)
     }
 
     fn explain(self, reasons: &mut Vec<R>) {
-        if self.publisher == Agreement::Same && !reasons.contains(&R::Publisher) {
+        if self.publisher == Imprint::Same && !reasons.contains(&R::Publisher) {
             reasons.push(R::Publisher);
         }
         let date = match self.date {
@@ -154,44 +140,27 @@ impl Publication {
     }
 }
 
-// A single interior spelling edit can suggest a long title, never identify it.
-// Keep the edges, digits and part markers intact even when the authors agree.
-pub(super) fn similar(a: &str, b: &str) -> bool {
-    let common = a.chars().zip(b.chars()).take_while(|(x, y)| x == y).count();
-    if common < 2 {
-        return false;
-    }
-    let mut left = a.chars();
-    let mut right = b.chars();
-    let _ = left.nth(common - 1);
-    let _ = right.nth(common - 1);
-    let (before_left, before_right) = (left.as_str(), right.as_str());
-    let (Some(x), Some(y)) = (left.next(), right.next()) else {
-        return false;
-    };
-    let editable = |c: char| {
-        c.is_alphabetic()
-            && !c.is_numeric()
-            && !"上中下前後続新改増補巻編一二三四五六七八九十百千零壱弐参ivxlcdm".contains(c)
-    };
-    let tail =
-        |l: &str, r: &str| l == r && l.chars().count() >= 2.max(7usize.saturating_sub(common));
-    let (l, r) = (left.as_str(), right.as_str());
-    editable(x) && editable(y) && tail(l, r)
-        || editable(x) && tail(l, before_right)
-        || editable(y) && tail(before_left, r)
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Heading {
+    Full,
+    Listing,
+    Similar,
 }
 
 struct Candidate<'a> {
     book: &'a Book,
-    title: R,
+    title: Heading,
     writers: Agreement,
     support: Option<Publication>,
 }
 
 impl Candidate<'_> {
     fn explain(&self, reasons: &mut Vec<R>) {
-        reasons.push(self.title);
+        reasons.push(match self.title {
+            Heading::Full => R::Title,
+            Heading::Listing => R::ListingTitle,
+            Heading::Similar => R::SimilarTitle,
+        });
         match self.writers {
             Agreement::Same => reasons.push(R::Authors),
             Agreement::Partial => reasons.push(R::PartialAuthors),
@@ -210,15 +179,15 @@ impl Candidate<'_> {
 }
 
 impl Page {
-    fn matching_credits(&self, book: &Book, title: R) -> Option<Agreement> {
+    fn matching_credits(&self, book: &Book, title: Heading) -> Option<Agreement> {
         let writers = authors(
             &self.writers,
             &writer_keys(&book.authors, &book.author_roles),
         );
         match (title, writers) {
             (_, Agreement::Different) => None,
-            (R::SimilarTitle, _) if writers != Agreement::Same => None,
-            (R::ListingTitle, _) if writers != Agreement::Missing => None,
+            (Heading::Similar, _) if writers != Agreement::Same => None,
+            (Heading::Listing, _) if writers != Agreement::Missing => None,
             _ => Some(writers),
         }
     }
@@ -226,26 +195,29 @@ impl Page {
     fn support(
         &self,
         book: &Book,
-        title: R,
+        title: Heading,
         writers: Agreement,
         full_title: bool,
     ) -> (Option<Publication>, Confidence) {
         use Confidence::{Candidate as Weak, Exact, Strong, Supported};
-        if title == R::Title && writers == Agreement::Same {
+        if title == Heading::Full && writers == Agreement::Same {
             return (None, Exact);
         }
-        if title == R::SimilarTitle {
+        if title == Heading::Similar {
             return (None, Weak);
         }
         let mut best = (None, Weak);
         for edition in book.editions.iter().filter(|e| e.archived_at.is_none()) {
             let facts = self.compare(edition);
-            if facts.numbered || (book.authors.is_empty() && full_title && facts.creator) {
+            if facts.numbered
+                && (writers != Agreement::Missing || facts.publisher != Imprint::Different)
+                || book.authors.is_empty() && full_title && facts.creator
+            {
                 return (Some(facts), Strong);
             }
             if full_title
                 && writers == Agreement::Partial
-                && facts.publisher == Agreement::Same
+                && facts.publisher == Imprint::Same
                 && self
                     .label
                     .as_deref()
@@ -260,7 +232,7 @@ impl Page {
             {
                 return (Some(facts), Strong);
             }
-            if title == R::Title && facts.corroboration() {
+            if title == Heading::Full && facts.corroboration() {
                 let rank = if writers == Agreement::Partial && facts.date == Agreement::Same {
                     Strong
                 } else {
@@ -318,8 +290,7 @@ impl Page {
         editions.peek().is_some()
             && editions.all(|edition| {
                 let facts = self.compare(edition);
-                if facts.publisher != Agreement::Same
-                    || !edition.keys().any(|key| is_isbn_key(&key))
+                if facts.publisher != Imprint::Same || !edition.keys().any(|key| is_isbn_key(&key))
                 {
                     return false;
                 }
@@ -362,7 +333,7 @@ fn unresolved_number(page: &Page, book: &Book, unmatched_reference: bool, number
                 (Some(a), Some(b)) => same_label(a, &normalized(b)),
                 _ => false,
             };
-            shared_label && page.compare(edition).publisher == Agreement::Same
+            shared_label && page.compare(edition).publisher == Imprint::Same
         })
 }
 
@@ -387,38 +358,51 @@ pub(super) fn resolve<'a>(
             continue;
         }
         let stored = stored_key(book);
-        let title = if same_title(book, product, key, &stored) {
-            R::Title
-        } else if listing.as_ref().is_some_and(|s| contains_title(s, &stored))
-            || listing_words_for_book(book).is_some_and(|s| contains_title(&s, key))
-        {
-            R::ListingTitle
-        } else if !page.writers.is_empty() && similar(&stored, key) {
-            R::SimilarTitle
+        let primary = same_title(book, product, key, &stored);
+        let alternate = !archived
+            && !page.writers.is_empty()
+            && super::alternatives(book).any(|spelling| spelling.names(product, key));
+        let (title, writers) = if alternate {
+            (Heading::Full, Agreement::Same)
         } else {
-            continue;
+            let title = if primary {
+                Heading::Full
+            } else if listing.as_ref().is_some_and(|s| contains_title(s, &stored))
+                || listing_words_for_book(book).is_some_and(|s| contains_title(&s, key))
+            {
+                Heading::Listing
+            } else if !page.writers.is_empty() && similar(&stored, key) {
+                Heading::Similar
+            } else {
+                continue;
+            };
+            let Some(writers) = page.matching_credits(book, title) else {
+                continue;
+            };
+            (title, writers)
         };
-        let Some(writers) = page.matching_credits(book, title) else {
-            continue;
-        };
-        let exact = title == R::Title && writers == Agreement::Same;
+        let exact = title == Heading::Full && writers == Agreement::Same;
         if archived && !exact {
             continue;
         }
         // Legacy titles may lack their part. A separately catalogued publication
         // is not evidence of ownership. Keep it for manual linking on writes.
         if action == Action::Inspect
-            && title == R::Title
+            && title == Heading::Full
             && (numbered || unmatched_reference)
             && page.separate_publication(product, book, writers, unmatched_reference)
         {
             continue;
         }
-        let (support, rank) = if unresolved_number(&page, book, unmatched_reference, numbered) {
-            (None, Confidence::Candidate)
-        } else {
-            page.support(book, title, writers, stored == key)
-        };
+        let needs_choice = alternate
+            && action != Action::Inspect
+            && !(primary && page.matching_credits(book, title) == Some(Agreement::Same));
+        let (support, rank) =
+            if needs_choice || unresolved_number(&page, book, unmatched_reference, numbered) {
+                (None, Confidence::Candidate)
+            } else {
+                page.support(book, title, writers, stored == key)
+            };
         choices.push((
             Candidate {
                 book,
@@ -433,11 +417,16 @@ pub(super) fn resolve<'a>(
         return Ok(None);
     }
     if let Some(best) = winner(&choices, Confidence::Supported) {
-        let inferred = (best.writers == Agreement::Missing && best.support.is_none())
+        let inferred = best.writers == Agreement::Missing
+            && (best.support.is_none()
+                || page.writers.is_empty()
+                    && best.book.authors.is_empty()
+                    && !numbered
+                    && product.identifiers.is_empty())
             || best.writers == Agreement::Partial
             || best.support.is_some_and(|facts| {
                 !(facts.numbered
-                    || facts.creator && best.book.authors.is_empty() && best.title == R::Title)
+                    || facts.creator && best.book.authors.is_empty() && best.title == Heading::Full)
             });
         if !inferred || action == Action::Inspect {
             best.explain(reasons);
@@ -493,7 +482,7 @@ impl<'a> Evidence<'a> {
             if active.len() == 1
                 && !self.codes.keys.is_empty()
                 && writers == Agreement::Same
-                && facts.publisher == Agreement::Different
+                && facts.publisher == Imprint::Different
                 && label
                     .as_deref()
                     .and_then(year_label)

@@ -13,6 +13,7 @@ import {
   appendRows,
   dropEditionRow,
   fieldEdits,
+  holdsStaleAlternates,
   spliceNote,
   storeEdition,
   storePurchase,
@@ -20,11 +21,11 @@ import {
 } from "./edit.ts";
 import { classificationEdits, classificationKey, namesOf } from "./classification.ts";
 import { BookNoteError, unreadable } from "./error.ts";
-import { map, parseNote, readEditionBackup, type NoteRules, type ParsedNote } from "./parse.ts";
+import { parseNote, readEditionBackup, type NoteRules, type ParsedNote } from "./parse.ts";
 import { confirmsReading, finishedOnKey, readingEdits, readingStatusKey } from "./reading.ts";
 import { confirmsRevision, revisionEdits } from "./revise.ts";
 import { confirmsUpdate, updateEdits } from "./update.ts";
-import { customFieldEdits, decodeCustomField, plainMap } from "./values.ts";
+import { customFieldEdits, decodeCustomField, map, plainMap } from "./values.ts";
 
 /**
  * 開始の`---`だけが消えた本ページか。先頭から最初の`---`の行まで(なければ全文)が
@@ -258,19 +259,21 @@ export class NoteFormat {
   editEdition(raw: string, input: EditionRecord): string {
     const { header, editions, book } = this.parse(raw);
     const { index, edition } = editionAt(book, input.id);
+    const node = map(editions.items[index], "版");
     const previous = storeEdition(edition);
+    // ISBNを書き換えるときは、読まなかった古い別表記も書き直し、外したISBNを戻してもよみがえらせない。
+    const pruned =
+      JSON.stringify(previous.isbns) !== JSON.stringify(input.isbns) &&
+      holdsStaleAlternates(node, edition);
     const fields: Record<string, Plain> = {};
     for (const [key, value] of Object.entries(storeEdition(input))) {
       if (key === "id" || key === "archived-at") continue;
-      if (JSON.stringify(previous[key]) !== JSON.stringify(value)) {
+      const changed = JSON.stringify(previous[key]) !== JSON.stringify(value);
+      if (changed || (key === "alternates" && pruned)) {
         fields[key] = value ?? (key === "wanted" ? false : null);
       }
     }
-    const saved = spliceNote(
-      raw,
-      header,
-      fieldEdits(header, map(editions.items[index], "版"), fields),
-    );
+    const saved = spliceNote(raw, header, fieldEdits(header, node, fields));
     const actual = this.parse(saved).book.editions[index];
     if (!actual || JSON.stringify(storeEdition(actual)) !== JSON.stringify(storeEdition(input))) {
       return unreadable("版の変更を確定できません。");

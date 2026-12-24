@@ -112,6 +112,12 @@ class Feed {
     const [edition] = this.texts(source, dcndl, "edition");
     const [issued] = this.texts(source, dcTerms, "issued");
     const [guid = ""] = this.texts(source, undefined, "guid");
+    // 日のない出版年月(`2020.5`など)だけを年月として持つ。日まであれば出版日として読む。
+    const [, year, month] = /^(\d{4})[./-](\d{1,2})$/.exec(issued?.trim() ?? "") ?? [];
+    const publishedMonth =
+      year !== undefined && Number(month) >= 1 && Number(month) <= 12
+        ? `${year}-${month?.padStart(2, "0")}`
+        : undefined;
     const isbns = this.elements(source, dc, "identifier")
       .filter((element) => this.typed(element, "dcndl:ISBN"))
       .map(({ inner }) => decode(inner).trim());
@@ -124,6 +130,7 @@ class Feed {
       publishers: this.texts(source, dc, "publisher"),
       series: this.texts(source, dcndl, "seriesTitle"),
       ...optionalField("edition", edition),
+      ...optionalField("publishedMonth", publishedMonth),
       ndc: this.ndcNumbers(source),
     };
     return {

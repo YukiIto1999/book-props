@@ -81,6 +81,16 @@ pub fn calendar_date(value: &str) -> Option<String> {
         .then(|| format!("{year}-{month:02}-{day:02}"))
 }
 
+/// A catalogue month has no day. Never pass it off as a full calendar date.
+pub(crate) fn valid_month(value: &str) -> bool {
+    let Some((year, month)) = value.split_once('-') else {
+        return false;
+    };
+    year.len() == 4
+        && year.bytes().all(|b| b.is_ascii_digit())
+        && matches!(month.as_bytes(), [b'0', b'1'..=b'9'] | [b'1', b'0'..=b'2'])
+}
+
 /// The day a stored date names; a time of day after `T` or a space does not change the day.
 pub(crate) fn date_key(value: &str) -> Option<String> {
     let normalized: String = value.nfkc().collect();

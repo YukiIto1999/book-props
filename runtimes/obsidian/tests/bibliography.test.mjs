@@ -19,6 +19,14 @@ const storeProduct = {
   publisher: "オライリージャパン",
 };
 const ndlTitle = "リーダブルコード : より良いコードを書くためのシンプルで実践的なテクニック";
+const storedTitle = `${ndlTitle} (Theory in practice)`;
+const storedAuthors = ["ダスティン・ボズウェル", "トレバー・フォシェ", "角 征典"];
+const alternateAuthors = {
+  isbn: readable,
+  authors: ["Dustin Boswell", "Trevor Foucher", "角 征典"],
+  authorRoles: [{ name: "角 征典", role: "訳" }],
+};
+const ndlAlternate = { ...alternateAuthors, title: ndlTitle };
 
 function onlyBook(notes) {
   assert.equal(notes.size, 1);
@@ -44,12 +52,15 @@ void test("NDLの応答から書誌を読み、同じISBNの書誌が複数あ�
     statement: "Robert C.Martin 著,角征典 訳",
     publishers: ["ドワンゴ", "KADOKAWA (発売)"],
     series: [],
+    publishedMonth: "2018-07",
     ndc: [{ edition: 10, number: "007.35" }],
   });
   assert.deepEqual(core.describeRecord(JSON.stringify(chosen)), {
     title: "Clean Coder : プロフェッショナルプログラマへの道",
     authors: ["Robert C Martin", "角 征典 (訳)"],
     publisher: "ドワンゴ",
+    issuers: ["ドワンゴ", "KADOKAWA (発売)"],
+    publishedMonth: "2018-07",
     classification: "007.35",
   });
   assert.equal(chooseRecord(items, "9784873115658", core), undefined);
@@ -61,18 +72,20 @@ void test("NDLの書誌から、版の表記とシリーズと発行年月を読
   assert.deepEqual(item.record.ndc, [{ edition: 9, number: "134.97" }]);
   assert.equal(item.record.statement, "橋爪大三郎 著");
   assert.equal(item.issued, "2009.7");
+  assert.equal(item.record.publishedMonth, "2009-07");
   assert.deepEqual(item.isbns, ["978-4-06-288004-6"]);
   assert.deepEqual(core.describeRecord(JSON.stringify(item.record)), {
     title: "はじめての言語ゲーム",
     authors: ["橋爪 大三郎"],
     publisher: "講談社",
+    publishedMonth: "2009-07",
     series: "講談社現代新書 ; 2004",
     classification: "134.97",
   });
   assert.throws(() => readNdlItems(fixture("too-many-requests")));
 });
 
-void test("拡張からの購入は表記をそろえて先に保存し、後からNDLの書誌で書き換えても購入の記録の指紋は変わらない", async () => {
+void test("拡張からの購入は表記をそろえて先に保存し、NDLの書誌を足しても書名と著者は残して、異なる表記をISBNに添える", async () => {
   const lookup = library(new Map([[readable, readableRecord]]));
   const { notes, catalog } = scope(undefined, undefined, lookup);
   const operation = { action: "purchase", product: storeProduct, purchase: key(), lookup: true };
@@ -80,10 +93,12 @@ void test("拡張からの購入は表記をそろえて先に保存し、後か
   await catalog.bibliography.request();
   const { book } = onlyBook(notes);
   assert.deepEqual(lookup.calls, [readable]);
+  // 書誌で確かめたシリーズ名だけを書名から外すと、書名の別表記は要らない。
   assert.equal(book.title, ndlTitle);
-  assert.deepEqual(book.authors, ["Dustin Boswell", "Trevor Foucher", "角 征典"]);
+  assert.deepEqual(book.authors, storedAuthors);
   assert.deepEqual(book.authorRoles, [{ name: "角 征典", role: "訳" }]);
   const [edition] = book.editions;
+  assert.deepEqual(edition.alternates, [alternateAuthors]);
   assert.equal(edition.publisher, "オライリー・ジャパン");
   assert.deepEqual(edition.series, [{ isbn: readable, name: "THEORY/IN/PRACTICE" }]);
   assert.equal(book.pendingLookup, undefined);
@@ -104,15 +119,9 @@ void test("NDLに問い合わせられない間はそろえた表記のまま待
   assert.equal((await catalog.execute(operation)).kind, "saved");
   await catalog.bibliography.request();
   const waiting = onlyBook(notes);
-  assert.equal(
-    waiting.book.title,
-    "リーダブルコード : より良いコードを書くためのシンプルで実践的なテクニック (Theory in practice)",
-  );
-  assert.deepEqual(waiting.book.authors, [
-    "ダスティン・ボズウェル",
-    "トレバー・フォシェ",
-    "角 征典",
-  ]);
+  assert.equal(waiting.book.title, storedTitle);
+  assert.deepEqual(waiting.book.authors, storedAuthors);
+  assert.equal(waiting.book.editions[0].alternates, undefined);
   assert.ok(waiting.book.pendingLookup);
 
   notes.set(waiting.path, waiting.raw.replace(/^book-title: .*$/m, "book-title: 自分で付けた書名"));
@@ -120,7 +129,8 @@ void test("NDLに問い合わせられない間はそろえた表記のまま待
   await catalog.maintain();
   const { book } = onlyBook(notes);
   assert.equal(book.title, "自分で付けた書名");
-  assert.deepEqual(book.authors, ["Dustin Boswell", "Trevor Foucher", "角 征典"]);
+  assert.deepEqual(book.authors, storedAuthors);
+  assert.deepEqual(book.editions[0].alternates, [ndlAlternate]);
   assert.equal(book.pendingLookup, undefined);
   assert.deepEqual(lookup.calls, [readable, readable]);
   assert.equal(book.classification, "007.64");
@@ -167,14 +177,7 @@ void test("照合と照会を求めない登録は、NDLに問い合わせない
 });
 
 const unaligned = (id, title, authors) =>
-  noteFormat.create({
-    id,
-    title,
-    authors,
-    wanted: false,
-    editions: [],
-    appliedPurchases: [],
-  });
+  noteFormat.create({ id, title, authors, wanted: false, editions: [], appliedPurchases: [] });
 
 void test("表記をそろえる案は選んだ本にだけ書き、案を作った後に変わった本ページは書かない", async () => {
   const { notes, catalog } = scope();
@@ -250,9 +253,25 @@ void test("NDLで確かめる案は、ISBNごとに一度だけ問い合わせ�
   assert.deepEqual(lookup.calls, ["9784062880046", readable]);
   assert.equal(failedLookups, 1);
   assert.equal(proposals.length, 1);
-  assert.equal(proposals[0].revision.title, ndlTitle);
-  assert.equal(proposals[0].revision.editions[0].publisher, "オライリー・ジャパン");
-  assert.equal(proposals[0].revision.classification, "007.64");
+  const [{ revision }] = proposals;
+  assert.equal(revision.title, "リーダブルコード");
+  assert.equal(revision.authors, undefined);
+  assert.deepEqual(revision.editions[0].alternates, [ndlAlternate]);
+  assert.equal(revision.editions[0].publisher, "オライリー・ジャパン");
+  assert.equal(revision.classification, "007.64");
+
+  // 案を書いても書名と著者は残り、同じ書誌で確かめ直すと案は出ない。
+  assert.deepEqual(await catalog.bibliography.apply(proposals), {
+    applied: 1,
+    changed: 0,
+    failed: 0,
+  });
+  const applied = noteFormat.read(notes.get("Books/readable.md")).book;
+  assert.equal(applied.title, "リーダブルコード");
+  assert.deepEqual(applied.authors, ["ダスティン・ボズウェル"]);
+  assert.deepEqual(applied.editions[0].alternates, [ndlAlternate]);
+  const again = await catalog.bibliography.propose({ library: true }, signal, () => {});
+  assert.deepEqual(again.proposals, []);
 
   const stopped = new AbortController();
   stopped.abort();

@@ -2,8 +2,16 @@ import type { YAMLMap } from "yaml";
 import type { BibliographyRevision } from "../../core/catalog-core.ts";
 import type { BookRecord } from "./book-record.ts";
 import { classificationEdits, type SectionRule } from "./classification.ts";
-import { dropPair, fieldEdits, type Edit, type Frontmatter, type Plain } from "./edit.ts";
-import { map, type ParsedNote } from "./parse.ts";
+import {
+  dropPair,
+  fieldEdits,
+  storeAlternate,
+  type Edit,
+  type Frontmatter,
+  type Plain,
+} from "./edit.ts";
+import type { ParsedNote } from "./parse.ts";
+import { map } from "./values.ts";
 
 /** 値があれば書き、空なら項目ごと取り除く編集。もともとない項目を取り除く編集は作らない。 */
 function setOrDrop(
@@ -24,8 +32,8 @@ function rolesValue(revision: BibliographyRevision): Plain | undefined {
 }
 
 /**
- * 書名・著者・著者の役割・版の書誌・照会待ちの記録と、番号のない本の分類の番号を書き換える編集。
- * 他の項目と本文は変えない。
+ * 書名・著者・著者の役割・版の書誌とISBNごとの別の表記・照会待ちの記録と、番号のない本の分類の番号を
+ * 書き換える編集。別の表記は渡された一覧に置き換え、空なら項目ごと取り除く。他の項目と本文は変えない。
  */
 export function revisionEdits(
   note: ParsedNote,
@@ -50,12 +58,18 @@ export function revisionEdits(
     edits.push(
       ...fieldEdits(header, node, {
         publisher: text.publisher,
+        issuers: text.issuers,
+        "published-month": text.publishedMonth,
         label: text.label,
         predecessors: text.predecessors?.map(({ isbn, previous }) => ({ isbn, previous })),
       }),
     );
     const series = text.series?.map(({ isbn, name }) => ({ isbn, name }));
     edits.push(...setOrDrop(header, node, "series", series && (series.length ? series : null)));
+    const alternates = text.alternates?.map(storeAlternate);
+    edits.push(
+      ...setOrDrop(header, node, "alternates", alternates?.length === 0 ? null : alternates),
+    );
   }
   return edits;
 }
@@ -69,9 +83,13 @@ export function confirmsRevision(saved: BookRecord, revision: BibliographyRevisi
     return (
       edition !== undefined &&
       (text.publisher === undefined || edition.publisher === text.publisher) &&
+      (text.issuers === undefined || same(edition.issuers ?? [], text.issuers)) &&
+      (text.publishedMonth === undefined || edition.publishedMonth === text.publishedMonth) &&
       (text.label === undefined || edition.label === text.label) &&
       (text.series === undefined || same(edition.series ?? [], text.series)) &&
-      (text.predecessors === undefined || same(edition.predecessors, text.predecessors))
+      (text.predecessors === undefined || same(edition.predecessors, text.predecessors)) &&
+      (text.alternates === undefined ||
+        same((edition.alternates ?? []).map(storeAlternate), text.alternates.map(storeAlternate)))
     );
   });
   return (

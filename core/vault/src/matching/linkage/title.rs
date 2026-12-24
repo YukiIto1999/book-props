@@ -5,9 +5,9 @@ mod score;
 
 use super::text::{
     Format, KINDS, alike, counts, digit_runs, kana_sound, key, latin_sound, length, retargets,
-    roman, spelled, spelled_from, spelling,
+    roman, spelled, spelled_from, spelling, yearly,
 };
-use crate::matching::resolution::similar;
+use crate::matching::text::similar;
 pub(super) use comparison::{CORE, Overlap, telling};
 use comparison::{
     Numbers, ending, foreign, incompatible, numbers, replaces, same_volume, sounds_alike, tells,
@@ -42,7 +42,12 @@ impl Need {
 /// A word that names a part of a work, as `発展編`: a part is a volume by another name.
 fn part_name(text: &str) -> bool {
     let word = key(text);
-    length(&word) >= 2 && (word.ends_with('編') || word.ends_with('篇'))
+    // Only standalone chapter markers: ordinary title words such as 文章 also end in 章.
+    length(&word) >= 2 && word.ends_with(['編', '篇'])
+        || matches!(
+            word.as_str(),
+            "序章" | "前章" | "後章" | "新章" | "終章" | "最終章"
+        )
 }
 
 /// The name of a numbered series, the numbers that place a book in it and the marks between
@@ -290,6 +295,59 @@ impl Title {
                 })
     }
 
+    /// The catalogue repeats the Latin heading in kana where the store states the
+    /// language. A second name in kana, rather than a reading, must stay distinct.
+    fn translated(&self, stored: &Self) -> bool {
+        let Some(name) = self.key.strip_suffix("日本語版") else {
+            return false;
+        };
+        let Some(reading) = stored.key.strip_prefix(name) else {
+            return false;
+        };
+        if !name.bytes().all(|b| b.is_ascii_alphabetic())
+            || !reading.chars().all(|c| matches!(c, 'ァ'..='ヺ' | 'ー'))
+        {
+            return false;
+        }
+        let sound = latin_sound(name);
+        sound.len() >= 3 && sound == kana_sound(reading)
+    }
+
+    /// A bracketed section completes the title proper. Compare the individual
+    /// numbers as well as the joined text so that 1–4 cannot stand for 14.
+    fn completes_section(&self, stored: &Self) -> bool {
+        self.binding.is_empty()
+            && self.noted.iter().any(|(note, numbers)| {
+                !numbers.is_empty()
+                    && *numbers == stored.binding
+                    && note.starts_with(|c: char| c.is_ascii_digit())
+                    && note.chars().any(char::is_alphabetic)
+                    && stored
+                        .proper
+                        .strip_suffix(note)
+                        .is_some_and(|head| length(head) >= 4 && self.key.ends_with(head))
+            })
+    }
+
+    /// An annual's series may move from the front to the end without a
+    /// separator. The cut must be a word boundary, and both halves must survive.
+    fn rotated_heading(&self, other: &Self) -> bool {
+        if self.key.len() != other.key.len()
+            || !self.binding.is_empty()
+            || !other.binding.is_empty()
+        {
+            return false;
+        }
+        let mut at = 0;
+        self.words.iter().any(|word| {
+            at += word.len();
+            let (prefix, subject) = self.key.split_at(at);
+            other.key.strip_prefix(subject) == Some(prefix)
+                && length(prefix) >= 3
+                && length(subject) >= 4
+        })
+    }
+
     /// A heading may put the work in parentheses after its part title. It must name
     /// both, and any volume number in the note must agree.
     fn names_part(&self, other: &Self) -> bool {
@@ -330,6 +388,34 @@ impl Title {
                     })
                     && rest.iter().any(|word| !self.binding.contains(word))
             })
+    }
+
+    /// A store puts the series first; the catalogue appends it to the book's
+    /// own title as a subtitle, sometimes followed by the kind of supplement.
+    /// Both names must be complete, not just shared words of a series.
+    fn series_first(&self, other: &Self) -> bool {
+        if other.proper.is_empty() || self.proper != self.key || other.proper == other.key {
+            return false;
+        }
+        let Some(series) = self.proper.strip_suffix(&other.proper) else {
+            return false;
+        };
+        length(series) >= 2
+            && tells(series)
+            && tells(&other.proper)
+            && spelling(&self.words, series).is_some()
+            && other
+                .key
+                .strip_prefix(&other.proper)
+                .and_then(|subtitle| subtitle.strip_prefix(series))
+                .is_some_and(|rest| {
+                    rest.is_empty()
+                        || KINDS.contains(&rest)
+                        || CORE.contains(&rest)
+                        || rest
+                            .strip_prefix("拡張")
+                            .is_some_and(|kind| CORE.contains(&kind))
+                })
     }
 
     /// Whether every telling word of the title proper is one the other title holds: the words
@@ -560,6 +646,31 @@ impl Title {
         })
     }
 
+    /// Work links can explain omitted imprint and series text, but never a
+    /// different numbered volume, annual issue, or named part of the work.
+    pub(super) fn supports_reference(&self, stored: &Self, repeated: bool) -> bool {
+        let stated = numbers(self, stored);
+        let volumes = same_volume(self, stored);
+        if incompatible(self, stored, stated, volumes)
+            || self.companion(stored)
+            || stored.companion(self)
+        {
+            return false;
+        }
+        if repeated || self.same_words(stored) {
+            return true;
+        }
+        if matches!(stated, Numbers::First | Numbers::OneSide)
+            && stored.binding.iter().any(|n| !self.explains(n, stored))
+        {
+            return false;
+        }
+        self.key.contains(&stored.key)
+            || stored.key.contains(&self.key)
+            || self.holds_words(stored)
+            || stored.holds_words(self)
+    }
+
     /// The same words, in any order.
     pub(super) fn same_words(&self, other: &Self) -> bool {
         self.key == other.key || self.key.len() == other.key.len() && self.atoms == other.atoms
@@ -681,6 +792,12 @@ pub(super) struct TitleSignals {
     clipped: bool,
     /// The same title proper.
     same_proper: bool,
+    /// Both headings state an annual edition.
+    annual: bool,
+    /// The store sets the numbered section in a note after the heading.
+    section: bool,
+    /// The store names the translation and the catalogue spells its reading.
+    translation: bool,
     foreign: bool,
     numbers: Numbers,
     /// The listing is the whole stored title but its volume, a number other than the first: a
@@ -714,7 +831,10 @@ impl TitleSignals {
         let named_part = product.names_part(stored)
             || stored.names_part(product)
             || product.joined_volume(stored);
-        let exact = product.same_words(stored);
+        let annual = product.label.as_deref().and_then(yearly).is_some()
+            && stored.label.as_deref().and_then(yearly).is_some();
+        let exact = product.same_words(stored)
+            || annual && (product.rotated_heading(stored) || stored.rotated_heading(product));
         let same_proper = !product.proper.is_empty() && product.proper == stored.proper;
         let body = Overlap::of(&product.grams, &stored.grams);
         // A listing may leave out subtitles, but not one that states the edition.
@@ -722,9 +842,11 @@ impl TitleSignals {
             .key
             .strip_prefix(&stored.key)
             .is_some_and(|suffix| CORE.contains(&suffix));
-        let abridged = same_proper
-            && (product.key == product.proper && !stored.edition_subtitle
-                || stored.key == stored.proper && !product.edition_subtitle)
+        let abridged = product.series_first(stored)
+            || stored.series_first(product)
+            || same_proper
+                && (product.key == product.proper && !stored.edition_subtitle
+                    || stored.key == stored.proper && !product.edition_subtitle)
             || product.clips_subtitle(stored, body)
             || body.dice >= ALIKE && product.clips_volume(stored)
             || manual;
@@ -891,6 +1013,9 @@ impl TitleSignals {
                 && length(&product.key) >= CUT
                 && product.clips_volume(stored),
             same_proper,
+            annual,
+            section: !exact && product.completes_section(stored),
+            translation: !exact && product.translated(stored),
             foreign: foreign(product, stored),
             numbers,
             volumes,
@@ -913,9 +1038,14 @@ impl TitleSignals {
         })
     }
 
-    /// The same words, or one title names the part of the other.
-    const fn whole(&self) -> bool {
-        self.exact || self.named_part
+    /// Explicit exceptions for *offering* a choice, never for promoting a score.
+    fn changed_annual(&self) -> bool {
+        self.annual
+            && !self.exact
+            && self.same_proper
+            && !self.serial
+            && !self.titled_volume
+            && (self.numbers != Numbers::OneSide || self.named_part || self.volumes == Some(true))
     }
 
     /// The lesser share of its telling words either title finds in the other.
@@ -942,6 +1072,16 @@ impl TitleSignals {
     /// The words each title holds alone sound alike, as [`sounds_alike`] tells.
     const fn sounds(&self) -> bool {
         self.sound >= 0.7
+    }
+}
+
+impl super::Signals {
+    pub(super) fn warning(&self) -> bool {
+        self.imprint == super::Imprint::Same
+            && !self.title.sibling
+            && !self.title.notes
+            && (self.collective_heading && self.when == super::When::Day
+                || self.different_edition && self.title.changed_annual())
     }
 }
 

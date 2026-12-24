@@ -1,4 +1,7 @@
-//! The same non-destructive merge for an automatic lookup and a manual review.
+//! The same non-destructive merge for an automatic lookup and a manual review: the stored title
+//! keeps its spelling and gains only a volume or part it lacks, and the record's own spelling of
+//! the heading is kept apart, for matching. A record that names another volume or part than the
+//! book describes another book: it speaks for none of the book's text and is reported instead.
 use super::{
     Described,
     series::source_title,
@@ -8,90 +11,129 @@ use super::{
 use crate::identity::title_key;
 use crate::model::{BibliographyRevision, Book};
 
-fn disagrees(stored: &Heading, record: &Described) -> bool {
-    if let (Some(a), Some(b)) = (&stored.volume, &record.volume)
+/// Whether a volume or part names another one than the stored heading does.
+pub(super) fn conflicts(stored: &Heading, volume: Option<&str>, part: Option<&str>) -> bool {
+    if let (Some(a), Some(b)) = (&stored.volume, volume)
         && canonical(a) != canonical(b)
     {
         return true;
     }
-    if let (Some(a), Some(b)) = (&stored.part_title, &record.part_title) {
+    if let (Some(a), Some(b)) = (&stored.part_title, part) {
         return title_key(a) != title_key(b);
     }
     false
 }
 
-fn combine(stored: &Heading, record: &Described) -> String {
-    // Keep the local spelling of an equivalent trailing volume (e.g. a year range).
-    if let (Some(local), Some(found)) = (&stored.volume, &record.volume)
-        && local != found
-        && let Some(a) = stored.title.strip_suffix(local)
-        && let Some(b) = record.title.strip_suffix(found)
-        && title_key(a) == title_key(b)
-    {
-        return stored.title.clone();
-    }
-    let old = title_key(&stored.title);
-    let new = title_key(&record.title);
-    if old == new {
-        return record.title.clone();
-    }
-    let (head, sub) = stored
-        .title
-        .split_once(SEPARATOR)
-        .unwrap_or((&stored.title, ""));
-    let part = record.title.split_once(SEPARATOR).map(|(_, part)| part);
-    if old.starts_with(&new) || stored.volume.is_some() && record.volume.is_none() {
-        if sub.is_empty()
-            && let Some(part) = part
-            && record.volume.is_none()
-            && record.part_title.is_some()
-            && !old.contains(&title_key(part))
-            && stored.part_title.is_none()
-        {
-            return format!("{head}{SEPARATOR}{part}");
-        }
-        return stored.title.clone();
-    }
-    if !sub.is_empty() && !new.contains(&title_key(sub)) {
-        if part.is_none() && stored.volume.is_none() {
-            return format!("{}{SEPARATOR}{sub}", record.title);
-        }
-        return stored.title.clone();
-    }
-    if stored.part_title.is_some() && record.part_title.is_none() && !new.contains(&title_key(head))
-    {
-        return stored.title.clone();
-    }
-    record.title.clone()
+fn disagrees(stored: &Heading, record: &Described) -> bool {
+    conflicts(
+        stored,
+        record.volume.as_deref(),
+        record.part_title.as_deref(),
+    )
 }
 
+/// The heading a book has once a revision is written: the revised title, volume, and part where
+/// the revision gives them, the stored ones otherwise.
+pub(super) struct BookHeading {
+    title: String,
+    volume: Option<String>,
+    part_title: Option<String>,
+}
+
+impl BookHeading {
+    pub(super) fn new(book: &Book, revision: &BibliographyRevision) -> Self {
+        Self {
+            title: revision.title.clone().unwrap_or_else(|| book.title.clone()),
+            volume: revision.volume.clone().or_else(|| book.volume.clone()),
+            part_title: revision
+                .part_title
+                .clone()
+                .or_else(|| book.part_title.clone()),
+        }
+    }
+
+    /// The heading as a record compares with it: without the series the record states.
+    pub(super) fn of(&self, record: Option<&Described>) -> Heading {
+        let title = source_title(
+            &self.title,
+            record.and_then(|found| found.series.as_deref()),
+        );
+        Heading::new(title, self.volume.as_deref(), self.part_title.as_deref())
+    }
+
+    /// Whether a record names another volume or part than the book.
+    pub(super) fn contradicted_by(&self, record: &Described) -> bool {
+        disagrees(&self.of(Some(record)), record)
+    }
+}
+
+/// How a conflict names the volume or part a record describes: its title, or, without one, the
+/// volume and part alone.
+pub(super) fn conflict(record: &Described) -> String {
+    if !record.title.is_empty() {
+        return record.title.clone();
+    }
+    [record.volume.as_deref(), record.part_title.as_deref()]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(SEPARATOR)
+}
+
+/// How a record writes the heading of a book it agrees with: the record's title reconciled with
+/// the stored one, with the volume and part either names. `None` when it names another volume or
+/// part.
+pub(super) fn record_heading(stored: &Heading, record: &Described) -> Option<Heading> {
+    (!record.title.is_empty() && !disagrees(stored, record)).then(|| {
+        Heading::new(
+            record.title.clone(),
+            stored.volume.as_deref().or(record.volume.as_deref()),
+            stored
+                .part_title
+                .as_deref()
+                .or(record.part_title.as_deref()),
+        )
+    })
+}
+
+/// The stored title with the volume and part a record adds to it; a blank title takes the
+/// record's. The caller passes only a record that agrees with the book's heading.
 pub(super) fn reconcile(
     book: &Book,
     current: &str,
     found: Option<&Described>,
     revision: &mut BibliographyRevision,
 ) {
+    // A structured field already present in the note need not be repeated in
+    // its display title. It still constrains which catalogue heading may match.
     let title = source_title(current, found.and_then(|record| record.series.as_deref()));
-    let stored = Heading::new(
-        title,
-        revision.volume.as_deref().or(book.volume.as_deref()),
-        revision
-            .part_title
-            .as_deref()
-            .or(book.part_title.as_deref()),
-    );
+    let mut stored = Heading::new(title, None, None);
+    if let Some(volume) = revision.volume.as_ref().or(book.volume.as_ref()) {
+        stored.volume = Some(volume.clone());
+    }
+    if let Some(part) = revision.part_title.as_ref().or(book.part_title.as_ref()) {
+        stored.part_title = Some(part.clone());
+    }
     let merged = match found {
-        Some(record) if disagrees(&stored, record) => {
-            revision.title_conflict = Some(record.title.clone());
-            return;
-        }
         Some(record) => Heading::new(
-            combine(&stored, record),
-            stored.volume.as_deref().or(record.volume.as_deref()),
-            stored
-                .part_title
-                .as_deref()
-                .or(record.part_title.as_deref()),
+            if stored.title.trim().is_empty() {
+                record.title.clone()
+            } else {
+                stored.title
+            },
+            if book.volume.is_none() {
+                stored.volume.as_deref().or(record.volume.as_deref())
+            } else {
+                None
+            },
+            if book.part_title.is_none() {
+                stored
+                    .part_title
+                    .as_deref()
+                    .or(record.part_title.as_deref())
+            } else {
+                None
+            },
         ),
         None => stored,
     };

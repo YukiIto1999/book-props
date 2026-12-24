@@ -64,21 +64,30 @@ fn review(book: &Value, answers: Value) -> Value {
     serde_json::to_value(plan_review(&request)).expect("encode revision")
 }
 
+/// How `record()` names the authors of the store product, kept beside the stored ones.
+fn record_authors(isbn: &str) -> Value {
+    json!({"isbn": isbn, "authors": ["Dustin Boswell", "Trevor Foucher", "角 征典"],
+        "authorRoles": [{"name": "角 征典", "role": "訳"}]})
+}
+
+const RECORD_TITLE: &str =
+    "リーダブルコード : より良いコードを書くためのシンプルで実践的なテクニック";
+
 #[test]
 fn enrichment_and_review_keep_the_same_parts_without_duplication() {
     for (store, catalogue, expected) in [
         ("街（上） (文庫 7)", "街", "街(上)"),
         ("街 (下)", "街 : 港町編", "街 (下) : 港町編"),
-        ("街 : 港町編", "街 (下)", "街 (下) : 港町編"),
+        ("街 : 港町編", "街 (下)", "街 : 港町編 (下)"),
         ("街 (上) : 城内編", "街 (下) : 港町編", "街 (上) : 城内編"),
         ("街 2 : 港町編", "街 2 : 城内編", "街 2 : 港町編"),
         ("街 2", "街 20", "街 2"),
-        ("街 第2版", "街", "街"),
+        ("街 第2版", "街", "街 第2版"),
         ("街 第5版 上", "街", "街 第5版 上"),
         ("街 Vol.2 : 港町編", "街", "街 Vol.2 : 港町編"),
         ("街2", "街", "街2"),
         ("青鬼 復讐編", "青鬼 : 異形編", "青鬼 復讐編"),
-        ("街 第2巻", "街 2 : 港町編", "街 2 : 港町編"),
+        ("街 第2巻", "街 2 : 港町編", "街 第2巻 : 港町編"),
         ("街（上）港町編", "街 (上)", "街(上)港町編"),
         ("街 : 港町編 (上)", "街 : 港町編", "街 : 港町編 (上)"),
         ("街 (前)", "街 (前) : 出発", "街 (前) : 出発"),
@@ -122,9 +131,10 @@ fn structured_heading_survives_a_missing_part_and_reports_a_different_part() {
         let auto = enrich(&book, answers.clone());
         for revision in [&auto["revision"], &review(&book, answers)] {
             assert_eq!(revision["titleConflict"], incoming);
-            for key in ["title", "volume", "partTitle"] {
+            for key in ["title", "volume", "partTitle", "authors", "classification"] {
                 assert!(revision.get(key).is_none());
             }
+            assert_eq!(revision["editions"], json!([]), "{revision}");
         }
     }
     let partial = review(
@@ -410,22 +420,17 @@ fn the_library_record_replaces_only_what_the_write_left() {
     let written = enrich(&book, json!([{"isbn": ISBN, "record": record()}]));
     assert_eq!(written["kind"], "write");
     let revision = &written["revision"];
-    assert_eq!(
-        revision["title"],
-        "リーダブルコード : より良いコードを書くためのシンプルで実践的なテクニック"
-    );
-    assert_eq!(
-        revision["authors"],
-        json!(["Dustin Boswell", "Trevor Foucher", "角 征典"])
-    );
-    assert_eq!(
-        revision["authorRoles"],
-        json!([{"name": "角 征典", "role": "訳"}])
-    );
+    // The written title loses only the series the record states; the authors the store wrote stay,
+    // with the record's spelling kept beside the edition.
+    assert_eq!(revision["title"], RECORD_TITLE);
+    assert!(revision.get("authors").is_none());
+    assert!(revision.get("authorRoles").is_none());
     assert_eq!(
         revision["editions"],
         json!([{"id": "new-edition", "publisher": "オライリー・ジャパン",
-            "series": [{"isbn": ISBN, "name": "THEORY/IN/PRACTICE"}]}])
+            "issuers": ["オライリー・ジャパン", "オーム社 (発売)"],
+            "series": [{"isbn": ISBN, "name": "THEORY/IN/PRACTICE"}],
+            "alternates": [record_authors(ISBN)]}])
     );
     assert_eq!(revision["endsLookups"], true);
 
@@ -436,14 +441,13 @@ fn the_library_record_replaces_only_what_the_write_left() {
     let kept = enrich(&edited, json!([{"isbn": ISBN, "record": record()}]));
     let revision = &kept["revision"];
     assert!(revision.get("title").is_none());
-    assert_eq!(
-        revision["authors"],
-        json!(["Dustin Boswell", "Trevor Foucher", "角 征典"])
-    );
+    assert!(revision.get("authors").is_none());
+    let mut alternate = record_authors(ISBN);
+    alternate["title"] = json!(RECORD_TITLE);
     assert_eq!(
         revision["editions"],
         json!([{"id": "new-edition", "series": [{"isbn": "9780306406157", "name": "別の版"},
-            {"isbn": ISBN, "name": "THEORY/IN/PRACTICE"}]}])
+            {"isbn": ISBN, "name": "THEORY/IN/PRACTICE"}], "alternates": [alternate]}])
     );
 
     let mut renamed = book;
@@ -474,7 +478,8 @@ fn a_write_to_a_stored_edition_waits_for_the_blank_fields_it_left() {
     assert_eq!(
         pending,
         json!([
-            {"isbn": ISBN, "editionId": "first", "written": [{"field": "label"}, {"field": "series"}]}
+            {"isbn": ISBN, "editionId": "first", "written": [{"field": "label"}, {"field": "series"},
+                {"field": "issuers"}, {"field": "publishedMonth"}]}
         ])
     );
 
@@ -486,10 +491,91 @@ fn a_write_to_a_stored_edition_waits_for_the_blank_fields_it_left() {
         json!([{"isbn": ISBN, "record": found}, {"isbn": other}]),
     );
     assert!(written["revision"].get("title").is_none());
+    assert!(written["revision"].get("authors").is_none());
+    let mut alternate = record_authors(ISBN);
+    alternate["title"] = json!(RECORD_TITLE);
     assert_eq!(
         written["revision"]["editions"],
         json!([{"id": "first", "label": "初版", "series": [{"isbn": other, "name": "別の版"},
-            {"isbn": ISBN, "name": "THEORY/IN/PRACTICE"}]}])
+            {"isbn": ISBN, "name": "THEORY/IN/PRACTICE"}], "alternates": [alternate]}])
+    );
+}
+
+#[test]
+fn the_library_record_adds_its_issuers_and_month_only_where_the_write_left_them() {
+    let book = stored(&plan("recordOwnership", store_product(), json!([]), true));
+    let mut found = record();
+    found["publishedMonth"] = json!("2012-06");
+    let answers = json!([{"isbn": ISBN, "record": found}]);
+    let edition = |book: &Value| enrich(book, answers.clone())["revision"]["editions"][0].clone();
+    let issuers = json!(["オライリー・ジャパン", "オーム社 (発売)"]);
+    let series = json!([{"isbn": ISBN, "name": "THEORY/IN/PRACTICE"}]);
+    let alternates = json!([record_authors(ISBN)]);
+    assert_eq!(
+        edition(&book),
+        json!({"id": "new-edition", "publisher": "オライリー・ジャパン", "issuers": issuers,
+            "publishedMonth": "2012-06", "series": series, "alternates": alternates})
+    );
+
+    let mut edited = book.clone();
+    edited["editions"][0]["details"]["publishedMonth"] = json!("2012-05");
+    edited["editions"][0]["details"]["issuers"] = json!(["自分で書いた発行者"]);
+    assert_eq!(
+        edition(&edited),
+        json!({"id": "new-edition", "publisher": "オライリー・ジャパン", "series": series,
+            "alternates": alternates})
+    );
+
+    let mut dated = book.clone();
+    dated["editions"][0]["details"]["publishedOn"] = json!("2012-06-15");
+    assert_eq!(
+        edition(&dated),
+        json!({"id": "new-edition", "publisher": "オライリー・ジャパン", "issuers": issuers,
+            "series": series, "alternates": alternates})
+    );
+
+    let mut earlier = book.clone();
+    let mut pending: Value =
+        serde_json::from_str(book["pendingLookup"].as_str().expect("lookup")).expect("json");
+    for lookup in pending.as_array_mut().expect("lookups") {
+        lookup["written"]
+            .as_array_mut()
+            .expect("written")
+            .retain(|field| !matches!(field["field"].as_str(), Some("issuers" | "publishedMonth")));
+    }
+    earlier["pendingLookup"] = json!(pending.to_string());
+    assert_eq!(
+        edition(&earlier),
+        json!({"id": "new-edition", "publisher": "オライリー・ジャパン", "series": series,
+            "alternates": alternates})
+    );
+}
+
+#[test]
+fn a_library_product_with_its_issuers_and_month_leaves_them_to_the_lookup_unchanged() {
+    let product = json!({"title": "リーダブルコード", "authors": ["角征典"], "isbns": [ISBN],
+        "details": {"publisher": "オライリー・ジャパン",
+            "issuers": [" オライリー・ジャパン", "オーム社  (発売)"], "publishedMonth": " 2012-06 "}});
+    let planned = plan("recordOwnership", product, json!([]), true);
+    let written = &planned["newBook"]["editions"][0];
+    assert_eq!(
+        written["issuers"],
+        json!(["オライリー・ジャパン", "オーム社 (発売)"])
+    );
+    assert_eq!(written["publishedMonth"], "2012-06");
+    let mut book = stored(&planned);
+    book["authorRoles"] = json!([]);
+    book["editions"][0]["details"]["issuers"] = written["issuers"].clone();
+    book["editions"][0]["details"]["publishedMonth"] = written["publishedMonth"].clone();
+    let mut found = record();
+    found["publishedMonth"] = json!("2012-06");
+    let enriched = enrich(&book, json!([{"isbn": ISBN, "record": found}]));
+    let mut alternate = record_authors(ISBN);
+    alternate["title"] = json!(RECORD_TITLE);
+    assert_eq!(
+        enriched["revision"]["editions"],
+        json!([{"id": "new-edition", "series": [{"isbn": ISBN, "name": "THEORY/IN/PRACTICE"}],
+            "alternates": [alternate]}])
     );
 }
 
@@ -612,8 +698,19 @@ fn a_review_proposes_the_stored_spelling_and_the_library_record() {
     )
     .expect("decode request");
     let proposed = serde_json::to_value(plan_review(&request)).expect("encode revision");
-    assert_eq!(proposed["authors"], json!(["橋爪 大三郎"]));
-    assert_eq!(proposed["authorRoles"], json!([]));
+    // The stored authors keep their spelling; the record's are kept beside the edition.
+    assert_eq!(
+        proposed["authors"],
+        json!(["島田 浩二", "菊池 たけし", "F.E.A.R."])
+    );
+    assert_eq!(
+        proposed["authorRoles"],
+        json!([{"name": "島田 浩二", "role": "訳"}])
+    );
+    let alternate = &proposed["editions"][0]["alternates"][0];
+    assert_eq!(alternate["isbn"], "9784062880046");
+    assert_eq!(alternate["authors"], json!(["橋爪 大三郎"]));
+    assert!(alternate.get("authorRoles").is_none());
 }
 
 fn readable_code(title: &str, edition: Value) -> Value {
@@ -641,7 +738,7 @@ fn a_review_proposes_nothing_for_a_book_already_in_the_stored_spelling() {
 }
 
 #[test]
-fn a_review_takes_the_record_title_and_fills_the_edition_text() {
+fn a_review_keeps_the_stored_title_beside_the_record_title_and_fills_the_edition_text() {
     let book = readable_code(
         "リーダブルコード",
         json!({"id": "first", "owned": true, "isbns": [ISBN],
@@ -652,9 +749,64 @@ fn a_review_takes_the_record_title_and_fills_the_edition_text() {
     assert_eq!(
         review(&book, json!([{"isbn": ISBN, "record": record}])),
         json!({
-            "title": "リーダブルコード : より良いコード",
-            "editions": [{"id": "first", "publisher": "オライリー・ジャパン", "label": "第2版"}]
+            "editions": [{"id": "first", "publisher": "オライリー・ジャパン", "label": "第2版",
+                "alternates": [{"isbn": ISBN, "title": "リーダブルコード : より良いコード"}]}]
         })
+    );
+}
+
+#[test]
+fn a_review_adds_the_record_issuers_and_fills_a_blank_month() {
+    let edition = json!({"id": "first", "owned": true, "isbns": [ISBN], "label": "初版",
+        "details": {"publisher": "オライリー・ジャパン"}});
+    let mut found = json!({"title": "リーダブルコード", "creators": ["角, 征典"],
+        "statement": "角征典 訳", "publishers": ["オライリー・ジャパン", "オーム社 (発売)"],
+        "publishedMonth": "2012-06"});
+    let issuers = json!(["オライリー・ジャパン", "オーム社 (発売)"]);
+    let proposed = |edition: &Value, found: &Value| {
+        review(
+            &readable_code("リーダブルコード", edition.clone()),
+            json!([{"isbn": ISBN, "record": found}]),
+        )
+    };
+    assert_eq!(
+        proposed(&edition, &found),
+        json!({"editions": [{"id": "first", "issuers": issuers, "publishedMonth": "2012-06"}]})
+    );
+
+    let mut settled = edition.clone();
+    settled["details"]["issuers"] = issuers.clone();
+    settled["details"]["publishedMonth"] = json!("2012-05");
+    assert_eq!(proposed(&settled, &found), json!({"editions": []}));
+
+    let mut dated = edition.clone();
+    dated["details"]["publishedOn"] = json!("2012-06-15");
+    assert_eq!(
+        proposed(&dated, &found),
+        json!({"editions": [{"id": "first", "issuers": issuers}]})
+    );
+
+    found["publishers"] = json!(["オライリー・ジャパン"]);
+    found
+        .as_object_mut()
+        .expect("record")
+        .remove("publishedMonth");
+    assert_eq!(proposed(&edition, &found), json!({"editions": []}));
+}
+
+#[test]
+fn a_volume_already_recorded_separately_is_not_appended_to_the_local_title() {
+    let mut book = readable_code(
+        "雑誌総集編[Vol.1〜30]",
+        json!({"id":"first", "owned":true, "isbns":[ISBN]}),
+    );
+    book["volume"] = json!("総集編[3]");
+    let answer = json!([{"isbn":ISBN, "record":{"title":"雑誌","volume":"総集編[3]"}}]);
+    let change = review(&book, answer);
+    assert!(change.get("title").is_none(), "{change}");
+    assert_eq!(
+        change["editions"][0]["alternates"][0]["title"],
+        "雑誌 総集編[3]"
     );
 }
 
@@ -671,4 +823,231 @@ fn a_record_without_a_title_leaves_the_stored_title_to_its_series() {
         review(&book, json!([{"isbn": ISBN, "record": record}])),
         json!({"title": "リーダブルコード", "editions": []})
     );
+}
+
+#[test]
+fn a_review_keeps_the_record_spelling_of_each_live_isbn_once_and_only_while_it_differs() {
+    let other = "9780306406157";
+    let found = json!({"title": "リーダブルコード : より良いコード",
+        "creators": ["Boswell, Dustin"], "statement": "Dustin Boswell 著"});
+    let answers = json!([{"isbn": ISBN, "record": found}]);
+    let archived = json!({"id": "old", "owned": false, "isbns": ["9784000000004"],
+        "archivedAt": "2025-01-01", "details": {},
+        "alternates": [{"isbn": "9784000000004", "title": "古い表記"}]});
+    let mut book = readable_code(
+        "リーダブルコード",
+        json!({"id": "first", "owned": true, "isbns": [ISBN, other], "details": {}}),
+    );
+    book["editions"]
+        .as_array_mut()
+        .expect("editions")
+        .push(archived);
+    let alternate = json!({"isbn": ISBN, "title": "リーダブルコード : より良いコード",
+        "authors": ["Dustin Boswell"]});
+    assert_eq!(
+        review(&book, answers.clone()),
+        json!({"editions": [{"id": "first", "alternates": [alternate]}]})
+    );
+
+    book["editions"][0]["alternates"] = json!([alternate]);
+    assert_eq!(review(&book, answers.clone()), json!({"editions": []}));
+    assert_eq!(
+        review(&book, json!([{"isbn": other}])),
+        json!({"editions": []})
+    );
+
+    let mut retitled = book.clone();
+    retitled["title"] = json!("リーダブルコード : より良いコード");
+    assert_eq!(
+        review(&retitled, json!([])),
+        json!({"editions": [{"id": "first",
+            "alternates": [{"isbn": ISBN, "authors": ["Dustin Boswell"]}]}]})
+    );
+
+    let mut moved = book;
+    moved["editions"][0]["isbns"] = json!([other]);
+    assert_eq!(
+        review(&moved, answers),
+        json!({"editions": [{"id": "first", "alternates": []}]})
+    );
+}
+
+#[test]
+fn a_record_adds_a_missing_volume_but_keeps_no_title_for_another_volume() {
+    let mut book = readable_code(
+        "冒険",
+        json!({"id": "first", "owned": true, "isbns": [ISBN], "details": {}}),
+    );
+    let found = |volume: &str| {
+        json!([{"isbn": ISBN, "record": {"title": "冒険", "volume": volume,
+            "creators": ["角, 征典"], "statement": "角征典 訳"}}])
+    };
+    assert_eq!(
+        review(&book, found("2")),
+        json!({"title": "冒険 2", "volume": "2", "editions": []})
+    );
+    book["title"] = json!("冒険 2");
+    book["volume"] = json!("2");
+    assert_eq!(
+        review(&book, found("3")),
+        json!({"titleConflict": "冒険 3", "editions": []})
+    );
+}
+
+const OTHER: &str = "9780306406157";
+
+/// The library's record of the third volume, under the ISBN of a book the user keeps as the second.
+fn third_volume() -> Value {
+    json!({"title": "冒険", "volume": "3", "creators": ["佐藤, 次郎"], "statement": "佐藤次郎 著",
+        "publishers": ["南社", "東社 (発売)"], "series": ["南文庫 ; 12"], "publishedMonth": "2020-01",
+        "edition": "新装版", "ndc": [{"edition": 10, "number": "913.6"}]})
+}
+
+fn adventure(title: &str, volume: Option<&str>, edition: Value) -> Value {
+    json!({"id": "book", "title": title, "volume": volume, "authors": ["田中 太郎"],
+        "wanted": false, "editions": [edition], "appliedPurchases": []})
+}
+
+#[test]
+fn a_record_of_another_volume_gives_the_book_nothing_but_the_conflict() {
+    for authors in [json!(["田中 太郎"]), json!([])] {
+        let product = json!({"title": "冒険 2", "authors": authors, "isbns": [ISBN],
+            "details": {"publisher": "北社"}});
+        let write = plan("recordOwnership", product, json!([]), true);
+        let mut book = stored(&write);
+        book["volume"] = write["newBook"]["volume"].clone();
+        book["authorRoles"] = json!([]);
+        assert_eq!(book["volume"], "2");
+        if authors != json!([]) {
+            // Edited after the write: the user's list stays whatever the record says.
+            book["authors"] = json!(["田中 太郎", "山田 花子"]);
+        }
+        let answers = json!([{"isbn": ISBN, "record": third_volume(), "previousIsbn": OTHER}]);
+        assert_eq!(
+            enrich(&book, answers.clone()),
+            json!({"kind": "write", "revision": {"titleConflict": "冒険 3", "editions": [],
+                "endsLookups": true}}),
+            "{authors}"
+        );
+        book.as_object_mut().expect("book").remove("pendingLookup");
+        assert_eq!(
+            review(&book, answers),
+            json!({"titleConflict": "冒険 3", "editions": []}),
+            "{authors}"
+        );
+    }
+}
+
+#[test]
+fn a_spelling_kept_from_another_volume_goes_whole_and_others_stay() {
+    let fitting = json!({"isbn": OTHER, "authors": ["Taro Tanaka"]});
+    for leaked in [
+        json!({"isbn": ISBN, "authors": ["佐藤 次郎"]}),
+        json!({"isbn": ISBN, "title": "冒険 3", "volume": "3", "authors": ["佐藤 次郎"]}),
+        json!({"isbn": ISBN, "title": "冒険 3", "authors": ["佐藤 次郎"]}),
+    ] {
+        let book = adventure(
+            "冒険 2",
+            Some("2"),
+            json!({"id": "first", "owned": true, "isbns": [ISBN, OTHER],
+                "details": {"publisher": "北社"}, "alternates": [leaked, fitting]}),
+        );
+        let kept = json!({"editions": [{"id": "first", "alternates": [fitting]}]});
+        if leaked.get("title").is_some() {
+            assert_eq!(review(&book, json!([])), kept, "{leaked}");
+        }
+        let mut conflict = kept;
+        conflict["titleConflict"] = json!("冒険 3");
+        assert_eq!(
+            review(&book, json!([{"isbn": ISBN, "record": third_volume()}])),
+            conflict,
+            "{leaked}"
+        );
+    }
+}
+
+#[test]
+fn another_isbn_of_the_volume_still_fills_the_book_beside_a_conflict() {
+    let second = json!({"title": "冒険", "volume": "第2巻", "creators": ["Tanaka, Taro"],
+        "statement": "Taro Tanaka 著", "publishers": ["北社出版"],
+        "ndc": [{"edition": 10, "number": "913.8"}]});
+    let answers = json!([
+        {"isbn": ISBN, "record": third_volume(), "previousIsbn": "9784000000000"},
+        {"isbn": OTHER, "record": second, "previousIsbn": "9784062880046"}
+    ]);
+    let mut book = adventure(
+        "冒険 2",
+        Some("2"),
+        json!({"id": "first", "owned": true, "isbns": [ISBN, OTHER],
+            "details": {"publisher": "北社"}}),
+    );
+    let edition = json!({"id": "first", "publisher": "北社出版",
+        "predecessors": [{"isbn": OTHER, "previous": "9784062880046"}],
+        "alternates": [{"isbn": OTHER, "authors": ["Taro Tanaka"]}]});
+    assert_eq!(
+        review(&book, answers.clone()),
+        json!({"titleConflict": "冒険 3", "classification": "913.8", "editions": [edition]})
+    );
+
+    let left = json!([{"field": "publisher", "value": "北社"}, {"field": "series"},
+        {"field": "publishedMonth"}]);
+    book["pendingLookup"] = json!(
+        json!([{"isbn": ISBN, "editionId": "first", "written": left},
+            {"isbn": OTHER, "editionId": "first", "written": left}])
+        .to_string()
+    );
+    assert_eq!(
+        enrich(&book, answers)["revision"],
+        json!({"titleConflict": "冒険 3", "classification": "913.8", "editions": [edition],
+            "endsLookups": true})
+    );
+}
+
+#[test]
+fn the_volume_one_record_adds_rules_out_another_isbn_naming_another() {
+    let second = json!({"title": "冒険", "volume": "2", "creators": ["田中, 太郎"],
+        "statement": "田中太郎 著"});
+    let book = adventure(
+        "冒険",
+        None,
+        json!({"id": "first", "owned": true, "isbns": [ISBN, OTHER],
+            "details": {"publisher": "北社"}}),
+    );
+    assert_eq!(
+        review(
+            &book,
+            json!([{"isbn": ISBN, "record": second}, {"isbn": OTHER, "record": third_volume()}])
+        ),
+        json!({"title": "冒険 2", "volume": "2", "titleConflict": "冒険 3", "editions": []})
+    );
+}
+
+#[test]
+fn the_library_names_the_authors_only_of_a_book_written_without_them() {
+    let mut product = store_product();
+    product["authors"] = json!([]);
+    let mut book = stored(&plan("recordOwnership", product, json!([]), true));
+    book["authors"] = json!([]);
+    book["authorRoles"] = json!([]);
+    book["editions"][0]["alternates"] = json!([{"isbn": "9780306406157", "title": "古い表記"}]);
+    let answers = json!([{"isbn": ISBN, "record": record()}]);
+    let revision = &enrich(&book, answers.clone())["revision"];
+    assert_eq!(
+        revision["authors"],
+        json!(["Dustin Boswell", "Trevor Foucher", "角 征典"])
+    );
+    assert_eq!(
+        revision["authorRoles"],
+        json!([{"name": "角 征典", "role": "訳"}])
+    );
+    assert_eq!(revision["title"], RECORD_TITLE);
+    assert_eq!(revision["editions"][0]["alternates"], json!([]));
+
+    book.as_object_mut().expect("book").remove("pendingLookup");
+    let proposed = review(&book, answers);
+    assert_eq!(
+        proposed["authors"],
+        json!(["Dustin Boswell", "Trevor Foucher", "角 征典"])
+    );
+    assert_eq!(proposed["editions"][0]["alternates"], json!([]));
 }

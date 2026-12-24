@@ -1,5 +1,5 @@
 import type { EditionIdentifier, Product as WireProduct } from "@book-props/vault-contract";
-import type { BookRecord } from "../adapters/note-format/book-record.ts";
+import type { BookRecord, EditionRecord } from "../adapters/note-format/book-record.ts";
 import type { NoteFormat } from "../adapters/note-format/note-format.ts";
 import type { Action, BookOptions, CatalogCore, IsbnList, Outcome } from "../core/catalog-core.ts";
 import { optionalField } from "../shared/optional-field.ts";
@@ -29,18 +29,13 @@ import { CatalogRules, type Commit, type Stamp } from "./rules.ts";
 import { ShelfQuery } from "./shelf-query.ts";
 
 /**
- * 拡張から届く書誌と同じ形に、登録画面で扱う購入の記録と、書誌が示すシリーズと日本十進分類法の
- * 番号を加えたもの。
+ * 拡張から届く書誌に、登録画面で扱う購入の記録と、国立国会図書館サーチの書誌が示す本と版の項目を
+ * 加えたもの。シリーズは版のシリーズ名だけ。
  */
 export type Product = Readonly<
-  WireProduct & {
-    purchasedOn?: string;
-    purchasedFrom?: string;
-    volume?: string;
-    partTitle?: string;
-    series?: string;
-    classification?: string;
-  }
+  WireProduct &
+    Pick<EditionRecord, "purchasedOn" | "purchasedFrom" | "issuers" | "publishedMonth"> &
+    Pick<BookRecord, "volume" | "partTitle" | "classification"> & { series?: string }
 >;
 export type PurchaseKey = Readonly<{ clientId: string; requestId: string; issuedAt: number }>;
 export type Selection = Readonly<{ bookId: string; editionId?: string }>;

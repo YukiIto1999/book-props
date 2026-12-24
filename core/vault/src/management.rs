@@ -1,6 +1,6 @@
 //! Which management commands the stored books accept, and the change each one writes.
 
-use crate::identity::valid_identifiers;
+use crate::identity::{kept_references, valid_identifiers, valid_work_references};
 use crate::model::{
     Book, BookOptions, BookStep, CustomField, Edition, EditionOptions, ManagementCommand,
     ManagementPlan, ManagementRequest, MoveCopy, MoveStage, OptionsRequest, Reading,
@@ -100,22 +100,33 @@ const fn open(book: &Book) -> bool {
     book.archived_at.is_none() && !book.moving()
 }
 
-/// A new edition needs an unarchived book and canonical identifiers, and no book may hold it or
-/// one of its keys.
+/// The edition as written: its work references without those its own ISBNs and identifiers name,
+/// and each format once, as a purchase writes them.
+fn written(value: &Edition) -> Box<Edition> {
+    let mut edition = Box::new(value.clone());
+    let references = std::mem::take(&mut edition.work_references);
+    edition.work_references = kept_references(&edition.isbns, &edition.identifiers, references);
+    edition
+}
+
+/// A new edition needs an unarchived book, canonical identifiers, and work references that each
+/// name another format, and no book may hold it or one of its keys.
 fn add_edition(books: &[Book], source: &Book, value: &Edition) -> Option<BookStep> {
     let refused = source.archived_at.is_some()
         || value.wanted && (value.owned || source.wanted)
         || value.archived_at.is_some()
         || !valid_identifiers(&value.identifiers)
+        || !valid_work_references(&value.work_references)
         || books.iter().any(|book| book.has_edition(&value.id))
         || !value.placement(books).permits(&source.id);
     (!refused).then(|| BookStep::AddEdition {
-        edition: Box::new(value.clone()),
+        edition: written(value),
     })
 }
 
 /// An edit keeps the edition's id and archive, gives it no key another edition has, and writes
 /// identifiers only in canonical form; identifiers it leaves as they were may stay as stored.
+/// Its work references must each name another format, as stored ones do once read.
 fn edit_edition(
     books: &[Book],
     source: &Book,
@@ -127,13 +138,14 @@ fn edit_edition(
         || baseline.id != value.id
         || baseline.archived_at != value.archived_at
         || value.identifiers != baseline.identifiers && !valid_identifiers(&value.identifiers)
+        || !valid_work_references(&value.work_references)
         || books
             .iter()
             .any(|book| book.id != source.id && book.has_edition(&value.id))
         || !value.placement(books).permits(&source.id);
     (!refused).then(|| BookStep::EditEdition {
         baseline: Box::new(baseline.clone()),
-        edition: Box::new(value.clone()),
+        edition: written(value),
     })
 }
 

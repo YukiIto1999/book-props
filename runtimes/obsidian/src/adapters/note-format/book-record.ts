@@ -8,6 +8,20 @@ export type SeriesEntry = Readonly<{ isbn: string; name: string }>;
 /** 著者のうち、著作以外の役割(訳、監修など)を担った人とその役割。 */
 export type AuthorRole = Readonly<{ name: string; role: string }>;
 
+/**
+ * 版のISBNの一つについて、本の書名や著者とは別に図書館などが示す表記。照合の手掛かりにだけ使い、本の
+ * 書名や著者は変えない。本と異なる値だけを持ち、項目がなければ本の値と同じ。書名は巻次と部編名を含めた
+ * 書名で、巻次と部編名はその内訳。著者は役割と合わせた一揃いで持つ。
+ */
+export type Alternate = Readonly<{
+  isbn: string;
+  title?: string;
+  volume?: string;
+  partTitle?: string;
+  authors?: readonly string[];
+  authorRoles?: readonly AuthorRole[];
+}>;
+
 /** 本ページから読んだ版。 */
 export type EditionRecord = Readonly<{
   id: string;
@@ -17,15 +31,26 @@ export type EditionRecord = Readonly<{
   isbns: readonly string[];
   /** ISBN以外の識別子。なければ項目を持たない。 */
   identifiers?: readonly EditionIdentifier[];
+  /**
+   * 同じ本の別の商品(紙の本と電子書籍など)の番号。照合の手掛かりにだけ使い、この版のISBNや識別子には
+   * 含めない。なければ項目を持たない。
+   */
+  workReferences?: readonly EditionIdentifier[];
   label?: string;
   publisher?: string;
+  /** 書誌が示す出版者の表示を書誌の順に。発売元は`(発売)`を付けて残す。`publisher`は変えない。 */
+  issuers?: readonly string[];
   publishedOn?: string;
+  /** 日まではわからない出版年月。`YYYY-MM`の形で、`publishedOn`とは別に持つ。 */
+  publishedMonth?: string;
   cover?: string;
   purchasedOn?: string;
   purchasedFrom?: string;
   archivedAt?: string;
   series?: readonly SeriesEntry[];
   predecessors?: readonly Readonly<{ isbn: string; previous: string }>[];
+  /** この版のISBNごとの別の表記。版のISBNでなくなった表記は読まない。なければ項目を持たない。 */
+  alternates?: readonly Alternate[];
 }>;
 
 /** 本ページに残した、適用済みの購入の記録。同じ要求の再確認を見分けるために使う。 */

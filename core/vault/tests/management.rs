@@ -1,7 +1,8 @@
 use book_props_vault::{
-    BooksRequest, CopiesRequest, ManagementRequest, MoveRequest, OptionsRequest, RestoreRequest,
-    StepRequest, allows_step, book_options, canonical_isbn_list, missing_move_copies,
-    plan_management, plan_move, restore_targets, settle_shelf,
+    BooksRequest, CopiesRequest, EditionIdentifier, ManagementRequest, MoveRequest, OptionsRequest,
+    RestoreRequest, StepRequest, allows_step, book_options, canonical_isbn_list,
+    missing_move_copies, plan_management, plan_move, restore_targets, settle_shelf,
+    valid_work_reference_list,
 };
 use serde_json::{Value, json};
 
@@ -269,6 +270,91 @@ fn an_edit_may_keep_stored_identifiers_but_writes_only_canonical_ones() {
     let mut broken = renamed;
     broken["identifiers"] = json!([{"kind": "legacyBook", "value": "0095-2004-31"}]);
     assert_eq!(edit(broken), conflict());
+}
+
+#[test]
+fn a_stored_reference_is_one_canonical_ean_or_asin_and_may_repeat_an_older_notes_formats() {
+    let valid = |references: Value| {
+        let references: Vec<EditionIdentifier> =
+            serde_json::from_value(references).expect("decode references");
+        valid_work_reference_list(&references)
+    };
+    let ean = json!({"kind": "ean", "value": "9784915512377"});
+    let asin = json!({"kind": "amazonAsin", "value": "4915512371"});
+    assert!(valid(json!([ean, asin])));
+    assert!(valid(
+        json!([{"kind": "amazonAsin", "value": "B0D1KINDLE"}])
+    ));
+    for references in [
+        json!([{"kind": "magazine", "value": "12345"}]),
+        json!([{"kind": "legacyBook", "value": "0095-200412-3104"}]),
+        json!([ean, ean]),
+        json!([{"kind": "amazonAsin", "value": "b0d1kindle"}]),
+        json!([{"kind": "ean", "value": "9784915512378"}]),
+    ] {
+        assert!(!valid(references.clone()), "{references}");
+    }
+}
+
+#[test]
+fn an_edited_or_added_edition_keeps_references_as_a_purchase_writes_them() {
+    let ean = json!({"kind": "ean", "value": "9784915512377"});
+    let asin = json!({"kind": "amazonAsin", "value": "4915512371"});
+    let magazine = json!({"kind": "magazine", "value": "12345"});
+    let legacy = json!({"kind": "legacyBook", "value": "0095-200412-3104"});
+    let referring = |id: &str, isbn: &str, references: Value| {
+        let mut value = edition(id, isbn);
+        value["workReferences"] = references;
+        value
+    };
+    let books = shelf();
+    let add = |value: Value| {
+        plan(
+            json!({"action": "addEdition", "bookId": "destination", "value": value}),
+            &books,
+        )
+    };
+    // The ASIN names the EAN's paper book, and the edition's own ISBN is no other format.
+    let own = json!({"kind": "ean", "value": "9780262033848"});
+    let added = add(referring("new", "9780262033848", json!([ean, asin, own])));
+    assert_eq!(added["step"]["edition"]["workReferences"], json!([ean]));
+    for code in [&magazine, &legacy] {
+        let refused = add(referring("new", "9780262033848", json!([ean, code])));
+        assert_eq!(refused, conflict(), "{code}");
+    }
+
+    // An older note that names one paper book twice is still edited, and writes it once.
+    let baseline = referring("first", "9780306406157", json!([ean, asin]));
+    let mut books = shelf();
+    books[0]["editions"] = json!([baseline.clone()]);
+    let edit = |value: Value| {
+        plan(
+            json!({"action": "editEdition", "bookId": "source", "baseline": baseline,
+                "value": value}),
+            &books,
+        )
+    };
+    let mut renamed = baseline.clone();
+    renamed["details"]["publisher"] = json!("新社");
+    let edited = edit(renamed.clone());
+    assert_eq!(edited["step"]["edition"]["workReferences"], json!([ean]));
+    assert!(allows(&books[0], &edited["step"]));
+    // Recording the paper book's ISBN or ASIN on the edition drops the reference by its key.
+    let mut recorded = renamed.clone();
+    recorded["isbns"] = json!(["9780306406157", "9784915512377"]);
+    let mut listed = renamed.clone();
+    listed["identifiers"] = json!([asin]);
+    for value in [recorded, listed] {
+        let planned = edit(value);
+        let step = &planned["step"];
+        assert_eq!(step["kind"], "editEdition", "{step}");
+        assert!(step["edition"].get("workReferences").is_none(), "{step}");
+    }
+    for code in [&magazine, &legacy] {
+        let mut broken = renamed.clone();
+        broken["workReferences"] = json!([ean, code]);
+        assert_eq!(edit(broken), conflict(), "{code}");
+    }
 }
 
 #[test]

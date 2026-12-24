@@ -13,12 +13,17 @@ import { Busy, Pacer, retryAfter, type Priority } from "./ndl-pacer.ts";
 
 const api = "https://ndlsearch.ndl.go.jp/api/opensearch";
 
-/** 登録候補。国立国会図書館サーチから得た巻次・部編名・シリーズ・分類も引き継ぐ。 */
+/**
+ * 登録候補。国立国会図書館サーチから得た巻次・部編名・シリーズ・分類・出版者の表示・出版年月も
+ * 引き継ぐ。
+ */
 type FoundProduct = Product & {
   volume?: string;
   partTitle?: string;
   series?: string;
   classification?: string;
+  issuers?: string[];
+  publishedMonth?: string;
 };
 
 /**
@@ -189,6 +194,8 @@ function candidate(rules: SourceRules, item: NdlItem): FoundProduct[] {
       ...optionalField("partTitle", described.partTitle),
       ...optionalField("series", described.series),
       ...optionalField("classification", described.classification),
+      ...optionalField("issuers", described.issuers),
+      ...optionalField("publishedMonth", described.publishedMonth),
     },
   ];
 }

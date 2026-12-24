@@ -18,7 +18,7 @@ function onlyBook(notes) {
 const editionsOf = (book) =>
   book.editions.map(({ owned, isbns, publisher }) => ({ owned, isbns, publisher }));
 
-void test("商品ページから付けた購入希望は、NDLが書名と著者を書き換えた後も同じ商品ページで見つかり、二度目で本を増やさない", async () => {
+void test("商品ページから付けた購入希望は、NDLの表記を添えた後も同じ商品ページで見つかり、二度目で本を増やさない", async () => {
   const xml = readFileSync(new URL(`./fixtures/ndl/isbn-${isbn}.xml`, import.meta.url), "utf8");
   const record = chooseRecord(readNdlItems(xml), isbn, core);
   const { notes, catalog } = scope(undefined, undefined, library(new Map([[isbn, record]])));
@@ -33,8 +33,17 @@ void test("商品ページから付けた購入希望は、NDLが書名と著者
   assert.equal((await catalog.execute(wish)).kind, "saved");
   await catalog.bibliography.request();
   const book = onlyBook(notes);
-  assert.equal(book.title, "夜廻三");
-  assert.deepEqual(book.authors, ["日本一ソフトウェア", "黒 史郎"]);
+  // 本の書名と著者は商品ページのそろえた表記のまま残し、NDLの表記はISBNに添える。
+  const plain = scope();
+  await plain.catalog.execute({ action: "setWish", product: page });
+  const aligned = onlyBook(plain.notes);
+  assert.equal(book.title, aligned.title);
+  assert.deepEqual(book.authors, aligned.authors);
+  const [alternate, ...rest] = book.editions[0].alternates;
+  assert.deepEqual(rest, []);
+  assert.equal(alternate.isbn, isbn);
+  assert.equal(alternate.title ?? book.title, "夜廻三");
+  assert.deepEqual(alternate.authors ?? book.authors, ["日本一ソフトウェア", "黒 史郎"]);
   assert.equal(book.wanted, false);
   assert.equal(book.editions[0].wanted, true);
 

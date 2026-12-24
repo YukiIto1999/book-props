@@ -12,7 +12,7 @@
       "project": ["src/**/*.ts"]
     },
     "runtimes/obsidian": {
-      "entry": ["src/main.ts", "tests/*.test.mjs", "tests/medium/*.test.mjs"],
+      "entry": ["tests/*.test.mjs", "tests/medium/*.test.mjs"],
       "project": ["src/**/*.ts", "tests/**/*.mjs"]
     },
     "tests/arch/medium/typescript": { "entry": ["*.test.mjs"] }

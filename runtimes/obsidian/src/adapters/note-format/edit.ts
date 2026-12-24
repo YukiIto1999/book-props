@@ -1,5 +1,5 @@
 import { isMap, isScalar, isSeq, stringify, type Node, type YAMLMap, type YAMLSeq } from "yaml";
-import type { AppliedPurchase, EditionRecord } from "./book-record.ts";
+import type { Alternate, AppliedPurchase, EditionRecord } from "./book-record.ts";
 import { unreadable } from "./error.ts";
 
 /** 本ページ先頭のYAML。`offset`と`end`は全文での位置、`source`はYAMLの部分だけを持つ。 */
@@ -43,6 +43,36 @@ export function storePurchase(purchase: AppliedPurchase) {
   };
 }
 
+/** 本ページのYAMLに書く、ISBNごとの別の表記。項目の順は決まっているので、そのまま比べられる。 */
+export function storeAlternate(entry: Alternate): PlainMap {
+  const { isbn, title, volume, partTitle, authors, authorRoles } = entry;
+  const fields: Record<string, Plain> = { isbn };
+  if (title) fields.title = title;
+  if (volume) fields.volume = volume;
+  if (partTitle) fields["part-title"] = partTitle;
+  if (authors?.length) fields.authors = authors;
+  if (authorRoles?.length) {
+    fields["author-roles"] = Object.fromEntries(authorRoles.map(({ name, role }) => [name, role]));
+  }
+  return fields;
+}
+
+/** 版のISBNごとの別の表記のうち、版のISBNに残るものだけを書く形にする。なければ`undefined`。 */
+function storeAlternates({ isbns, alternates }: EditionRecord): PlainMap[] | undefined {
+  const live = alternates?.filter(({ isbn }) => isbns.includes(isbn)) ?? [];
+  return live.length ? live.map(storeAlternate) : undefined;
+}
+
+/**
+ * 版のYAMLに、読まなかった別の表記(版のISBNから外したISBNのものなど)が残っているか。外したISBNを版に
+ * 戻すと古い表記がよみがえるので、版のISBNを書き換えるときは、残す表記だけに書き直す。
+ * @param edition - `node`から読んだ版
+ */
+export function holdsStaleAlternates(node: YAMLMap, edition: EditionRecord): boolean {
+  const stored = node.get("alternates", true);
+  return isSeq(stored) && stored.items.length !== (edition.alternates?.length ?? 0);
+}
+
 export function storeEdition(edition: EditionRecord): StoredEdition {
   return {
     id: edition.id,
@@ -51,10 +81,15 @@ export function storeEdition(edition: EditionRecord): StoredEdition {
     identifiers: edition.identifiers?.length
       ? edition.identifiers.map(({ kind, value }) => ({ kind, value }))
       : undefined,
+    "work-references": edition.workReferences?.length
+      ? edition.workReferences.map(({ kind, value }) => ({ kind, value }))
+      : undefined,
     owned: edition.owned,
     wanted: edition.wanted || undefined,
     publisher: edition.publisher,
+    issuers: edition.issuers?.length ? edition.issuers : undefined,
     "published-on": edition.publishedOn,
+    "published-month": edition.publishedMonth,
     cover: edition.cover,
     "purchased-on": edition.purchasedOn,
     "purchased-from": edition.purchasedFrom,
@@ -63,6 +98,7 @@ export function storeEdition(edition: EditionRecord): StoredEdition {
     series: edition.series?.length
       ? edition.series.map(({ isbn, name }) => ({ isbn, name }))
       : undefined,
+    alternates: storeAlternates(edition),
   };
 }
 

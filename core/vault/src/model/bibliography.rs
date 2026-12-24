@@ -32,6 +32,32 @@ pub struct SeriesEntry {
     pub(crate) name: String,
 }
 
+/// How the National Diet Library record of one live ISBN of an edition writes the book, where it
+/// differs from the stored text: kept so that listing spelling still matches the book. An absent
+/// field is the book's own value. A title carries the whole heading, with the volume and part
+/// when they differ from the book's.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Tsify)]
+#[serde(rename_all = "camelCase")]
+pub struct Alternate {
+    pub(crate) isbn: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[tsify(optional)]
+    pub(crate) title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[tsify(optional)]
+    pub(crate) volume: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[tsify(optional)]
+    pub(crate) part_title: Option<String>,
+    /// The whole author list the record names, with the roles in `author_roles`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[tsify(optional)]
+    pub(crate) authors: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[tsify(optional)]
+    pub(crate) author_roles: Vec<AuthorRole>,
+}
+
 /// An explicit old-edition reference, not another format of the ISBN that cites it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
@@ -59,6 +85,10 @@ pub struct CatalogueRecord {
     /// The publishers in record order; a distributor carries `(発売)`.
     #[serde(default)]
     pub(crate) publishers: Vec<String>,
+    /// The month the record says the book was published, as `YYYY-MM`.
+    #[serde(default)]
+    #[tsify(optional)]
+    pub(crate) published_month: Option<String>,
     #[serde(default)]
     pub(crate) series: Vec<String>,
     /// The edition statement, such as `第2版`.
@@ -97,6 +127,15 @@ pub struct DescribedRecord {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[tsify(optional)]
     pub(crate) publisher: Option<String>,
+    /// The publication statements in record order, a distributor keeping its `(発売)`; none when
+    /// they say no more than the publisher.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[tsify(optional)]
+    pub(crate) issuers: Vec<String>,
+    /// The month of publication, as `YYYY-MM`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[tsify(optional)]
+    pub(crate) published_month: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[tsify(optional)]
     pub(crate) label: Option<String>,
@@ -157,6 +196,14 @@ pub struct EditionText {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[tsify(optional)]
     pub(crate) publisher: Option<String>,
+    /// The publication statements beside the publisher, replacing the stored ones.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[tsify(optional)]
+    pub(crate) issuers: Option<Vec<String>>,
+    /// The month of publication, as `YYYY-MM`; a day-precise publication date stays as it is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[tsify(optional)]
+    pub(crate) published_month: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[tsify(optional)]
     pub(crate) label: Option<String>,
@@ -166,6 +213,10 @@ pub struct EditionText {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[tsify(optional)]
     pub(crate) predecessors: Option<Vec<Predecessor>>,
+    /// The record spellings of the edition's live ISBNs, replacing the stored ones.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[tsify(optional)]
+    pub(crate) alternates: Option<Vec<Alternate>>,
 }
 
 /// The bibliographic text of one book to write; an absent value stays as it is.

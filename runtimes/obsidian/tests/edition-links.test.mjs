@@ -114,7 +114,9 @@ void test("旧版を照会できなくても図書館の書誌は残り、再照
   await catalog.execute({ action: "setWish", product: secondEdition, lookup: true });
   await catalog.bibliography.request();
   const { book } = onlyBook(notes);
-  assert.equal(book.title, "図書館の書名");
+  assert.equal(book.title, secondEdition.title);
+  assert.deepEqual(book.authors, secondEdition.authors);
+  assert.deepEqual(book.editions[0].alternates, [{ isbn: current, title: "図書館の書名" }]);
   assert.equal(book.pendingLookup, undefined);
   const review = await catalog.bibliography.propose(
     { predecessors: true },

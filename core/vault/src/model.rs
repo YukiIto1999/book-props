@@ -8,8 +8,9 @@ mod portable;
 mod shelf;
 
 pub use bibliography::{
-    AuthorRole, BibliographyRequest, BibliographyRevision, CatalogueRecord, DescribedRecord,
-    EditionText, EnrichmentPlan, LookupAnswer, Person, Predecessor, SeriesEntry, StatedNdc,
+    Alternate, AuthorRole, BibliographyRequest, BibliographyRevision, CatalogueRecord,
+    DescribedRecord, EditionText, EnrichmentPlan, LookupAnswer, Person, Predecessor, SeriesEntry,
+    StatedNdc,
 };
 pub use management::{
     BookOptions, BookStep, BooksRequest, CopiesRequest, CopyPlace, CustomField, EditionOptions,
@@ -200,6 +201,10 @@ pub struct Edition {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[tsify(optional)]
     pub(crate) identifiers: Vec<EditionIdentifier>,
+    /// Other formats named by this listing. Never ownership, lookup or uniqueness keys.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[tsify(optional)]
+    pub(crate) work_references: Vec<EditionIdentifier>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[tsify(optional)]
     pub(crate) archived_at: Option<String>,
@@ -213,6 +218,11 @@ pub struct Edition {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[tsify(optional)]
     pub(crate) predecessors: Vec<Predecessor>,
+    /// How the library's record of each live ISBN writes the book where it differs from the
+    /// stored text, so that listings in that spelling still match the book.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[tsify(optional)]
+    pub(crate) alternates: Vec<Alternate>,
 }
 
 /// The standard an edition identifier other than an ISBN follows.
@@ -249,6 +259,14 @@ pub struct Details {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[tsify(optional)]
     pub(crate) publisher: Option<String>,
+    /// Publication statements, including distributor roles, in catalogue order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[tsify(optional)]
+    pub(crate) issuers: Vec<String>,
+    /// Month-precision evidence, not an invented first day of the month.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[tsify(optional)]
+    pub(crate) published_month: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[tsify(optional)]
     pub(crate) published_on: Option<String>,
@@ -277,6 +295,12 @@ pub struct EditionPatch {
     pub(crate) label: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) publisher: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[tsify(optional)]
+    pub(crate) issuers: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[tsify(optional)]
+    pub(crate) published_month: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) published_on: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -407,6 +431,8 @@ pub struct Outcome {
     /// The product's other identifiers in canonical form, for the edition a change writes.
     #[serde(skip)]
     pub(crate) identifiers: Vec<EditionIdentifier>,
+    #[serde(skip)]
+    pub(crate) work_references: Vec<EditionIdentifier>,
 }
 
 impl Outcome {
@@ -424,6 +450,7 @@ impl Outcome {
             decision,
             isbns: Vec::new(),
             identifiers: Vec::new(),
+            work_references: Vec::new(),
         }
     }
 }
@@ -614,6 +641,15 @@ pub struct EditionWrite {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     #[tsify(optional)]
     pub(crate) identifiers: Vec<EditionIdentifier>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[tsify(optional)]
+    pub(crate) work_references: Vec<EditionIdentifier>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[tsify(optional)]
+    pub(crate) issuers: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[tsify(optional)]
+    pub(crate) published_month: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[tsify(optional)]
     pub(crate) label: Option<String>,

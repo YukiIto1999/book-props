@@ -206,7 +206,8 @@ void test("a digital edition's stated exclusive manga is its added material, and
       label: "描き下ろし漫画追加収録",
     },
   );
-  // The title's own edition statement comes first; a bracket holding more than the bonus stays.
+  // The title's own edition statement comes first and keeps the material added to it; a bracket
+  // holding more than the bonus stays.
   assert.deepEqual(
     amazonEdition(
       { title: "設計入門 3【電子限定描き下ろし漫画付き】", label: "新装版" },
@@ -214,7 +215,26 @@ void test("a digital edition's stated exclusive manga is its added material, and
       digital,
       kindle,
     ),
-    { title: "設計入門 3", label: "新装版" },
+    { title: "設計入門 3", label: "新装版 描き下ろし漫画追加収録" },
+  );
+  assert.deepEqual(
+    amazonEdition(
+      { title: "設計入門 3【電子限定描き下ろし漫画付き】", label: "第2版" },
+      "「解説」も追加収録。電子限定描き下ろし漫画も収録",
+      digital,
+      kindle,
+    ),
+    { title: "設計入門 3", label: "第2版 解説追加収録 描き下ろし漫画追加収録" },
+  );
+  // A bonus merely named keeps its note in the title and leaves the statement alone.
+  assert.deepEqual(
+    amazonEdition(
+      { title: "設計入門 3【電子限定特典つき】", label: "新装版" },
+      "電子限定特典つき！",
+      digital,
+      kindle,
+    ),
+    { title: "設計入門 3【電子限定特典つき】", label: "新装版" },
   );
   assert.deepEqual(
     amazonEdition(
@@ -253,18 +273,20 @@ void test("a digital edition's stated exclusive manga is its added material, and
     ]),
     { title },
   );
-  // A print page may repeat its digital edition's blurb.
+  // A print page may repeat its digital edition's blurb; material every format has still counts.
+  const print = { isbns: ["9784047373631"], identifiers: [asin("404737363X")] };
+  const paper = [[{ ...choice("404737363X", "true"), name: "単行本" }]];
+  assert.deepEqual(amazonEdition({ title }, "電子限定描き下ろし漫画も収録", print, paper), {
+    title,
+  });
   assert.deepEqual(
     amazonEdition(
-      { title },
-      "電子限定描き下ろし漫画も収録",
-      {
-        isbns: ["9784047373631"],
-        identifiers: [asin("404737363X")],
-      },
-      [[{ ...choice("404737363X", "true"), name: "単行本" }]],
+      { title, label: "新装版" },
+      "新章を追加収録。電子限定描き下ろし漫画も収録",
+      print,
+      paper,
     ),
-    { title },
+    { title, label: "新装版 新章追加収録" },
   );
 });
 

@@ -2,7 +2,7 @@
 //! confirmed, and the book or edition to write.
 
 use crate::bibliography::{WrittenEdition, pending_lookup};
-use crate::identity::added_identifiers;
+use crate::identity::{added_identifiers, kept_references};
 use crate::matching::evaluate;
 use crate::model::{
     Action, Book, BookWrite, ChangePlan, ChangeRequest, Decision, Edition, EditionIdentifier,
@@ -130,7 +130,7 @@ fn write_plan(
         .as_deref()
         .and_then(|id| request.catalog.books.iter().find(|book| book.id == id));
     let wanted = outcome.unspecified_wish && !clears_unspecified(action);
-    let (edition, stored, cleared_wishes) = match outcome.decision {
+    let (mut edition, stored, cleared_wishes) = match outcome.decision {
         Decision::CreateBook | Decision::AddEdition => {
             let edition = new_edition(
                 product,
@@ -161,7 +161,13 @@ fn write_plan(
     let book_id = outcome
         .book_id
         .unwrap_or_else(|| request.new_book_id.clone());
-    if let Some(write) = &edition {
+    if let Some(write) = &mut edition {
+        let incoming = if records_product(action) {
+            outcome.work_references
+        } else {
+            Vec::new()
+        };
+        write.merge_references(incoming);
         let books = &request.catalog.books;
         let links = stored.map_or(&[][..], |item| item.predecessors.as_slice());
         if books
@@ -264,6 +270,9 @@ fn new_edition(
         wanted: !owned,
         isbns: isbns.to_vec(),
         identifiers: added_identifiers(identifiers, &[], isbns),
+        work_references: Vec::new(),
+        issuers: details.issuers.clone(),
+        published_month: details.published_month.clone(),
         label: value(product.label.as_ref()),
         publisher: value(details.publisher.as_ref()),
         published_on: value(details.published_on.as_ref()),
@@ -294,6 +303,17 @@ fn new_book(
     }
 }
 
+impl EditionWrite {
+    /// The stored references, then the product's, as a manual edit writes them: a format becomes
+    /// an ordinary identifier only when actually recorded, and each format is kept once.
+    fn merge_references(&mut self, incoming: Vec<EditionIdentifier>) {
+        let references = std::mem::take(&mut self.work_references)
+            .into_iter()
+            .chain(incoming);
+        self.work_references = kept_references(&self.isbns, &self.identifiers, references);
+    }
+}
+
 /// The stored edition with the new ownership and only the values the product fills in.
 fn updated_edition(
     stored: &Edition,
@@ -307,6 +327,9 @@ fn updated_edition(
         wanted,
         isbns: stored.isbns.clone(),
         identifiers: stored.identifiers.clone(),
+        work_references: stored.work_references.clone(),
+        issuers: Vec::new(),
+        published_month: None,
         label: None,
         publisher: None,
         published_on: None,
@@ -322,6 +345,8 @@ fn updated_edition(
             .extend(patch.identifiers.iter().cloned());
         edition.label.clone_from(&patch.label);
         edition.publisher.clone_from(&patch.publisher);
+        edition.issuers.clone_from(&patch.issuers);
+        edition.published_month.clone_from(&patch.published_month);
         edition.published_on.clone_from(&patch.published_on);
         edition.cover.clone_from(&patch.cover);
         edition.purchased_on.clone_from(&patch.purchased_on);

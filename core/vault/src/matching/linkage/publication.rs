@@ -1,221 +1,8 @@
-//! Imprints, dates and edition statements, compared one edition at a time.
+//! Dates and edition statements, compared one edition at a time.
 use super::differ;
-use super::text::{SEPARATORS, folded, key, label_year, length, ordinal, season, with_extra};
-use crate::identity::distinct_editions;
-use crate::model::{Book, Edition};
-use crate::text::date_key;
-
-/// The names a publisher entry gives, without bracketed remarks, company forms or a final `社`.
-pub(super) fn imprints(text: &str) -> Vec<String> {
-    let mut plain = String::new();
-    let mut depth = 0usize;
-    for c in folded(text).chars() {
-        match c {
-            '(' | '【' | '[' | '〔' => depth += 1,
-            ')' | '】' | ']' | '〕' => depth = depth.saturating_sub(1),
-            _ if depth == 0 => plain.push(c),
-            _ => {}
-        }
-    }
-    plain
-        .split(['/', ':'])
-        .map(|part| {
-            let mut name = key(part);
-            for form in ["株式会社", "有限会社", "合同会社"] {
-                name = name.replace(form, "");
-            }
-            match name.strip_suffix('社') {
-                Some(stem) if length(stem) >= 2 => stem.to_owned(),
-                _ => name,
-            }
-        })
-        .filter(|name| !name.is_empty())
-        .collect()
-}
-
-/// Publishers known under an earlier or a merged name, by their names as [`imprints`] gives
-/// them. A stored edition keeps the name its catalogue record gave at the time, while a store
-/// lists the current one.
-const LINEAGES: &[&[&str]] = &[
-    &[
-        "kadokawa",
-        "角川書店",
-        "角川学芸出版",
-        "角川グループパブリッシング",
-        "角川マガジンズ",
-        "アスキーメディアワークス",
-        "メディアワークス",
-        "アスキー",
-        "エンターブレイン",
-        "メディアファクトリー",
-        "富士見書房",
-        "中経出版",
-    ],
-    &["nhk出版", "日本放送出版協会", "日本放送協会"],
-    // Merged into インプレス in July 2014.
-    &[
-        "インプレス",
-        "インプレスジャパン",
-        "インプレスコミュニケーションズ",
-        "インプレスビジネスメディア",
-        "impresswatch",
-    ],
-    &["マイナビ出版", "マイナビ", "毎日コミュニケーションズ"],
-    &[
-        "学研プラス",
-        "学研教育出版",
-        "学研パブリッシング",
-        "学研マーケティング",
-        "学研",
-        "学習研究",
-        "gakken",
-    ],
-    &[
-        "sbクリエイティブ",
-        "ソフトバンククリエイティブ",
-        "ソフトバンクパブリッシング",
-    ],
-    &["日経bp", "日本経済新聞出版", "日本経済新聞"],
-    &["スクウェアエニックス", "エニックス"],
-    &["宝島", "jicc出版局"],
-    &["ベネッセコーポレーション", "福武書店"],
-    &[
-        "cccメディアハウス",
-        "阪急コミュニケーションズ",
-        "tbsブリタニカ",
-    ],
-];
-
-fn lineage(name: &str) -> Option<usize> {
-    LINEAGES.iter().position(|names| names.contains(&name))
-}
-
-/// One publisher name is the other, starts it, as `マイナビ` and `マイナビ出版`, or belongs to the
-/// same lineage.
-fn same_imprint(left: &str, right: &str) -> bool {
-    let (short, long) = if length(left) <= length(right) {
-        (left, right)
-    } else {
-        (right, left)
-    };
-    long.starts_with(short) && (short == long || length(short) >= 2)
-        || lineage(left).is_some_and(|group| lineage(right) == Some(group))
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Imprint {
-    Different,
-    Missing,
-    Same,
-}
-
-impl Imprint {
-    pub(super) const fn points(self) -> i32 {
-        match self {
-            Self::Different => -1,
-            Self::Missing => 0,
-            Self::Same => 2,
-        }
-    }
-}
-
-pub(super) fn imprint(product: &[String], edition: &Edition) -> Imprint {
-    if product.is_empty() {
-        return Imprint::Missing;
-    }
-    let mut stored = edition
-        .details
-        .publisher
-        .as_deref()
-        .map(imprints)
-        .unwrap_or_default();
-    // An edition may credit a distributor alongside its publishing house.
-    if let Some(label) = edition.label.as_deref()
-        && label.contains("発売")
-        && let Some((_, distributor)) = folded(label).rsplit_once('(')
-        && let Some(name) = distributor.strip_suffix("発売)")
-    {
-        stored.extend(imprints(name));
-    }
-    if stored.is_empty() {
-        return Imprint::Missing;
-    }
-    if product
-        .iter()
-        .any(|name| stored.iter().any(|other| same_imprint(name, other)))
-    {
-        Imprint::Same
-    } else if product.iter().any(|name| {
-        stored
-            .iter()
-            .any(|other| name.is_ascii() == other.is_ascii())
-    }) {
-        Imprint::Different
-    } else {
-        // `O'Reilly Japan` and `オライリー・ジャパン` cannot be compared.
-        Imprint::Missing
-    }
-}
-
-/// The registrant of a canonical Japanese ISBN-13. Japan ISBN Agency,
-/// ISBN 利用の手引き 2025 年版, 出版者記号. The title digits are not part of it.
-fn registrant(isbn: &str) -> Option<&str> {
-    let digits = isbn.strip_prefix("9784")?;
-    let width = match digits.get(..2)?.parse::<u8>().ok()? {
-        0..=19 => 2,
-        20..=69 => 3,
-        70..=84 => 4,
-        85..=89 => 5,
-        90..=94 => 6,
-        _ => 7,
-    };
-    digits.get(..width)
-}
-
-/// Reconcile a distributor-only credit after identifying the work. Require
-/// either a joint credit, or an explicit distributor and a unique publishing
-/// house on independent records within the same registrant.
-pub(super) fn joint_imprint(books: &[Book], edition: &Edition, product: &[String]) -> bool {
-    let Some(publisher) = edition.details.publisher.as_deref() else {
-        return false;
-    };
-    let [isbn] = edition.isbns.as_slice() else {
-        return false;
-    };
-    let Some(code) = registrant(isbn) else {
-        return false;
-    };
-    let stored = imprints(publisher);
-    let mut distributor = false;
-    let mut house = false;
-    let mut ambiguous = false;
-    for other in books
-        .iter()
-        .filter(|book| book.archived_at.is_none())
-        .flat_map(|book| &book.editions)
-        .filter(|other| other.archived_at.is_none())
-    {
-        if !matches!(other.isbns.as_slice(), [id] if id != isbn && registrant(id) == Some(code)) {
-            continue;
-        }
-        let Some(field) = other.details.publisher.as_deref() else {
-            continue;
-        };
-        let names = imprints(field);
-        let listed = names.iter().any(|name| product.contains(name));
-        let recorded = names.iter().any(|name| stored.contains(name));
-        if names.len() == 2 && listed && recorded {
-            return true;
-        }
-        if field.contains("発売") {
-            distributor |= recorded;
-        } else if !recorded && !names.is_empty() {
-            house |= listed;
-            ambiguous |= !listed || names.len() != 1;
-        }
-    }
-    distributor && house && !ambiguous
-}
+use super::text::{SEPARATORS, folded, key, label_year, ordinal, season, with_extra};
+use crate::identity::{distinct_editions, edition_parts};
+use crate::model::Edition;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum When {
@@ -275,7 +62,7 @@ fn years(product: i32, stored: i32) -> When {
     }
 }
 
-/// The months from the start of the era to the month a `YYYY-MM-DD` date names.
+/// Month index for either `YYYY-MM` or `YYYY-MM-DD`.
 fn months(date: &str) -> Option<i32> {
     Some(year(date)? * 12 + date.get(5..7)?.parse::<i32>().ok()?)
 }
@@ -285,8 +72,15 @@ pub(super) fn when(date: Option<&str>, edition: &Edition) -> When {
     let Some(date) = date else {
         return When::Unknown;
     };
-    if let Some(stored) = edition.details.published_on.as_deref().and_then(date_key) {
-        return if stored == date {
+    let edition_year = || {
+        edition
+            .label
+            .as_deref()
+            .map(folded)
+            .and_then(|label| label_year(&label))
+    };
+    if let Some(stored) = edition.details.publication_date() {
+        return if stored == date && date.len() == 10 {
             When::Day
         } else {
             match months(date)
@@ -302,16 +96,21 @@ pub(super) fn when(date: Option<&str>, edition: &Edition) -> When {
                 {
                     When::Year
                 }
+                // A catalogue month must not erase agreement with the year
+                // explicitly stated on this edition. It is not a month match.
+                Some(_)
+                    if edition.details.published_month.is_some()
+                        && year(date) == year(&stored)
+                        && edition_year() == year(date) =>
+                {
+                    When::Year
+                }
                 Some(apart) if apart < 24 => When::Apart,
                 Some(_) => When::Far,
             }
         };
     }
-    edition
-        .label
-        .as_deref()
-        .map(folded)
-        .and_then(|label| label_year(&label))
+    edition_year()
         .zip(year(date))
         .map_or(When::Unknown, |(stored, product)| years(product, stored))
 }
@@ -327,22 +126,29 @@ fn foreign_language(label: Option<&str>) -> Option<String> {
 }
 
 /// Whether two edition labels name different editions: different languages, numbers or years,
-/// or the first edition and a revision.
+/// the first edition and a revision, or material added to one of them. The language, number and
+/// year come from the statement, before the material added to it.
 pub(super) fn labels_conflict(product: Option<&str>, stored: Option<&str>) -> bool {
+    let product_statement = product.and_then(|label| edition_parts(label).0);
+    let stored_statement = stored.and_then(|label| edition_parts(label).0);
     let missing_extra = |one: Option<&str>, other: Option<&str>| {
         one.is_some_and(with_extra) && !other.is_some_and(|label| label.ends_with("特装版"))
     };
-    if missing_extra(product, stored)
-        || missing_extra(stored, product)
-        || foreign_language(product) != foreign_language(stored)
+    if missing_extra(product_statement, stored_statement)
+        || missing_extra(stored_statement, product_statement)
+        || foreign_language(product_statement) != foreign_language(stored_statement)
     {
         return true;
     }
     let (Some(product), Some(stored)) = (product, stored) else {
         return false;
     };
-    differ(ordinal(product), ordinal(stored))
-        || differ(label_year(product), label_year(stored))
-        || differ(season(product), season(stored))
-        || distinct_editions(product, stored)
+    distinct_editions(product, stored)
+        || product_statement
+            .zip(stored_statement)
+            .is_some_and(|(product, stored)| {
+                differ(ordinal(product), ordinal(stored))
+                    || differ(label_year(product), label_year(stored))
+                    || differ(season(product), season(stored))
+            })
 }

@@ -10,7 +10,7 @@ import { runMove } from "./edition-move.ts";
 import { restoreMoveCopy } from "./edition-recovery.ts";
 import { assertUnchanged, CatalogChanged } from "./purchase.ts";
 import { readCatalog, type StableRead } from "./read.ts";
-import { recordEdition } from "./rules.ts";
+import { recordEdition } from "./edition.ts";
 
 export type Management =
   | { action: "editEdition"; bookId: string; baseline: EditionRecord; value: EditionRecord }

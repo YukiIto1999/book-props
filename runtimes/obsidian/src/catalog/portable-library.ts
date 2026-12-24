@@ -9,7 +9,7 @@ import type {
   PortableProblem,
 } from "../core/catalog-core.ts";
 import { optionalField } from "../shared/optional-field.ts";
-import { catalogEdition } from "./rules.ts";
+import { catalogEdition } from "./edition.ts";
 
 export class PortableLibraryError extends Error {
   readonly code:

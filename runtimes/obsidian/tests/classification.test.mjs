@@ -57,6 +57,8 @@ const enrichedBook = (classification) =>
         owned: true,
         isbns: [readable],
         publisher: "オライリー・ジャパン",
+        issuers: ["オライリー・ジャパン", "オーム社 (発売)"],
+        publishedMonth: "2012-06",
         series: [{ isbn: readable, name: "THEORY/IN/PRACTICE" }],
       },
     ],

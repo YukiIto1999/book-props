@@ -598,6 +598,19 @@ export function validIdentifiers(identifiers) {
     const ret = wasm.validIdentifiers(ptr0, len0);
     return ret !== 0;
 }
+
+/**
+ * Whether the work references a book note stores are each a canonical EAN or ASIN without
+ * duplicates. A value that is no `EditionIdentifier` is not.
+ * @param {EditionIdentifier[]} references
+ * @returns {boolean}
+ */
+export function validWorkReferences(references) {
+    const ptr0 = passArrayJsValueToWasm0(references, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.validWorkReferences(ptr0, len0);
+    return ret !== 0;
+}
 function __wbg_get_imports() {
     const import0 = {
         __proto__: null,

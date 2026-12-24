@@ -62,6 +62,88 @@ fn purchase(product: Value, books: Value, expected: Option<&str>) -> Value {
 }
 
 #[test]
+fn recording_a_format_replaces_its_reference_without_claiming_the_other_formats() {
+    let mut books = json!([book(json!([]), false)]);
+    books[0]["editions"][0]["workReferences"] = json!([{"kind":"amazonAsin","value":"0131103628"}]);
+    let product = json!({"isbns":["9780306406157","9780131103627"],
+        "workIsbns":["0-13-110362-8","9780804429573"],
+        "workReferences":[{"kind":"amazonAsin","value":" b0abcdef12 "}]});
+    let result = purchase(product, books, None);
+    let saved = &result["change"]["edition"];
+    assert_eq!(saved["isbns"], json!(["9780306406157", "9780131103627"]));
+    assert_eq!(
+        saved["workReferences"],
+        json!([
+            {"kind":"amazonAsin","value":"B0ABCDEF12"},
+            {"kind":"ean","value":"9780804429573"}
+        ])
+    );
+    assert!(saved.get("identifiers").is_none());
+}
+
+/// A book with one unowned edition holding the codes, and `references` to other formats.
+fn formats(isbns: Value, identifiers: Value, references: Value) -> Value {
+    json!([{"id": "book", "title": "混沌ロマンス", "authors": [], "wanted": false,
+        "editions": [{"id": "held", "owned": false, "isbns": isbns, "identifiers": identifiers,
+            "workReferences": references, "details": {}}],
+        "appliedPurchases": []}])
+}
+
+#[test]
+fn a_purchase_keeps_each_other_format_once_and_drops_the_formats_the_edition_is() {
+    let ean = json!({"kind": "ean", "value": "9784915512377"});
+    let asin = json!({"kind": "amazonAsin", "value": "4915512371"});
+    let kindle = json!({"kind": "amazonAsin", "value": "B0D1KINDLE"});
+    let written = |books: Value, product: Value| {
+        let result = purchase(product, books, None);
+        assert_eq!(result["kind"], "write", "{result}");
+        result["change"]["edition"]["workReferences"].clone()
+    };
+    let as_kindle = |references: Value| json!({"title": "混沌ロマンス", "identifiers": [kindle], "workReferences": references});
+    // The EAN of an ISBN-13 and the ASIN of its ISBN-10 name one paper book, either way round.
+    let stored_asin = formats(json!([]), json!([kindle]), json!([asin]));
+    assert_eq!(written(stored_asin, as_kindle(json!([ean]))), json!([asin]));
+    let stored_ean = formats(json!([]), json!([kindle]), json!([ean]));
+    assert_eq!(
+        written(stored_ean.clone(), as_kindle(json!([asin]))),
+        json!([ean])
+    );
+    let product = json!({"title": "混沌ロマンス", "identifiers": [kindle],
+        "workIsbns": ["4915512371"]});
+    assert_eq!(written(stored_ean, product), json!([ean]));
+    // An older note may hold one format twice, or the edition's own code; a write keeps neither.
+    let redundant = formats(json!([]), json!([kindle]), json!([kindle, ean, asin]));
+    assert_eq!(written(redundant, as_kindle(json!([]))), json!([ean]));
+    // A reference the edition's own ISBN or ASIN names is dropped by key.
+    let own_isbn = formats(json!(["9784915512377"]), json!([]), json!([asin]));
+    let paper = json!({"title": "混沌ロマンス", "isbns": ["4915512371"]});
+    assert_eq!(written(own_isbn, paper), Value::Null);
+    let own_asin = formats(json!([]), json!([asin]), json!([ean]));
+    let listed = json!({"title": "混沌ロマンス", "identifiers": [asin]});
+    assert_eq!(written(own_asin, listed), Value::Null);
+}
+
+#[test]
+fn a_magazine_or_legacy_book_code_is_no_reference_and_nothing_is_written() {
+    let kindle = json!({"kind": "amazonAsin", "value": "B0D1KINDLE"});
+    let books = formats(json!([]), json!([kindle]), json!([]));
+    for code in [
+        json!({"kind": "magazine", "value": "12345"}),
+        json!({"kind": "legacyBook", "value": "0095-200412-3104"}),
+    ] {
+        let product = json!({"title": "混沌ロマンス", "identifiers": [kindle],
+            "workReferences": [{"kind": "ean", "value": "9784915512377"}, code]});
+        let result = purchase(product, books.clone(), None);
+        assert_eq!(result["kind"], "needsInput", "{code}");
+        assert_eq!(
+            result["outcome"]["decision"],
+            json!({"kind": "invalidIdentifier", "identifierKind": code["kind"],
+                "input": code["value"]})
+        );
+    }
+}
+
+#[test]
 fn a_purchase_key_is_accepted_only_when_well_formed_and_issued_within_the_last_day() {
     let admitted = |action: &str, purchase: Option<Value>| {
         let mut request = json!({ "action": action, "now": NOW });

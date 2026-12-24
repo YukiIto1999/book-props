@@ -1,8 +1,9 @@
 //! Bibliographic text in one spelling whatever source it came from: products from the extension,
 //! store pages, and the registration screen, and records from the National Diet Library, which is
-//! the authority for the title, authors, publisher, series, and classification of a book with an
-//! ISBN.
+//! the authority for the publisher, series, and classification of a book with an ISBN. The title
+//! and authors the user keeps stay as they are, with the record's spelling kept beside them.
 
+mod alternate;
 mod classification;
 mod lookup;
 mod names;
@@ -28,9 +29,49 @@ use crate::identity::title_edition;
 use crate::model::{
     AuthorRole, CatalogueRecord, DescribedRecord, Details, Person, Product, StatedNdc,
 };
+use crate::text::valid_month;
 
 fn present(value: Option<&str>) -> Option<String> {
     value.map(tidy).filter(|value| !value.is_empty())
+}
+
+/// A month of publication in the stored spelling, `YYYY-MM`; a value that names a day, or no real
+/// month, names none.
+fn published_month(value: &str) -> Option<String> {
+    let value = tidy(value);
+    valid_month(&value).then_some(value)
+}
+
+/// The publication statements worth keeping beside the publisher: each distinct one in order, a
+/// distributor keeping its `(発売)`; none when they say no more than the publisher alone.
+fn issuers(statements: &[String], publisher: Option<&str>) -> Vec<String> {
+    let mut kept: Vec<String> = Vec::new();
+    for statement in statements {
+        let statement = tidy(statement);
+        if !statement.is_empty() && !kept.contains(&statement) {
+            kept.push(statement);
+        }
+    }
+    if let [only] = kept.as_slice()
+        && Some(only.as_str()) == publisher
+    {
+        kept.clear();
+    }
+    kept
+}
+
+/// The people an author list names, each with the role stated beside the list for that name.
+fn with_roles(names: &[String], stated: &[AuthorRole]) -> Vec<Person> {
+    names
+        .iter()
+        .map(|name| Person {
+            name: name.clone(),
+            role: stated
+                .iter()
+                .find(|role| role.name == *name)
+                .map(|role| role.role.clone()),
+        })
+        .collect()
 }
 
 fn roles(people: &[Person]) -> Vec<AuthorRole> {
@@ -56,6 +97,7 @@ impl Product {
         let label = present(self.label.as_deref()).or_else(|| title_edition(&title));
         let heading =
             volume::Heading::new(title, self.volume.as_deref(), self.part_title.as_deref());
+        let publisher = present(self.details.publisher.as_deref());
         Self {
             title: heading.title,
             volume: heading.volume,
@@ -67,7 +109,13 @@ impl Product {
             work_references: self.work_references.clone(),
             label,
             details: Details {
-                publisher: present(self.details.publisher.as_deref()),
+                issuers: issuers(&self.details.issuers, publisher.as_deref()),
+                published_month: self
+                    .details
+                    .published_month
+                    .as_deref()
+                    .and_then(published_month),
+                publisher,
                 ..self.details.clone()
             },
             series,
@@ -78,17 +126,7 @@ impl Product {
 
     /// The people the product names, with their roles.
     pub(crate) fn people(&self) -> Vec<Person> {
-        self.authors
-            .iter()
-            .map(|name| Person {
-                name: name.clone(),
-                role: self
-                    .roles
-                    .iter()
-                    .find(|role| role.name == *name)
-                    .map(|role| role.role.clone()),
-            })
-            .collect()
+        with_roles(&self.authors, &self.roles)
     }
 }
 
@@ -99,6 +137,8 @@ pub(crate) struct Described {
     part_title: Option<String>,
     pub(crate) people: Vec<Person>,
     pub(crate) publisher: Option<String>,
+    pub(crate) issuers: Vec<String>,
+    pub(crate) published_month: Option<String>,
     pub(crate) label: Option<String>,
     pub(crate) series: Option<String>,
     pub(crate) classification: Option<String>,
@@ -140,12 +180,15 @@ pub(crate) fn describe(record: &CatalogueRecord) -> Described {
         record.volume.as_deref(),
         record.part_title.as_deref(),
     );
+    let publisher = publisher(&record.publishers);
     Described {
         title: heading.title,
         volume: heading.volume,
         part_title: heading.part_title,
         people: names::record_people(&record.creators, record.statement.as_deref()),
-        publisher: publisher(&record.publishers),
+        issuers: issuers(&record.publishers, publisher.as_deref()),
+        published_month: record.published_month.as_deref().and_then(published_month),
+        publisher,
         label: present(record.edition.as_deref())
             .or_else(|| present(record.volume.as_deref()).filter(|v| volume::is_edition(v))),
         series,
@@ -163,6 +206,8 @@ pub fn describe_record(record: &CatalogueRecord) -> DescribedRecord {
         part_title: described.part_title,
         authors: described.people.iter().map(names::entry).collect(),
         publisher: described.publisher,
+        issuers: described.issuers,
+        published_month: described.published_month,
         label: described.label,
         series: described.series,
         classification: described.classification,
@@ -171,7 +216,7 @@ pub fn describe_record(record: &CatalogueRecord) -> DescribedRecord {
 
 #[cfg(test)]
 mod tests {
-    use super::{describe_record, publisher};
+    use super::{describe_record, published_month, publisher};
     use crate::model::{CatalogueRecord, Details, Product, StatedNdc};
 
     fn texts(values: &[&str]) -> Vec<String> {
@@ -208,6 +253,7 @@ mod tests {
             creators: texts(&["Boswell, Dustin", "Foucher, Trevor", "角, 征典"]),
             statement: Some("Dustin Boswell, Trevor Foucher 著,角征典 訳".to_owned()),
             publishers: texts(&["オライリー・ジャパン", "オーム社 (発売)"]),
+            published_month: Some(" 2012-06".to_owned()),
             series: texts(&["THEORY/IN/PRACTICE"]),
             edition: None,
             ndc: vec![StatedNdc {
@@ -221,8 +267,59 @@ mod tests {
             ["Dustin Boswell", "Trevor Foucher", "角 征典 (訳)"]
         );
         assert_eq!(described.publisher.as_deref(), Some("オライリー・ジャパン"));
+        assert_eq!(
+            described.issuers,
+            ["オライリー・ジャパン", "オーム社 (発売)"]
+        );
+        assert_eq!(described.published_month.as_deref(), Some("2012-06"));
         assert_eq!(described.series.as_deref(), Some("THEORY/IN/PRACTICE"));
         assert_eq!(described.classification.as_deref(), Some("007.64"));
+    }
+
+    #[test]
+    fn keeps_the_publication_statements_only_when_they_say_more_than_the_publisher() {
+        let issuers = |publishers: &[&str]| {
+            describe_record(&CatalogueRecord {
+                title: "十戒".to_owned(),
+                volume: None,
+                part_title: None,
+                creators: Vec::new(),
+                statement: None,
+                publishers: texts(publishers),
+                published_month: None,
+                series: Vec::new(),
+                edition: None,
+                ndc: Vec::new(),
+            })
+            .issuers
+        };
+        assert!(issuers(&["講談社"]).is_empty());
+        assert!(issuers(&["講談社 ", "講談社"]).is_empty());
+        assert!(issuers(&[]).is_empty());
+        assert_eq!(issuers(&["KADOKAWA (発売)"]), ["KADOKAWA (発売)"]);
+        assert_eq!(
+            issuers(&["日販  (発売元)", "ＫＡＤＯＫＡＷＡ"]),
+            ["日販 (発売元)", "KADOKAWA"]
+        );
+    }
+
+    #[test]
+    fn reads_a_month_of_publication_and_nothing_finer_or_coarser() {
+        for (written, month) in [
+            ("2012-06", Some("2012-06")),
+            (" 2012-12 ", Some("2012-12")),
+            ("２０１２－０６", Some("2012-06")),
+            ("2012-6", None),
+            ("2012-13", None),
+            ("2012-00", None),
+            ("2012-06-15", None),
+            ("2012", None),
+            ("12-06", None),
+            ("2012-006", None),
+            ("", None),
+        ] {
+            assert_eq!(published_month(written).as_deref(), month, "{written}");
+        }
     }
 
     #[test]
@@ -234,6 +331,7 @@ mod tests {
             creators: Vec::new(),
             statement: None,
             publishers: Vec::new(),
+            published_month: None,
             series: Vec::new(),
             edition: None,
             ndc: entries
@@ -293,5 +391,44 @@ mod tests {
             Some("オライリー・ジャパン")
         );
         assert_eq!(product.classification.as_deref(), Some("161.1"));
+    }
+
+    #[test]
+    fn normalises_the_issuers_and_month_of_a_product() {
+        let normalized = |publisher: &str, issuers: &[&str], month: &str| {
+            Product {
+                volume: None,
+                part_title: None,
+                title: "リーダブルコード".to_owned(),
+                authors: Vec::new(),
+                isbns: Vec::new(),
+                identifiers: Vec::new(),
+                work_isbns: Vec::new(),
+                work_references: Vec::new(),
+                label: None,
+                details: Details {
+                    publisher: Some(publisher.to_owned()),
+                    issuers: texts(issuers),
+                    published_month: Some(month.to_owned()),
+                    ..Details::default()
+                },
+                series: None,
+                classification: None,
+                roles: Vec::new(),
+            }
+            .normalized()
+            .details
+        };
+        let details = normalized(
+            "オライリー・ジャパン ",
+            &[" オライリー・ジャパン", "オーム社  (発売)"],
+            " 2012-06 ",
+        );
+        assert_eq!(details.publisher.as_deref(), Some("オライリー・ジャパン"));
+        assert_eq!(details.issuers, ["オライリー・ジャパン", "オーム社 (発売)"]);
+        assert_eq!(details.published_month.as_deref(), Some("2012-06"));
+        let details = normalized("講談社", &["講談社 "], "2012-06-15");
+        assert!(details.issuers.is_empty());
+        assert_eq!(details.published_month, None);
     }
 }

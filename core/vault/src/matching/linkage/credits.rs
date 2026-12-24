@@ -98,6 +98,18 @@ pub(super) fn names(list: &[String], roles: &[AuthorRole]) -> Vec<Name> {
                 .map(key)
                 .filter(|s| !s.is_empty())
                 .or_else(|| {
+                    // NDL displays a two-part katakana heading in reverse
+                    // catalogue order, separated by a middle dot.
+                    if let Some((given, family)) = text.split_once('・')
+                        && !given.is_empty()
+                        && !family.is_empty()
+                        && given
+                            .chars()
+                            .chain(family.chars())
+                            .all(|c| matches!(c, 'ァ'..='ヺ' | 'ー'))
+                    {
+                        return Some(format!("{family}{given}"));
+                    }
                     // A catalogue may join all the names without spaces.
                     // Only a comma gives a reliable boundary for inversion.
                     let (family, given) = text.split_once(',')?;
@@ -269,12 +281,26 @@ impl Credit {
     }
 }
 
+pub(super) fn only_supporting(names: &[Name]) -> bool {
+    !names.is_empty() && names.iter().all(|name| name.role == Role::Supporting)
+}
+
 pub(super) fn credit(product: &[Name], stored: &[Name]) -> Credit {
     if product.is_empty() && stored.is_empty() {
         return Credit::Anonymous;
     }
     if product.is_empty() || stored.is_empty() {
         return Credit::Missing;
+    }
+    // A slash may separate surname from given name rather than two
+    // contributors. Read it that way only against a single complete name.
+    let split_name = |parts: &[Name], whole: &[Name]| {
+        matches!((parts, whole), ([family, given], [person])
+            if [family, given, person].iter().all(|name| name.script == Script::Kanji && name.role == Role::Writer)
+                && person.key.strip_prefix(&family.key) == Some(given.key.as_str()))
+    };
+    if split_name(product, stored) || split_name(stored, product) {
+        return Credit::Same;
     }
     let named = |name: &Name| product.iter().any(|other| same_name(name, other));
     let writers: Vec<&Name> = stored

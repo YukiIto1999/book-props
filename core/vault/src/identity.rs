@@ -370,6 +370,46 @@ pub(crate) fn identity_keys<'a>(
         .chain(identifiers.iter().filter_map(identifier_key))
 }
 
+/// Whether identifiers of the kind name one edition, as an EAN or an ASIN does; magazine and
+/// legacy book codes do not.
+pub(crate) const fn names_edition(kind: IdentifierKind) -> bool {
+    matches!(kind, IdentifierKind::Ean | IdentifierKind::AmazonAsin)
+}
+
+/// Whether stored work references are each a canonical EAN or ASIN and none repeats, as a stored
+/// edition holds them. A reference may still name the edition's own key or the key of another
+/// reference, as an older note wrote them; a write drops it.
+pub(crate) fn valid_work_references(references: &[EditionIdentifier]) -> bool {
+    references
+        .iter()
+        .all(|reference| names_edition(reference.kind))
+        && valid_identifiers(references)
+}
+
+/// The work references an edition writes, in order: each whose key neither the edition's own
+/// ISBNs and identifiers nor an earlier reference names. An ISBN-10 ASIN and the EAN of its
+/// ISBN-13 name one key.
+pub(crate) fn kept_references(
+    isbns: &[String],
+    identifiers: &[EditionIdentifier],
+    references: impl IntoIterator<Item = EditionIdentifier>,
+) -> Vec<EditionIdentifier> {
+    let mut kept: Vec<EditionIdentifier> = Vec::new();
+    for reference in references {
+        let fresh = identifier_key(&reference).is_some_and(|key| {
+            !identity_keys(isbns, identifiers).any(|own| own == key)
+                && !kept
+                    .iter()
+                    .filter_map(identifier_key)
+                    .any(|other| other == key)
+        });
+        if fresh {
+            kept.push(reference);
+        }
+    }
+    kept
+}
+
 /// Only for validated identity keys: ISBN-10 has already been widened, and
 /// every 13-digit key has a valid check digit, regardless of its source.
 pub(crate) fn is_isbn_key(key: &str) -> bool {
@@ -405,9 +445,41 @@ impl Edition {
     }
 }
 
+/// The ending of every word that names material added to an edition, as `あとがき追加収録`.
+const ADDED: &str = "追加収録";
+
+/// What a label states: the edition and the material added to it, as `新装版` and
+/// `描き下ろし漫画追加収録` in `新装版 描き下ろし漫画追加収録`. A store page may state both or
+/// either alone; each word of added material follows the statement, after a space.
+pub(crate) fn edition_parts(label: &str) -> (Option<&str>, &str) {
+    let label = label.trim();
+    let mut statement = label;
+    while statement.ends_with(ADDED) {
+        statement = statement
+            .rsplit_once(char::is_whitespace)
+            .map_or("", |(head, _)| head.trim_end());
+    }
+    let added = label[statement.len()..].trim_start();
+    ((!statement.is_empty()).then_some(statement), added)
+}
+
+/// Whether two runs of added material name the same words, in any order.
+fn same_material(left: &str, right: &str) -> bool {
+    let within = |part: &str, whole: &str| {
+        part.split_whitespace()
+            .all(|word| whole.split_whitespace().any(|other| other == word))
+    };
+    within(left, right) && within(right, left)
+}
+
 /// The number an edition statement gives: `初版`, `第3版`, `改訂第3版`, `三版`, or in English
-/// `2nd edition` or `the second edition`.
+/// `2nd edition` or `the second edition`. Material added to the edition, as in
+/// `第3版 あとがき追加収録`, leaves the number of its statement.
 pub(crate) fn edition_number(label: &str) -> Option<u32> {
+    edition_parts(label).0.and_then(statement_number)
+}
+
+fn statement_number(label: &str) -> Option<u32> {
     if label == "初版" {
         return Some(1);
     }
@@ -462,10 +534,25 @@ fn english_edition(label: &str) -> Option<u32> {
         .filter(|number| *number > 0)
 }
 
+/// Whether two labels name one edition: the same statement with the same added material.
 pub(crate) fn same_label(left: &str, right: &str) -> bool {
+    if left == right {
+        return true;
+    }
+    let (left_statement, left_added) = edition_parts(left);
+    let (right_statement, right_added) = edition_parts(right);
+    same_material(left_added, right_added)
+        && match (left_statement, right_statement) {
+            (Some(left), Some(right)) => same_statement(left, right),
+            (None, None) => true,
+            _ => false,
+        }
+}
+
+fn same_statement(left: &str, right: &str) -> bool {
     // A Japanese listing may omit the language qualifier. Preserve every
     // other qualifier, including other languages and special editions.
-    let number = |s: &str| edition_number(s.strip_suffix(" 日本語版").unwrap_or(s));
+    let number = |s: &str| statement_number(s.strip_suffix(" 日本語版").unwrap_or(s));
     left == right || number(left).is_some_and(|n| number(right) == Some(n))
 }
 
@@ -485,47 +572,80 @@ const REVISIONS: [&str; 8] = [
 fn revised_number(label: &str) -> Option<u32> {
     REVISIONS
         .iter()
-        .find_map(|revision| edition_number(label.strip_suffix(revision)?.trim_end()))
+        .find_map(|revision| statement_number(label.strip_suffix(revision)?.trim_end()))
 }
 
-/// Whether a label names an edition after the first: a number above one, a word such as `新版`,
-/// or a numbered edition and its revision, as `第4版補訂版`.
+/// Whether a label names an edition after the first: added material, a number above one, a word
+/// such as `新版`, or a numbered edition and its revision, as `第4版補訂版`.
 pub(crate) fn names_revision(label: &str) -> bool {
+    let (statement, added) = edition_parts(label);
+    !added.is_empty() || statement.is_some_and(revision_statement)
+}
+
+fn revision_statement(label: &str) -> bool {
     // A publication year qualifies a revision; it does not number it.
     let label = label
         .strip_suffix("年)")
         .and_then(|s| s.rsplit_once('('))
         .filter(|(_, year)| year.len() == 4 && year.bytes().all(|b| b.is_ascii_digit()))
         .map_or(label, |(name, _)| name.trim_end());
-    label.ends_with("追加収録")
-        || edition_number(label).is_some_and(|number| number > 1)
+    statement_number(label).is_some_and(|number| number > 1)
         || REVISIONS.contains(&label)
         || revised_number(label).is_some()
 }
 
-/// Whether two labels surely name different editions: two different numbers, a revision of one
-/// numbered edition and another, as `第4版補訂版` and `第5版`, the first edition and one after
-/// it, or an edition and its revision, as `第4版` and `第4版補訂版`. Two revisions without
-/// numbers, such as `新版` and `改訂版`, may be one.
+/// Whether two labels surely name different editions: statements that do, one statement with
+/// added material on one side only, as `新装版` and `新装版 描き下ろし漫画追加収録`, or the first
+/// edition as published and any edition with added material. Different material added to one
+/// statement may still be one edition described twice, and material stated without a statement
+/// may have been added to any edition but the first.
 pub(crate) fn distinct_editions(left: &str, right: &str) -> bool {
-    let first = edition_number(left);
-    let second = edition_number(right);
-    let numbered = |label: &str| edition_number(label).or_else(|| revised_number(label));
+    let (left_statement, left_added) = edition_parts(left);
+    let (right_statement, right_added) = edition_parts(right);
+    let stated = match (left_statement, right_statement) {
+        (Some(left), Some(right)) => {
+            distinct_statements(left, right)
+                || left_added.is_empty() != right_added.is_empty() && same_statement(left, right)
+        }
+        _ => false,
+    };
+    let earliest = |statement: Option<&str>, added: &str, other: &str| {
+        added.is_empty()
+            && !other.is_empty()
+            && statement
+                .is_some_and(|label| statement_number(label) == Some(1) || label == "改訂前")
+    };
+    stated
+        || earliest(left_statement, left_added, right_added)
+        || earliest(right_statement, right_added, left_added)
+}
+
+/// Whether two edition statements surely name different editions: two different numbers, a
+/// revision of one numbered edition and another, as `第4版補訂版` and `第5版`, the first edition
+/// and one after it, or an edition and its revision, as `第4版` and `第4版補訂版`. Two revisions
+/// without numbers, such as `新版` and `改訂版`, may be one.
+fn distinct_statements(left: &str, right: &str) -> bool {
+    let first = statement_number(left);
+    let second = statement_number(right);
+    let numbered = |label: &str| statement_number(label).or_else(|| revised_number(label));
     let revises = |earlier: &str, later: &str| {
         later
             .strip_prefix(earlier)
-            .is_some_and(|rest| names_revision(rest.trim_start()))
+            .is_some_and(|rest| revision_statement(rest.trim_start()))
     };
     matches!((numbered(left), numbered(right)), (Some(a), Some(b)) if a != b)
-        || (first == Some(1) || left == "改訂前") && names_revision(right)
-        || (second == Some(1) || right == "改訂前") && names_revision(left)
+        || (first == Some(1) || left == "改訂前") && revision_statement(right)
+        || (second == Some(1) || right == "改訂前") && revision_statement(left)
         || revises(left, right)
         || revises(right, left)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{distinct_editions, isbn13, names_revision, normalized, same_label, title_key};
+    use super::{
+        distinct_editions, edition_number, edition_parts, isbn13, names_revision, normalized,
+        same_label, title_key,
+    };
 
     #[test]
     fn a_label_keeps_one_space_between_its_words() {
@@ -597,5 +717,78 @@ mod tests {
         assert!(distinct_editions("第4版補訂版", "第4版"));
         assert!(distinct_editions("初版", "第1版補訂版"));
         assert!(!distinct_editions("第4版補訂版", "第4版補訂版"));
+    }
+
+    #[test]
+    fn added_material_follows_the_statement_and_keeps_its_number_and_year() {
+        assert_eq!(
+            edition_parts("新装版 描き下ろし漫画追加収録"),
+            (Some("新装版"), "描き下ろし漫画追加収録")
+        );
+        assert_eq!(
+            edition_parts("改訂版(2020年) あとがき追加収録 描き下ろし漫画追加収録"),
+            (
+                Some("改訂版(2020年)"),
+                "あとがき追加収録 描き下ろし漫画追加収録"
+            )
+        );
+        assert_eq!(
+            edition_parts("描き下ろし漫画追加収録"),
+            (None, "描き下ろし漫画追加収録")
+        );
+        assert_eq!(edition_parts("新装版"), (Some("新装版"), ""));
+        assert_eq!(edition_number("第3版 あとがき追加収録"), Some(3));
+        assert_eq!(edition_number("あとがき追加収録"), None);
+        assert!(names_revision("改訂版(2020年) あとがき追加収録"));
+    }
+
+    #[test]
+    fn a_label_is_the_same_only_with_the_same_statement_and_material() {
+        assert!(same_label(
+            "第2版 あとがき追加収録",
+            "第02版 あとがき追加収録"
+        ));
+        assert!(same_label(
+            "あとがき追加収録 描き下ろし漫画追加収録",
+            "描き下ろし漫画追加収録 あとがき追加収録"
+        ));
+        assert!(!same_label("新装版 描き下ろし漫画追加収録", "新装版"));
+        assert!(!same_label("第2版 あとがき追加収録", "第2版"));
+        assert!(!same_label(
+            "新装版 描き下ろし漫画追加収録",
+            "描き下ろし漫画追加収録"
+        ));
+        assert!(!same_label(
+            "あとがき追加収録",
+            "あとがき追加収録 描き下ろし漫画追加収録"
+        ));
+    }
+
+    #[test]
+    fn the_same_statement_with_material_added_on_one_side_only_names_another_edition() {
+        assert!(distinct_editions("新装版 描き下ろし漫画追加収録", "新装版"));
+        assert!(distinct_editions("第2版", "第02版 あとがき追加収録"));
+        assert!(distinct_editions("初版", "新装版 描き下ろし漫画追加収録"));
+        assert!(distinct_editions(
+            "第2版 あとがき追加収録",
+            "第3版 あとがき追加収録"
+        ));
+        assert!(distinct_editions("第2版 あとがき追加収録", "第3版"));
+        assert!(!distinct_editions(
+            "新装版 描き下ろし漫画追加収録",
+            "新装版 描き下ろし漫画追加収録"
+        ));
+        // One edition may be described with other material, and material without a statement
+        // may belong to any edition after the first.
+        assert!(!distinct_editions(
+            "新装版 あとがき追加収録",
+            "新装版 描き下ろし漫画追加収録"
+        ));
+        assert!(!distinct_editions(
+            "初版 あとがき追加収録",
+            "初版 描き下ろし漫画追加収録"
+        ));
+        assert!(!distinct_editions("描き下ろし漫画追加収録", "新装版"));
+        assert!(!distinct_editions("第2版 あとがき追加収録", "新版"));
     }
 }

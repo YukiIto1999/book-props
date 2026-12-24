@@ -2,7 +2,6 @@ import type {
   AppliedPurchase,
   BookRecord,
   CustomField,
-  EditionRecord,
   PendingMove,
 } from "../adapters/note-format/book-record.ts";
 import type { NoteFormat } from "../adapters/note-format/note-format.ts";
@@ -24,7 +23,6 @@ import type {
   CopiesRequest,
   CustomField as WireField,
   DescribedRecord,
-  Edition,
   EnrichmentPlan,
   ExpiryRequest,
   ImportPlan,
@@ -51,6 +49,7 @@ import type {
 } from "../core/catalog-core.ts";
 import { optionalField } from "../shared/optional-field.ts";
 import type { Operation, PurchaseKey, StoredBook } from "./catalog.ts";
+import { catalogEdition } from "./edition.ts";
 import type { Management } from "./management.ts";
 import type { MoveCopy } from "./ports.ts";
 
@@ -58,40 +57,6 @@ import type { MoveCopy } from "./ports.ts";
 export type Stamp = Readonly<{ now: number; newBookId: string; newEditionId: string }>;
 /** 最初に読んだときに立てた計画の版。書き込む前に読み直した内容で、同じ版になるかを確かめる。 */
 export type Commit = Stamp & Readonly<{ expected: string }>;
-
-export function catalogEdition({
-  id,
-  owned,
-  wanted,
-  isbns,
-  identifiers,
-  label,
-  archivedAt,
-  series,
-  predecessors,
-  ...details
-}: EditionRecord): Edition {
-  return {
-    id,
-    owned,
-    ...optionalField("wanted", wanted || undefined),
-    isbns: [...isbns],
-    ...optionalField("identifiers", identifiers && [...identifiers]),
-    ...optionalField("label", label),
-    ...optionalField("archivedAt", archivedAt),
-    details,
-    ...optionalField("predecessors", predecessors && [...predecessors]),
-    ...optionalField(
-      "series",
-      series?.map((entry) => ({ ...entry })),
-    ),
-  };
-}
-
-/** coreが書くと決めた版を、本ページに書く版の形に戻す。 */
-export function recordEdition({ details, ...edition }: Edition): EditionRecord {
-  return { ...edition, ...details };
-}
 
 /** 本の移動記録。控えがあれば、本ページの書式で読んだ版を添える。 */
 export function catalogMarker(
@@ -187,6 +152,7 @@ export class CatalogRules {
       label,
       series,
       classification,
+      issuers,
       ...details
     } = product;
     return {
@@ -203,7 +169,7 @@ export class CatalogRules {
         ...optionalField("label", label),
         ...optionalField("series", series),
         ...optionalField("classification", classification),
-        details,
+        details: { ...details, ...optionalField("issuers", issuers && [...issuers]) },
       },
       books: this.books(entries),
       ...optionalField("selection", selection),

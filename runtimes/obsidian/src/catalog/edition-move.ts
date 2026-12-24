@@ -7,7 +7,8 @@ import type { Management, ManagementResult } from "./management.ts";
 import type { MoveCopy } from "./ports.ts";
 import { assertUnchanged } from "./purchase.ts";
 import { readCatalog } from "./read.ts";
-import { catalogEdition, catalogMarker } from "./rules.ts";
+import { catalogEdition } from "./edition.ts";
+import { catalogMarker } from "./rules.ts";
 
 type Verified = Readonly<{ path: string; version: string; raw: string }>;
 

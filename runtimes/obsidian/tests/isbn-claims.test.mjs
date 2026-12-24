@@ -79,10 +79,16 @@ void test("自動照会で別の本を指す旧版だけを除き、図書館の
     lookup: true,
   });
   assert.equal(saved.kind, "saved");
+  const stored = async () =>
+    (await catalog.entries()).find(({ book }) => book.id === saved.bookId).book;
+  const { title } = await stored();
   await catalog.bibliography.request();
-  const { book } = (await catalog.entries()).find(({ book }) => book.id === saved.bookId);
-  assert.equal(book.title, "図書館の書名");
-  assert.equal(book.editions[0].predecessors, undefined);
+  const book = await stored();
+  const edition = book.editions.find(({ id }) => id === saved.editionId);
+  // 図書館の書名は本の書名を変えず、ISBNの別の表記として添える。
+  assert.equal(book.title, title);
+  assert.deepEqual(edition.alternates, [{ isbn: newer, title: "図書館の書名" }]);
+  assert.equal(edition.predecessors, undefined);
   assert.equal(book.pendingLookup, undefined);
 });
 

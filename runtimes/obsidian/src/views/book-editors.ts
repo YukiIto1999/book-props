@@ -2,7 +2,13 @@ import { Modal, Setting, type App } from "obsidian";
 import type { CustomField, EditionRecord } from "../adapters/note-format/book-record.ts";
 import type { Catalog, StoredBook } from "../catalog/catalog.ts";
 import { optionalField } from "../shared/optional-field.ts";
-import { editionFields, isDateField, normalizeDates, type EditionField } from "./edition-fields.ts";
+import {
+  carriedFields,
+  editionFields,
+  isDateField,
+  normalizeDates,
+  type EditionField,
+} from "./edition-fields.ts";
 import { identifierProblem } from "./edition-identifiers.ts";
 import { mountIdentifierInput } from "./identifier-input.ts";
 import { actionMessage, validDate } from "./management-ui.ts";
@@ -74,10 +80,6 @@ export class EditionEditor extends Modal {
               return;
             }
           }
-          // この画面で編集しない書誌は、残るISBNに限って引き継ぐ。
-          const retained = ({ isbn }: { isbn: string }) => normalized.values.includes(isbn);
-          const series = baseline?.series?.filter(retained);
-          const predecessors = baseline?.predecessors?.filter(retained);
           const value = {
             ...metadata,
             id: baseline?.id ?? crypto.randomUUID(),
@@ -86,8 +88,7 @@ export class EditionEditor extends Modal {
             owned: this.state === "owned",
             ...optionalField("wanted", this.state === "wanted" ? true : undefined),
             ...optionalField("archivedAt", baseline?.archivedAt),
-            ...optionalField("series", series?.length ? series : undefined),
-            ...optionalField("predecessors", predecessors?.length ? predecessors : undefined),
+            ...carriedFields(baseline, { isbns: normalized.values, metadata }),
           };
           button.setDisabled(true);
           const outcome = await this.catalog.manage(

@@ -228,6 +228,15 @@ export interface DescribedRecord {
     partTitle?: string;
     authors: string[];
     publisher?: string;
+    /**
+     * The publication statements in record order, a distributor keeping its `(発売)`; none when
+     * they say no more than the publisher.
+     */
+    issuers?: string[];
+    /**
+     * The month of publication, as `YYYY-MM`.
+     */
+    publishedMonth?: string;
     label?: string;
     series?: string;
     /**
@@ -273,6 +282,10 @@ export interface Edition {
      * Identifiers other than ISBNs, each in its canonical form.
      */
     identifiers?: EditionIdentifier[];
+    /**
+     * Other formats named by this listing. Never ownership, lookup or uniqueness keys.
+     */
+    workReferences?: EditionIdentifier[];
     archivedAt?: string;
     details?: Details;
     /**
@@ -283,6 +296,11 @@ export interface Edition {
      * A cited ISBN belongs to a different edition and never implies ownership.
      */
     predecessors?: Predecessor[];
+    /**
+     * How the library's record of each live ISBN writes the book where it differs from the
+     * stored text, so that listings in that spelling still match the book.
+     */
+    alternates?: Alternate[];
 }
 
 /**
@@ -303,6 +321,9 @@ export interface EditionWrite {
     wanted: boolean;
     isbns: string[];
     identifiers?: EditionIdentifier[];
+    workReferences?: EditionIdentifier[];
+    issuers?: string[];
+    publishedMonth?: string;
     label?: string;
     publisher?: string;
     publishedOn?: string;
@@ -372,6 +393,14 @@ export interface PortableExport {
  */
 export interface Details {
     publisher?: string;
+    /**
+     * Publication statements, including distributor roles, in catalogue order.
+     */
+    issuers?: string[];
+    /**
+     * Month-precision evidence, not an invented first day of the month.
+     */
+    publishedMonth?: string;
     publishedOn?: string;
     cover?: string;
     purchasedOn?: string;
@@ -418,6 +447,24 @@ export type MovePlan = { kind: "pending" } | { kind: "continue"; from: MoveSourc
  * one.
  */
 export type ReadingStatus = "unread" | "reading" | "rereading" | "finished" | "reference";
+
+/**
+ * How the National Diet Library record of one live ISBN of an edition writes the book, where it
+ * differs from the stored text: kept so that listing spelling still matches the book. An absent
+ * field is the book's own value. A title carries the whole heading, with the volume and part
+ * when they differ from the book's.
+ */
+export interface Alternate {
+    isbn: string;
+    title?: string;
+    volume?: string;
+    partTitle?: string;
+    /**
+     * The whole author list the record names, with the roles in `author_roles`.
+     */
+    authors?: string[];
+    authorRoles?: AuthorRole[];
+}
 
 /**
  * How the product relates to what the user already owns.
@@ -499,6 +546,10 @@ export interface CatalogueRecord {
      * The publishers in record order; a distributor carries `(発売)`.
      */
     publishers?: string[];
+    /**
+     * The month the record says the book was published, as `YYYY-MM`.
+     */
+    publishedMonth?: string;
     series?: string[];
     /**
      * The edition statement, such as `第2版`.
@@ -597,9 +648,21 @@ export interface BibliographyRevision {
 export interface EditionText {
     id: string;
     publisher?: string;
+    /**
+     * The publication statements beside the publisher, replacing the stored ones.
+     */
+    issuers?: string[];
+    /**
+     * The month of publication, as `YYYY-MM`; a day-precise publication date stays as it is.
+     */
+    publishedMonth?: string;
     label?: string;
     series?: SeriesEntry[];
     predecessors?: Predecessor[];
+    /**
+     * The record spellings of the edition's live ISBNs, replacing the stored ones.
+     */
+    alternates?: Alternate[];
 }
 
 /**
@@ -868,6 +931,8 @@ export interface EditionPatch {
     identifiers?: EditionIdentifier[];
     label?: string;
     publisher?: string;
+    issuers?: string[];
+    publishedMonth?: string;
     publishedOn?: string;
     cover?: string;
     purchasedOn?: string;
@@ -1325,6 +1390,12 @@ export function settleShelf(request: string): SettledShelf;
  */
 export function validIdentifiers(identifiers: EditionIdentifier[]): boolean;
 
+/**
+ * Whether the work references a book note stores are each a canonical EAN or ASIN without
+ * duplicates. A value that is no `EditionIdentifier` is not.
+ */
+export function validWorkReferences(references: EditionIdentifier[]): boolean;
+
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 
 export interface InitOutput {
@@ -1362,6 +1433,7 @@ export interface InitOutput {
     readonly restoreTargets: (a: number, b: number) => [number, number, number];
     readonly settleShelf: (a: number, b: number) => [number, number, number];
     readonly validIdentifiers: (a: number, b: number) => number;
+    readonly validWorkReferences: (a: number, b: number) => number;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_externrefs: WebAssembly.Table;

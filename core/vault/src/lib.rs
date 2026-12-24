@@ -23,16 +23,16 @@ pub use claims::{Citation, CitationRequest};
 pub use management::{allows_step, book_options, plan_management, restore_targets};
 pub use matching::inspect;
 pub use model::{
-    Action, Admission, AuthorRole, BibliographyRequest, BibliographyRevision, Book, BookOptions,
-    BookStep, BookWrite, BooksRequest, CatalogRequest, CatalogueRecord, ChangePlan, ChangeRequest,
-    CopiesRequest, CopyPlace, CustomField, Decision, DescribedRecord, Details, Edition,
-    EditionIdentifier, EditionOptions, EditionPatch, EditionText, EditionWrite, EnrichmentPlan,
-    ExpiryRequest, IdentifierKind, ImportPlan, ImportRequest, IsbnList, LookupAnswer,
-    ManagementCommand, ManagementPlan, ManagementRequest, MissingCopies, MoveBackup, MoveCopy,
-    MoveMarker, MovePlan, MoveRequest, MoveSource, MoveStage, NewBook, NoteFacts, OptionsRequest,
-    Outcome, Ownership, OwnershipFilter, Person, PortableEnvelope, PortableExport, PortableNote,
-    PortableNotes, PortableProblem, PortableVerdict, Predecessor, PresentNote, Product,
-    PurchaseKey, RangeKind, Reading, ReadingStatus, Receipt, ReceiptExpiry, ReceiptWrite,
+    Action, Admission, Alternate, AuthorRole, BibliographyRequest, BibliographyRevision, Book,
+    BookOptions, BookStep, BookWrite, BooksRequest, CatalogRequest, CatalogueRecord, ChangePlan,
+    ChangeRequest, CopiesRequest, CopyPlace, CustomField, Decision, DescribedRecord, Details,
+    Edition, EditionIdentifier, EditionOptions, EditionPatch, EditionText, EditionWrite,
+    EnrichmentPlan, ExpiryRequest, IdentifierKind, ImportPlan, ImportRequest, IsbnList,
+    LookupAnswer, ManagementCommand, ManagementPlan, ManagementRequest, MissingCopies, MoveBackup,
+    MoveCopy, MoveMarker, MovePlan, MoveRequest, MoveSource, MoveStage, NewBook, NoteFacts,
+    OptionsRequest, Outcome, Ownership, OwnershipFilter, Person, PortableEnvelope, PortableExport,
+    PortableNote, PortableNotes, PortableProblem, PortableVerdict, Predecessor, PresentNote,
+    Product, PurchaseKey, RangeKind, Reading, ReadingStatus, Receipt, ReceiptExpiry, ReceiptWrite,
     ReconcileRequest, Reconciliation, RestoreRequest, RestoreTargets, Selection, SeriesEntry,
     SettledShelf, ShelfBook, ShelfBound, ShelfField, ShelfOverview, ShelfQuery, ShelfRange,
     ShelfRecord, ShelfRequest, ShelfSelection, ShelfTag, ShelfValue, ShelfView, StatedNdc,
@@ -157,6 +157,25 @@ pub fn valid_identifier_values(identifiers: Vec<Ts<EditionIdentifier>>) -> bool 
         .map(Ts::to_rust)
         .collect::<Result<Vec<_>, _>>()
         .is_ok_and(|identifiers| valid_identifier_list(&identifiers))
+}
+
+/// Whether stored work references are each an EAN or an ASIN canonical as `valid_identifier_list`
+/// requires, and none repeats. A magazine or legacy book code names no other format of the work.
+#[must_use]
+pub fn valid_work_reference_list(references: &[EditionIdentifier]) -> bool {
+    identity::valid_work_references(references)
+}
+
+/// Whether the work references a book note stores are each a canonical EAN or ASIN without
+/// duplicates. A value that is no `EditionIdentifier` is not.
+#[wasm_bindgen(js_name = validWorkReferences)]
+#[must_use]
+pub fn valid_work_reference_values(references: Vec<Ts<EditionIdentifier>>) -> bool {
+    references
+        .iter()
+        .map(Ts::to_rust)
+        .collect::<Result<Vec<_>, _>>()
+        .is_ok_and(|references| valid_work_reference_list(&references))
 }
 
 /// Whether an operation may start before the catalog is read: a purchase needs a well-formed key

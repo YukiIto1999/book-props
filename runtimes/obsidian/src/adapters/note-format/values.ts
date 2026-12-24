@@ -1,6 +1,8 @@
 import { isMap, isScalar, isSeq, type YAMLMap, type YAMLSeq } from "yaml";
 import { isJsonObject } from "../../shared/json-object.ts";
-import type { CustomField } from "./book-record.ts";
+import { optionalField } from "../../shared/optional-field.ts";
+import type { Alternate, AuthorRole, CustomField } from "./book-record.ts";
+import type { NoteRules } from "./parse.ts";
 import {
   appendRows,
   dropPair,
@@ -13,6 +15,10 @@ import {
   type PlainMap,
 } from "./edit.ts";
 import { unreadable } from "./error.ts";
+
+export function map(node: unknown, field: string): YAMLMap {
+  return isMap(node) ? node : unreadable(`${field} はYAMLのマップではありません。`);
+}
 
 export function seq(node: unknown, field: string): YAMLSeq {
   return isSeq(node) ? node : unreadable(`${field} はYAMLのリストではありません。`);
@@ -41,12 +47,62 @@ export function optionalText(record: YAMLMap, field: string): string | undefined
   return node === undefined || blank ? undefined : text(node, field);
 }
 
+/** 文字列のリスト。項目がないか空なら空のリスト。 */
+export function texts(record: YAMLMap, field: string): string[] {
+  const node = record.get(field, true);
+  if (absent(node)) return [];
+  return seq(node, field).items.map((item) => text(item, field));
+}
+
 // 手入力で引用符を省いた巻次も、先頭のゼロを含めて書いたとおりに読む。
-export function readVolume(root: YAMLMap): string | undefined {
-  const node = root.get("book-volume", true);
+export function readVolume(record: YAMLMap, field = "book-volume"): string | undefined {
+  const node = record.get(field, true);
   return isScalar(node) && typeof node.value === "number"
     ? node.source
-    : optionalText(root, "book-volume");
+    : optionalText(record, field);
+}
+
+/** 著者の役割。著者の名前から役割へのマップ。 */
+export function readAuthorRoles(record: YAMLMap): AuthorRole[] {
+  const node = record.get("author-roles", true);
+  if (absent(node)) return [];
+  return map(node, "著者の役割").items.map(({ key, value }) => ({
+    name: text(key, "役割を持つ著者"),
+    role: text(value, "著者の役割"),
+  }));
+}
+
+/** 手でISBNを外したときに残った表記は照合に使わない。 */
+export function readAlternates(
+  edition: YAMLMap,
+  isbns: readonly string[],
+  rules: NoteRules,
+): Alternate[] {
+  const node = edition.get("alternates", true);
+  if (absent(node)) return [];
+  const seen = new Set<string>();
+  const alternates: Alternate[] = [];
+  for (const item of seq(node, "版の別表記").items) {
+    const entry = map(item, "版の別表記");
+    const isbn = text(entry.get("isbn", true), "別表記のISBN");
+    if (seen.has(isbn) || !rules.isCanonicalIsbnList([isbn]))
+      return unreadable("版の別表記は、ISBNごとに一つずつ、ISBN-13で指定してください。");
+    seen.add(isbn);
+    if (!isbns.includes(isbn)) continue;
+    const title = optionalText(entry, "title");
+    const authors = texts(entry, "authors");
+    if (!title && !authors.length) continue;
+    const authorRoles = readAuthorRoles(entry);
+    alternates.push({
+      isbn,
+      ...optionalField("title", title),
+      ...optionalField("volume", readVolume(entry, "volume")),
+      ...optionalField("partTitle", optionalText(entry, "part-title")),
+      ...optionalField("authors", authors.length ? authors : undefined),
+      ...optionalField("authorRoles", authorRoles.length ? authorRoles : undefined),
+    });
+  }
+  return alternates;
 }
 
 function isPlainScalar(value: unknown): value is string | number | boolean | null {

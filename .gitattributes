@@ -21,6 +21,8 @@ clippy.toml judge
 knip.json judge
 # Obsidian の審査と同じ設定、既知の指摘の一覧、判定の script
 tools/obsidian-review/** judge
+# 書名ごとの交差検証と配布する係数の再現
+core/vault/src/matching/linkage/title/score/calibration.rs judge
 # 版の公開の前に、版と source の一致と、配布物の SBOM と既知の脆弱性を判定する script
 tools/scripts/release-source.sh judge
 tools/scripts/audit-release.py judge

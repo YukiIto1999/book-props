@@ -1023,6 +1023,19 @@ fn the_volume_one_record_adds_rules_out_another_isbn_naming_another() {
 }
 
 #[test]
+fn a_lookup_does_not_restore_authors_cleared_after_registration() {
+    let mut book = stored(&plan("recordOwnership", store_product(), json!([]), true));
+    book["authors"] = json!([]);
+    book["authorRoles"] = json!([]);
+
+    let result = enrich(&book, json!([{"isbn": ISBN, "record": record()}]));
+    let revision = &result["revision"];
+    assert_eq!(revision["title"], RECORD_TITLE);
+    assert!(revision.get("authors").is_none());
+    assert!(revision.get("authorRoles").is_none());
+}
+
+#[test]
 fn the_library_names_the_authors_only_of_a_book_written_without_them() {
     let mut product = store_product();
     product["authors"] = json!([]);

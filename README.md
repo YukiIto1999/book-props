@@ -73,7 +73,9 @@ Book Props has no telemetry, ads, accounts, or payments.
 
 ## License
 
-Book Props is available under the [MIT License](LICENSE). Licenses of bundled third-party code are in `THIRD-PARTY-NOTICES.txt` attached to each release.
+Book Props is available under the [MIT License](LICENSE). Licenses of bundled third-party code and data are in `THIRD-PARTY-NOTICES.txt` attached to each release.
+
+The plugin compares traditional and modern kanji using a table adapted from [hakatashi/kyujitai.js](https://github.com/hakatashi/kyujitai.js) ([MIT License](core/vault/data/kyujitai/NOTICE.txt)).
 
 The plugin uses the API of the [National Diet Library Search](https://ndlsearch.ndl.go.jp/). Lookup results, and the titles, authors, publishers, series, and Nippon Decimal Classification numbers that the plugin writes into book notes after registrations from the extension or through 本の表記をそろえる, come from the [National Diet Library catalogue (国立国会図書館蔵書)](https://ndlsearch.ndl.go.jp/help/api/provider#opac), provided by the National Diet Library and obtained through the National Diet Library Search API. They are licensed under the [Creative Commons Attribution 4.0 International License](https://creativecommons.org/licenses/by/4.0/legalcode).
 

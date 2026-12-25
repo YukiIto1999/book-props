@@ -157,8 +157,11 @@ def rust_notices():
 
 def data_notices():
     """Notices of the third-party data compiled into the Obsidian plugin's core."""
-    notice = ROOT / "core" / "vault" / "data" / "ndc9" / "NOTICE.txt"
-    return f"data:ndc9 — {notice.relative_to(ROOT)}\n\n{notice.read_text(encoding='utf-8').strip()}\n"
+    texts = []
+    for name in ("kyujitai", "ndc9"):
+        notice = ROOT / "core" / "vault" / "data" / name / "NOTICE.txt"
+        texts.append(f"data:{name} — {notice.relative_to(ROOT)}\n\n{notice.read_text(encoding='utf-8').strip()}\n")
+    return "\n".join(texts)
 
 
 def bundle_inputs(version):

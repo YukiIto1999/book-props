@@ -62,23 +62,33 @@ Obsidian のコミュニティディレクトリと Chrome Web Store に申請�
 
 申請の後、エントリの画面の **Edit listing** で、アイコン、短い説明と長い説明、カテゴリ、支払いの種類、スクリーンショットを入力する。掲載ページには、このほかに README の抜粋が出る。
 
+入力欄には「All text must be in English only. More languages will be supported in the future.」とあるので、短い説明と長い説明は英語で書く。そのうえで、画面が日本語であることと日本の書誌・書店を使うことを冒頭に書き、英語の読み手が使えるものと誤解しないようにする。短い説明は `community-plugins.json` に写され、Obsidian のアプリ内のコミュニティプラグインの一覧にも出る。`manifest.json` の日本語の説明は、インストールした後の設定画面の一覧にだけ出る。
+
 | 項目               | 内容                                                                                                                             |
 | ------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
 | アイコン           | 画像の寸法の指定は公開されていない。拡張と同じ図案（`runtimes/chrome/icons/icon.svg`）から書き出す                               |
-| 短い説明           | `manifest.json` の `description`                                                                                                 |
-| 長い説明           | 下の文                                                                                                                           |
+| 短い説明           | 下の英文（200 字以内）                                                                                                           |
+| 長い説明           | 下の英文（1,000 字以内）                                                                                                         |
 | カテゴリ           | 入力欄の選択肢から所有者が選ぶ（選択肢は公開文書にない）                                                                         |
 | 支払いの種類       | Free。課金も有料の外部サービスもない（[FAQ](https://docs.obsidian.md/community-directory/faq)）                                  |
 | スクリーンショット | デスクトップ用は 1200×800 で 5 枚まで。JPEG、PNG、WebP で 1 枚 5 MB まで。デスクトップ専用なのでモバイル用（900×1600）は出さない |
 
+短い説明：
+
+```text
+Keep one note per book with editions, ownership, and wishes, and check them on Japanese bookstore pages through the companion browser extension. The interface is in Japanese.
+```
+
 長い説明：
 
 ```text
-本ごとに Vault 内に一つの Markdown ノートを作り、持っている版と欲しい版、読書状態を記録します。書誌は、ISBN か書名で国立国会図書館サーチから探すか、対応する書店の商品ページから取り込めます。本棚で本を探して絞り込めるほか、書名・著者・出版社の表記を国立国会図書館の書誌にそろえたり、Obsidian 標準の Bases で表紙・著者・出版社・購入希望・読書状態ごとに本を一覧するファイルを作ったりできます。
+The interface is in Japanese, and the plugin works with Japanese sources: the National Diet Library Search of Japan and Japanese online bookstores.
 
-Amazon.co.jp、楽天ブックス、バリューブックス、BOOKOFF オンラインでは、Chrome などの Chromium 系ブラウザ向けの拡張が、商品ページの版や別の版を持っているか、欲しいかを表示します。拡張から購入や購入希望を Vault に記録できます。
+Book Props keeps one Markdown note per book in your vault, with its editions, the copies you own, whether you want it, and your reading status. Look up bibliographic data by ISBN or title in the National Diet Library Search, or from a supported bookstore product page. Browse and filter your shelf, align titles, authors, and publishers with the National Diet Library records, and create an Obsidian Bases file that lists your books by cover, author, publisher, wish, and reading status.
 
-デスクトップ版（Windows と Linux）専用です。
+The companion extension for Chrome and other Chromium-based browsers shows on Amazon.co.jp, Rakuten Books, VALUE BOOKS, and BOOKOFF Online product pages whether you already own the book or want it, and records purchases and wishes in your vault.
+
+Desktop only (Windows and Linux).
 ```
 
 掲載ページの評価欄には、自動審査が見つけた外部のドメインへの要求やクリップボードへの書き込みが、開示として出る見込みである（[Community directory](https://help.obsidian.md/community-directory)）。外部への要求は README に記した用途だけで、クリップボードには、設定の「パスをコピー」を押したときに接続用フォルダのパスを書くだけである。

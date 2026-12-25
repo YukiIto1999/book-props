@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Codes } from "../../../libs/book-products/codes.ts";
-import { addedMaterial, amazonBook, rakutenBook } from "../../../libs/book-products/evidence.ts";
-import { titleEvidence, withoutImprint } from "../../../libs/book-products/page-text.ts";
+import { amazonEdition, amazonBook, rakutenBook } from "../../../libs/book-products/evidence.ts";
+import { titleStatement, withoutImprint } from "../../../libs/book-products/page-text.ts";
+import { readStatement } from "./edition-reader.mjs";
+
+const titleEvidence = (...page) => readStatement(titleStatement(...page));
 
 void test("only a stated addition identifies new content, not a change of format", () => {
+  const addedMaterial = (text) =>
+    readStatement(amazonEdition("文学選", text, { isbns: [] }, [])).label;
   assert.equal(addedMaterial("「文庫版あとがき」も追加収録 知人が…"), "あとがき追加収録");
   assert.equal(addedMaterial("新章を追加収録しました。"), "新章追加収録");
   assert.equal(addedMaterial("「解説」も\n  追加収録！"), "解説追加収録");
@@ -23,6 +28,19 @@ void test("presentation annotations neither hide a revision nor supply one", () 
     assert.deepEqual(titleEvidence(title), { title: "設計入門 実践編", label: "第2版" });
     assert.equal(titleEvidence(title, "第3版"), undefined);
   }
+  const words = "設計入門 第二版［固定版］ 実践編";
+  for (const statements of ["第2版", ["不明", "第2版", "第二版", "第２版"]]) {
+    assert.deepEqual(titleEvidence(words, statements), {
+      title: "設計入門 実践編",
+      label: "第2版",
+    });
+  }
+  assert.deepEqual(titleEvidence("設計入門【第二版】実践編", "第2版"), {
+    title: "設計入門実践編",
+    label: "第2版",
+  });
+  assert.equal(titleEvidence(words, ["第2版", "第三版"]), undefined);
+  assert.equal(titleEvidence(`${words} (第3版)`), undefined);
   assert.deepEqual(titleEvidence("設計入門 (上)", "電子版"), { title: "設計入門 (上)" });
   for (const title of ["設計入門［発展編］", "設計入門 合本版", "電子版の作り方"]) {
     assert.deepEqual(titleEvidence(title), { title });

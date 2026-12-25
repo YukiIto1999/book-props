@@ -1,6 +1,6 @@
 //! Folding, tokenization and readings shared by titles, credits and publication data.
 use super::forms;
-use crate::identity::{edition_number, names_revision};
+use book_props_edition::{edition_number, names_revision};
 use unicode_normalization::UnicodeNormalization;
 
 // A single interior spelling edit can suggest a long title, never identify it.

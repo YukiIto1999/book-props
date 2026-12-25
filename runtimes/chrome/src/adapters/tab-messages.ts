@@ -1,16 +1,25 @@
+import { siteOf } from "@book-props/book-products";
+import type { PageAnswer } from "../extension/outcomes.ts";
 import type { PageTabs } from "../extension/worker-operations.ts";
-import { decodePageAnswer, type TabMessage } from "./wire.ts";
+import { readPage } from "./page-reading.ts";
+import { messageField, type TabMessage } from "./wire.ts";
 
 // Only the content script in a tab's top frame speaks for its page.
 const topFrame = { frameId: 0 };
 
-async function askTab(tabId: number): Promise<unknown> {
+// The tab only reads its page; the book it shows is read here.
+async function askTab(tabId: number): Promise<PageAnswer> {
   const answer: unknown = await chrome.tabs.sendMessage(
     tabId,
-    { kind: "product" } satisfies TabMessage,
+    { kind: "reading" } satisfies TabMessage,
     topFrame,
   );
-  return answer;
+  const url = messageField(answer, "url");
+  const book = await readPage(messageField(answer, "reading"));
+  return {
+    ...(book ? { product: book } : {}),
+    ...(typeof url === "string" && siteOf(url) ? { url } : {}),
+  };
 }
 
 /** Reaches product page content scripts from the worker. */
@@ -20,14 +29,12 @@ export const pageTabs: PageTabs = {
     const tabId = tab?.id;
     if (tabId === undefined) return {};
     try {
-      return { tabId, ...decodePageAnswer(await askTab(tabId)) };
+      return { tabId, ...(await askTab(tabId)) };
     } catch {
       return { tabId };
     }
   },
-  async inTab(tabId) {
-    return decodePageAnswer(await askTab(tabId));
-  },
+  inTab: askTab,
   async show(tabId, url, reply) {
     await chrome.tabs.sendMessage(
       tabId,

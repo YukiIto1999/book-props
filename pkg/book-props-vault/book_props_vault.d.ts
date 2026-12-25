@@ -890,6 +890,14 @@ export interface SeriesEntry {
 export type IdentifierKind = "ean" | "amazonAsin" | "magazine" | "legacyBook";
 
 /**
+ * The title and display label after reconciling the page's independent edition statements.
+ */
+export interface PageEdition {
+    title: string;
+    label?: string;
+}
+
+/**
  * The two books of the move an edition was saved outside the Vault for.
  */
 export interface CopyPlace {
@@ -1307,6 +1315,14 @@ export function normalizeIsbns(values: string[]): IsbnList;
 export function openShelf(request: string): OpenShelf;
 
 /**
+ * [`page_edition`] for a runtime.
+ *
+ * # Errors
+ * Throws when the result cannot be passed back to JavaScript.
+ */
+export function pageEdition(title: string, statements: string[], material: string[]): PageEdition | undefined;
+
+/**
  * Plans one read of the catalog while changing it for a product.
  *
  * The runtime calls this on the first read, again on a fresh read before writing, and on the
@@ -1434,6 +1450,7 @@ export interface InitOutput {
     readonly settleShelf: (a: number, b: number) => [number, number, number];
     readonly validIdentifiers: (a: number, b: number) => number;
     readonly validWorkReferences: (a: number, b: number) => number;
+    readonly pageEdition: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number];
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_externrefs: WebAssembly.Table;

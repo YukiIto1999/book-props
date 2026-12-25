@@ -1,12 +1,7 @@
-import { siteOf } from "@book-props/book-products";
-import { product, response, type Product, type Response } from "@book-props/vault-contract";
-import type {
-  ConnectionStatus,
-  PageAction,
-  PageAnswer,
-  PageState,
-  Reply,
-} from "../extension/outcomes.ts";
+import type { PageReading } from "@book-props/book-products";
+import { product, response, type Response } from "@book-props/vault-contract";
+import { z } from "zod";
+import type { ConnectionStatus, PageAction, PageState, Reply } from "../extension/outcomes.ts";
 import { isPageKey } from "../extension/page-key.ts";
 
 // Messages exchanged between the extension's contexts over chrome.runtime and chrome.tabs messaging.
@@ -16,12 +11,33 @@ export type PopupMessage =
   | { kind: PageAction; page: string };
 export type OptionsMessage = { kind: "status" | "disconnect" } | { kind: "pair"; grantId: string };
 // A content script asks for consent with `consent` before it reads its page, and sends `unmark` only after it checked a book.
-export type PageMessage = { kind: "check"; product: Product } | { kind: "consent" | "unmark" };
-// `consent` only says that consent changed; the page asks again rather than trusting an order of notices.
+// The worker answers `check` with a reply, or with `noBook` once it has taken away the tab's mark for a reading that shows no book.
+export type PageMessage = { kind: "check"; reading: PageReading } | { kind: "consent" | "unmark" };
+export const noBook = { kind: "noBook" } as const;
+// `reading` asks a tab what its page shows. `consent` only says that consent changed; the page asks again rather
+// than trusting an order of notices.
 export type TabMessage =
-  | { kind: "product" }
+  | { kind: "reading" }
   | { kind: "show"; url: string; reply: Reply }
   | { kind: "consent" };
+
+// Within a heading, the title and each statement, added work and imprint are bounded as the Vault bounds a title.
+const headingText = product.shape.title.unwrap();
+const headingTexts = z.array(headingText).max(32);
+/**
+ * A product page as its content script reads it. The facts are bounded as the Vault bounds a product's; the worker
+ * makes the title and label of the heading.
+ */
+export const pageReading = product.omit({ title: true, label: true }).extend({
+  authors: product.shape.authors.unwrap(),
+  isbns: product.shape.isbns.unwrap(),
+  heading: z.strictObject({
+    title: headingText,
+    statements: headingTexts,
+    works: headingTexts,
+    imprints: headingTexts,
+  }),
+});
 
 // Reads one field of a runtime message or stored record without trusting its shape.
 export function messageField(message: unknown, key: string): unknown {
@@ -71,13 +87,4 @@ export function decodeConnectionStatus(value: unknown): ConnectionStatus {
 /** The worker's answer to whether the user consented; anything else counts as no consent. */
 export function decodeConsent(answer: unknown): boolean {
   return messageField(answer, "given") === true;
-}
-
-export function decodePageAnswer(answer: unknown): PageAnswer {
-  const extracted = product.safeParse(messageField(answer, "product"));
-  const url = messageField(answer, "url");
-  return {
-    ...(extracted.success ? { product: extracted.data } : {}),
-    ...(typeof url === "string" && siteOf(url) ? { url } : {}),
-  };
 }

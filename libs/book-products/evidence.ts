@@ -1,5 +1,5 @@
 import { Codes, workReferences, type BookCodes, type WorkReferences } from "./codes.ts";
-import { clean, optionalField } from "./page-text.ts";
+import { clean, titleStatement, type TitleStatement } from "./page-text.ts";
 
 /** A detail row as the store labels it, such as `["ISBN-13", "978-4-…"]` or `["大型本", "320ページ"]`. */
 export type Row = readonly [label: string, value: string];
@@ -125,25 +125,26 @@ export function amazonBook(facts: AmazonFacts): (BookCodes & WorkReferences) | u
   return { ...own, ...workReferences(own, formats, facts.pagination) };
 }
 
-/** Keep only the added material, never the blurb or the format it advertises. */
-export function addedMaterial(description: string): string | undefined {
-  const added =
-    /(あとがき|後書き|序文|解説|短編|新章|番外編)[」』]?\s*[をも]\s*追加収録(?=[。！!\s]|しました|$)/u.exec(
-      description,
-    );
-  return added?.[1] ? `${added[1]}追加収録` : undefined;
-}
+// Match the work and the assertion together. A shared blurb on a print page may say
+// `電子限定書き下ろし短編を追加収録`: the suffix `短編を追加収録` is NOT a second, common work.
+const inclusion =
+  /(?:((?:描き|書き)(?:下ろし|おろし))\s*)?(漫画|マンガ|短編|小説|SS|ショートストーリー|あとがき|後書き|序文|解説|新章|番外編)[」』]?\s*(?:\d+\s*(?:P|ページ|頁)\s*)?(?:([をも])\s*)?(追加|特別)?収録(?:しました|しています|されています)?(?=[」』】)\s]|$)/gu;
+const exclusive = /電子(?:書籍)?版?(?:には|では|に)?限定/u;
 
-// New content only the digital edition contains, as in `電子書籍版には限定の描き下ろしマンガを収録`
-// or `電子限定描き下ろし漫画も収録`. A bonus merely named, as `電子限定特典つき`, states no content.
-const digitalOnly =
-  /電子(?:書籍)?版?(?:には|では|に)?限定(?:の|で)?(?:特典(?:として|で)?)?\s*((?:描き|書き)(?:下ろし|おろし))\s*(漫画|マンガ|短編|小説|SS|ショートストーリー)\s*(?:\d+\s*(?:P|ページ|頁)\s*)?[をも]?\s*(?:特別)?収録(?=[。!」』】)\s]|しました|しています|されています|$)/u;
-
-function digitalMaterial(description: string): string | undefined {
-  const [, drawn = "", kind = ""] = digitalOnly.exec(description.normalize("NFKC")) ?? [];
-  return drawn && kind
-    ? `${drawn.replace("おろし", "下ろし")}${kind.replace("マンガ", "漫画")}追加収録`
-    : undefined;
+function addedMaterial(description: string, digital: boolean) {
+  const works: string[] = [];
+  let hasExclusive = false;
+  for (const clause of description.normalize("NFKC").split(/[。!、;+]/u)) {
+    const onlyDigital = exclusive.test(clause);
+    if (onlyDigital && !digital) continue;
+    for (const [, original, kind = "", particle, addition] of clause.matchAll(inclusion)) {
+      if (!(particle && addition === "追加") && !(onlyDigital && original)) continue;
+      const work = (original?.replace("おろし", "下ろし") ?? "") + kind.replace("マンガ", "漫画");
+      works.push(work);
+      hasExclusive ||= onlyDigital;
+    }
+  }
+  return { works, hasExclusive };
 }
 
 // A bracket that only advertises the digital-only bonus or the format, as 【電子限定特典つき】 or
@@ -168,27 +169,25 @@ function withoutBonusNote(title: string): string {
 }
 
 /**
- * The title and edition label of the book an Amazon page sells: the title's own statement, then
- * each material the description says was added, joined by a space, as
- * `新装版 描き下ろし漫画追加収録`. Material only the digital edition adds counts when the selected
+ * What an Amazon page states about the title and edition of the book it sells, which the reader
+ * labels as the title's own statement, then each material the description says was added, joined
+ * by a space, as `新装版 描き下ろし漫画追加収録`. Material only the digital edition adds counts when the selected
  * format is digital: a Kindle book can have its own ISBN, and a print page may repeat the digital
  * blurb. The title drops a bonus note only once the label keeps the material it advertises.
  */
 export function amazonEdition(
-  read: { title: string; label?: string | undefined },
+  title: string,
   description: string,
   own: BookCodes,
   formats: AmazonFacts["formats"],
-): { title: string; label?: string } {
+  imprints: string[] = [],
+): TitleStatement {
   const asin = own.identifiers?.find((code) => code.kind === "amazonAsin")?.value;
   const digital = formats.some((choices) =>
     /^(?:Kindle(?:版| Edition)|電子書籍)/iu.test(selected(asin, choices)?.name ?? ""),
-  )
-    ? digitalMaterial(description)
-    : undefined;
-  const title = digital ? withoutBonusNote(read.title) : read.title;
-  const label = [read.label, addedMaterial(description), digital].filter(Boolean).join(" ");
-  return { title, ...optionalField("label", label || undefined) };
+  );
+  const { works, hasExclusive } = addedMaterial(description, digital);
+  return titleStatement(hasExclusive ? withoutBonusNote(title) : title, undefined, works, imprints);
 }
 
 // Rows only discs, recordings and games carry.

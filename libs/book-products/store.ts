@@ -1,4 +1,4 @@
-import type { ProductEvidence } from "./page-text.ts";
+import type { PageReading } from "./page-text.ts";
 
 /** What one bookstore's product pages need: where they are, what to watch, and how to read them. */
 export type Store = {
@@ -14,7 +14,7 @@ export type Store = {
    * and the attributes of them whose change may, such as a canonical link's `href`.
    */
   readonly parts: { readonly selector: string; readonly attributes?: readonly string[] };
-  extract(doc: Document, page: URL, id: string): ProductEvidence | undefined;
+  extract(doc: Document, page: URL, id: string): PageReading | undefined;
   search(query: string): string | undefined;
 };
 

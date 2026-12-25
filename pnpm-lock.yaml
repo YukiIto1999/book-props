@@ -46,6 +46,9 @@ importers:
       '@book-props/vault-contract':
         specifier: workspace:*
         version: link:../../contracts/book-vault
+      zod:
+        specifier: 4.6.6
+        version: 4.6.6
     devDependencies:
       '@types/chrome':
         specifier: 0.3.5

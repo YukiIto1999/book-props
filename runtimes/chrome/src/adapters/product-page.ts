@@ -1,6 +1,6 @@
 import { extractProduct, productParts } from "@book-props/book-products";
-import { product } from "@book-props/vault-contract";
 import type { PageChanges, ProductPage } from "../extension/page-watch.ts";
+import { pageReading } from "./wire.ts";
 
 // Mutation targets and children belong to the content script's own document.
 const isElement = (node: Node): node is Element => node instanceof Element;
@@ -36,9 +36,9 @@ function changesProduct(event: MutationRecord, parts: string): boolean {
 /** The document the content script runs in. */
 export const productPage: ProductPage = {
   url: () => location.href,
-  // Only schema-valid evidence leaves the page; anything else counts as an unidentified book.
-  product() {
-    const parsed = product.safeParse(extractProduct(document));
+  // Only a schema-valid reading leaves the page; anything else counts as an unidentified book.
+  read() {
+    const parsed = pageReading.safeParse(extractProduct(document));
     return parsed.success ? parsed.data : undefined;
   },
 };

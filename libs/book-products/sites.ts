@@ -1,5 +1,5 @@
 import { amazon } from "./amazon.ts";
-import type { ProductEvidence } from "./page-text.ts";
+import type { PageReading } from "./page-text.ts";
 import { rakuten } from "./rakuten.ts";
 import { bookoff, valuebooks } from "./schema-book.ts";
 import { productOf, type Store } from "./store.ts";
@@ -37,8 +37,10 @@ export function productParts(url: string): Store["parts"] | undefined {
   return storeOf(url)?.store.parts;
 }
 
-// Returns unvalidated evidence; consumers must decode it with their wire schema before use.
-export function extractProduct(doc: Document, url = doc.URL): ProductEvidence | undefined {
+export { readProduct, type PageReading } from "./page-text.ts";
+
+// Returns an unvalidated reading; consumers must decode it, and what `readProduct` makes of it, with their wire schema.
+export function extractProduct(doc: Document, url = doc.URL): PageReading | undefined {
   const product = storeOf(url);
   return product?.store.extract(doc, product.page, product.id);
 }

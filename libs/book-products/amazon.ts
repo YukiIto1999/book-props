@@ -1,14 +1,5 @@
 import { amazonBook, amazonEdition, type FormatChoice, type Row } from "./evidence.ts";
-import {
-  clean,
-  date,
-  httpsImage,
-  names,
-  optionalField,
-  titleEvidence,
-  withoutImprint,
-  type ProductEvidence,
-} from "./page-text.ts";
+import { clean, date, httpsImage, names, optionalField, type PageReading } from "./page-text.ts";
 
 import { productOf, querySearch, type Store } from "./store.ts";
 
@@ -139,9 +130,8 @@ function descriptionText(node: Node): string {
   return text;
 }
 
-function extract(doc: Document, page: URL, id: string): ProductEvidence | undefined {
-  const name = clean(doc.querySelector("#productTitle")?.textContent);
-  const title = name && titleEvidence(name);
+function extract(doc: Document, page: URL, id: string): PageReading | undefined {
+  const title = clean(doc.querySelector("#productTitle")?.textContent);
   if (!title) return undefined;
   // A linked name keeps the role Amazon writes beside the link, such as `(監修)`.
   const byline = [...doc.querySelectorAll("#bylineInfo .author")].flatMap((element) => {
@@ -184,10 +174,8 @@ function extract(doc: Document, page: URL, id: string): ProductEvidence | undefi
     pagination: pagination(doc),
   });
   if (!codes) return undefined;
-  const edition = amazonEdition(title, description, codes, formats);
   return {
-    ...optionalField("label", edition.label),
-    title: withoutImprint(edition.title, bookCategories(doc, page)),
+    heading: amazonEdition(title, description, codes, formats, bookCategories(doc, page)),
     authors: names(byline.map((entry) => entry.name)),
     ...codes,
     ...optionalField("publisher", field("publisher")),

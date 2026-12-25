@@ -1,6 +1,6 @@
-import { unavailable, type PageAnswer, type Reply } from "../extension/outcomes.ts";
-import type { PageWorker } from "../extension/page-watch.ts";
-import { decodeConsent, decodeResponse, messageField, type PageMessage } from "./wire.ts";
+import { unavailable, type Reply } from "../extension/outcomes.ts";
+import type { PageDescription, PageWorker } from "../extension/page-watch.ts";
+import { decodeConsent, decodeResponse, messageField, noBook, type PageMessage } from "./wire.ts";
 
 /** Reaches the worker from a product page's content script. */
 export const pageWorker: PageWorker = {
@@ -10,21 +10,23 @@ export const pageWorker: PageWorker = {
     } satisfies PageMessage);
     return decodeConsent(answer);
   },
-  async check(book) {
+  async check(reading) {
     const reply: unknown = await chrome.runtime.sendMessage({
       kind: "check",
-      product: book,
+      reading,
     } satisfies PageMessage);
-    return decodeResponse(reply, unavailable);
+    return messageField(reply, "kind") === noBook.kind
+      ? undefined
+      : decodeResponse(reply, unavailable);
   },
   async unmark() {
     await chrome.runtime.sendMessage({ kind: "unmark" } satisfies PageMessage);
   },
 };
 
-/** Answers the worker's messages to this tab: which book it shows, a re-check result to show, and that consent changed. */
+/** Answers the worker's messages to this tab: what it shows, a re-check result to show, and that consent changed. */
 export function answerWorker(page: {
-  describe(): PageAnswer;
+  describe(): PageDescription;
   showRecheck(url: string, reply: Reply): void;
   refresh(): Promise<void>;
 }): void {
@@ -32,7 +34,7 @@ export function answerWorker(page: {
     if (sender.id !== chrome.runtime.id) return;
     const kind = messageField(message, "kind");
     const url = messageField(message, "url");
-    if (kind === "product") reply(page.describe());
+    if (kind === "reading") reply(page.describe());
     else if (kind === "consent") void page.refresh();
     else if (kind === "show" && typeof url === "string")
       page.showRecheck(url, decodeResponse(messageField(message, "reply"), unavailable));

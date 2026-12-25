@@ -21,7 +21,7 @@ const dependencies = new Map([
       externals: ["yaml", "@peculiar/x509", "reflect-metadata", "ws"],
     },
   ],
-  [extension, { packages: [contract, extractors], externals: [] }],
+  [extension, { packages: [contract, extractors], externals: ["zod"] }],
 ]);
 const sourceOptions = {
   module: ts.ModuleKind.NodeNext,
@@ -66,6 +66,11 @@ const runtimeLayers = new Map([
 ]);
 /** Only the core seam loads the core's generated bindings and binary. */
 const wasm = /^\.\.\/\.\.\/\.\.\/\.\.\/pkg\/book-props-vault\/book_props_vault(?:\.js|_bg\.wasm)$/;
+/** The extension's worker adapters that load generated Wasm bindings, each with the bindings it loads. */
+const extensionWasm = new Map([
+  ["adapters/vault-transport.ts", "../../../../pkg/book-props-browser-tls/vault_tls.js"],
+  ["adapters/page-reading.ts", "../../../../pkg/book-props-edition/book_props_edition.js"],
+]);
 /** Packages that only some layers or files of the plugin may use. */
 const confined = new Map([
   ["obsidian", /^(?:main\.ts|adapters\/|views\/)/],
@@ -197,8 +202,7 @@ function verifyImport({ area, policy, source, specifier, typeOnly: types, worksp
   if (area === obsidian && verifyPluginExternal(source, specifier, message)) return;
   if (
     area === extension &&
-    source.endsWith("/src/adapters/vault-transport.ts") &&
-    specifier === "../../../../pkg/book-props-browser-tls/vault_tls.js"
+    extensionWasm.get(relative(resolve(root, extension, "src"), source)) === specifier
   )
     return;
   if (isBuiltin(specifier)) return verifyBuiltin(area, source, specifier, message);

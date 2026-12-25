@@ -15,12 +15,14 @@ ROOT = Path(__file__).resolve().parents[2]
 BUNDLES = {
     "obsidian": ("main.js", "manifest.json"),
     "chrome": (
-        "content.js", "icon-128.png", "icon-16.png", "icon-32.png", "icon-48.png", "manifest.json",
-        "options.html", "options.js", "popup.html", "popup.js", "ui.css", "vault_tls_bg.wasm", "worker.js",
+        "book_props_edition_bg.wasm", "content.js", "icon-128.png", "icon-16.png", "icon-32.png", "icon-48.png",
+        "manifest.json", "options.html", "options.js", "popup.html", "popup.js", "ui.css", "vault_tls_bg.wasm",
+        "worker.js",
     ),
 }
-# The Wasm crate each bundle links, whose link map tools/scripts/wasm-bindings.mjs leaves under target/wasm-link/.
-WASM_CRATES = {"obsidian": "book-props-vault", "chrome": "book-props-browser-tls"}
+# Release modules with link maps under target/wasm-link/. Chrome's worker loads the edition reader
+# on its own; Obsidian links the same code as part of the Vault.
+WASM_CRATES = {"book-props-vault", "book-props-browser-tls", "book-props-edition"}
 NOTICE_NAME = re.compile(r"^(licen[cs]e|notice|copying|copyright)([-_.]|$)", re.IGNORECASE)
 VERSION = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)")
 
@@ -52,10 +54,9 @@ def wasm_packages():
     )
     packages = {pkg["id"]: pkg for pkg in report["packages"]}
     nodes = {node["id"]: node for node in report["resolve"]["nodes"]}
-    crates = {"book-props-vault", "book-props-browser-tls"}
-    remaining = [member for member in report["workspace_members"] if packages[member]["name"] in crates]
-    if {packages[member]["name"] for member in remaining} != crates:
-        raise SystemExit(f"Missing release Wasm crate: expected {sorted(crates)}")
+    remaining = [member for member in report["workspace_members"] if packages[member]["name"] in WASM_CRATES]
+    if {packages[member]["name"] for member in remaining} != WASM_CRATES:
+        raise SystemExit(f"Missing release Wasm crate: expected {sorted(WASM_CRATES)}")
     seen = set()
     runtime = {}
     while remaining:
@@ -98,11 +99,11 @@ def sysroot_packages():
     maps = Path(inspect_json(
         "cargo", "metadata", "--format-version", "1", "--no-deps", "--locked", "--offline",
     )["target_directory"]) / "wasm-link"
-    for name, crate in WASM_CRATES.items():
+    for crate in sorted(WASM_CRATES):
         link_map = (maps / f"{crate}.map").read_text()
         linked = set(re.findall(re.escape(libdir) + r"/lib(\w+)-[0-9a-f]+\.rlib\(", link_map))
         if linked != expected:
-            raise SystemExit(f"Review linked Rust libraries ({name}): expected {sorted(expected)}, found {sorted(linked)}")
+            raise SystemExit(f"Review linked Rust libraries ({crate}): expected {sorted(expected)}, found {sorted(linked)}")
     library = Path(os.environ["BOOK_PROPS_RUST_LIBRARY"])
     packages = {}
     entries = {}

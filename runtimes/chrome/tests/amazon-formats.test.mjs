@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { amazonBook, amazonEdition } from "../../../libs/book-products/evidence.ts";
+import { amazonBook, amazonEdition as readEdition } from "../../../libs/book-products/evidence.ts";
+import { readStatement } from "./edition-reader.mjs";
+
+const amazonEdition = (...page) => readStatement(readEdition(...page));
 
 // An Amazon page that says nothing about being a book; each test adds what its page shows.
 const page = (facts) => ({
@@ -184,7 +187,7 @@ void test("a digital edition's stated exclusive manga is its added material, and
   const kindle = [[{ ...choice("B0BX5J98CP", "true"), name: "Kindle版 (電子書籍)" }]];
   assert.deepEqual(
     amazonEdition(
-      { title: "愛想が尽きない【電子限定特典つき】 (B's-LOVEY COMICS)" },
+      "愛想が尽きない【電子限定特典つき】 (B's-LOVEY COMICS)",
       "【電子書籍版には限定の描き下ろしマンガを収録！】\n会社の先輩に…",
       digital,
       kindle,
@@ -193,10 +196,7 @@ void test("a digital edition's stated exclusive manga is its added material, and
   );
   assert.deepEqual(
     amazonEdition(
-      {
-        title:
-          "愛が重い騎士公爵は、追放令嬢のすべてを奪い尽くしたい。【コミックス版/電子限定描き下ろし漫画付き】(1) (乙女チック)",
-      },
+      "愛が重い騎士公爵は、追放令嬢のすべてを奪い尽くしたい。【コミックス版/電子限定描き下ろし漫画付き】(1) (乙女チック)",
       "紙コミックス描き下ろし8P＋電子限定描き下ろし漫画も収録。",
       digital,
       kindle,
@@ -210,7 +210,7 @@ void test("a digital edition's stated exclusive manga is its added material, and
   // holding more than the bonus stays.
   assert.deepEqual(
     amazonEdition(
-      { title: "設計入門 3【電子限定描き下ろし漫画付き】", label: "新装版" },
+      "設計入門 3【電子限定描き下ろし漫画付き】 新装版",
       "電子限定描き下ろし漫画も収録",
       digital,
       kindle,
@@ -219,7 +219,7 @@ void test("a digital edition's stated exclusive manga is its added material, and
   );
   assert.deepEqual(
     amazonEdition(
-      { title: "設計入門 3【電子限定描き下ろし漫画付き】", label: "第2版" },
+      "設計入門 3【電子限定描き下ろし漫画付き】 第2版",
       "「解説」も追加収録。電子限定描き下ろし漫画も収録",
       digital,
       kindle,
@@ -228,17 +228,12 @@ void test("a digital edition's stated exclusive manga is its added material, and
   );
   // A bonus merely named keeps its note in the title and leaves the statement alone.
   assert.deepEqual(
-    amazonEdition(
-      { title: "設計入門 3【電子限定特典つき】", label: "新装版" },
-      "電子限定特典つき！",
-      digital,
-      kindle,
-    ),
+    amazonEdition("設計入門 3【電子限定特典つき】 新装版", "電子限定特典つき！", digital, kindle),
     { title: "設計入門 3【電子限定特典つき】", label: "新装版" },
   );
   assert.deepEqual(
     amazonEdition(
-      { title: "設計入門【電子限定特典付き 第2巻】" },
+      "設計入門【電子限定特典付き 第2巻】",
       "電子限定描き下ろし漫画も収録",
       digital,
       kindle,
@@ -254,21 +249,19 @@ void test("a digital edition's stated exclusive manga is its added material, and
     "紙コミックス描き下ろし8Pを収録",
     "電子書籍版には限定の描き下ろしマンガは収録されていません",
     "電子限定描き下ろし漫画も収録予定",
+    "電子限定描き下ろし漫画を追加収録予定。",
+    "電子限定書き下ろし短編を追加収録していません。",
   ]) {
-    assert.deepEqual(
-      amazonEdition({ title }, description, digital, kindle),
-      { title },
-      description,
-    );
+    assert.deepEqual(amazonEdition(title, description, digital, kindle), { title }, description);
   }
   const description = "電子限定描き下ろし漫画も収録";
   assert.equal(
-    amazonEdition({ title }, description, { ...digital, isbns: ["9784297159405"] }, kindle).label,
+    amazonEdition(title, description, { ...digital, isbns: ["9784297159405"] }, kindle).label,
     "描き下ろし漫画追加収録",
   );
-  assert.deepEqual(amazonEdition({ title }, description, digital, []), { title });
+  assert.deepEqual(amazonEdition(title, description, digital, []), { title });
   assert.deepEqual(
-    amazonEdition({ title }, description, digital, [
+    amazonEdition(title, description, digital, [
       [{ ...choice("B0BWH4X4LJ", "true"), name: "Kindle版" }],
     ]),
     { title },
@@ -276,16 +269,29 @@ void test("a digital edition's stated exclusive manga is its added material, and
   // A print page may repeat its digital edition's blurb; material every format has still counts.
   const print = { isbns: ["9784047373631"], identifiers: [asin("404737363X")] };
   const paper = [[{ ...choice("404737363X", "true"), name: "単行本" }]];
-  assert.deepEqual(amazonEdition({ title }, "電子限定描き下ろし漫画も収録", print, paper), {
+  for (const ending of ["も収録", "を特別収録", "を追加収録"]) {
+    const blurb = `電子限定描き下ろし漫画${ending}。電子限定書き下ろし短編を追加収録。`;
+    assert.deepEqual(amazonEdition("文学選 新装版", blurb, digital, kindle), {
+      title: "文学選",
+      label: "新装版 描き下ろし漫画追加収録 書き下ろし短編追加収録",
+    });
+    assert.deepEqual(amazonEdition("文学選 新装版", blurb, print, paper), {
+      title: "文学選",
+      label: "新装版",
+    });
+    assert.deepEqual(
+      amazonEdition("文学選", `新章を追加収録。${blurb}解説を追加収録。`, print, paper),
+      {
+        title: "文学選",
+        label: "新章追加収録 解説追加収録",
+      },
+    );
+  }
+  assert.deepEqual(amazonEdition(title, "電子限定描き下ろし漫画も収録", print, paper), {
     title,
   });
   assert.deepEqual(
-    amazonEdition(
-      { title, label: "新装版" },
-      "新章を追加収録。電子限定描き下ろし漫画も収録",
-      print,
-      paper,
-    ),
+    amazonEdition(`${title} 新装版`, "新章を追加収録。電子限定描き下ろし漫画も収録", print, paper),
     { title, label: "新装版 新章追加収録" },
   );
 });

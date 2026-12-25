@@ -7,8 +7,8 @@ import {
   httpsImage,
   names,
   optionalField,
-  titleEvidence,
-  type ProductEvidence,
+  titleStatement,
+  type PageReading,
 } from "./page-text.ts";
 import { productOf, querySearch, type Store } from "./store.ts";
 
@@ -189,7 +189,7 @@ function schemaBook(
   doc: Document,
   page: URL,
   id: string,
-): ProductEvidence | undefined {
+): PageReading | undefined {
   const book = mainBook(
     this,
     page,
@@ -199,15 +199,14 @@ function schemaBook(
   );
   if (!book || typeof book.name !== "string") return undefined;
   const name = clean(book.name);
-  const title = name && titleEvidence(name, book.bookEdition);
-  if (!title) return undefined;
+  if (!name) return undefined;
   const codes = new Codes();
   codes.isbnText(book.isbn);
   for (const gtin of [book.gtin13, book.gtin8, book.gtin].flat()) codes.gtin(gtin);
   const rows = this.rows(doc);
   for (const [label, value] of rows) codes.row(label, value);
   return {
-    ...title,
+    heading: titleStatement(name, book.bookEdition),
     authors: names(book.author),
     ...codes.collected(),
     ...optionalField("publisher", names(book.publisher ?? book.brand)[0]),

@@ -2,7 +2,7 @@ import type { IncomingMessage } from "node:http";
 import { get } from "node:https";
 import { pipeline, type Readable, type Transform } from "node:stream";
 import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
-import { extractProduct, siteOf } from "@book-props/book-products";
+import { extractProduct, readProduct, siteOf } from "@book-props/book-products";
 import { product, type Product } from "@book-props/vault-contract";
 import type { BibliographyLookup } from "../catalog/ports.ts";
 import type { CatalogCore, CatalogueRecord } from "../core/catalog-core.ts";
@@ -49,7 +49,7 @@ export type BibliographySources = Readonly<{
 }>;
 
 /** 書誌を保存する表記にし、ISBNを比べるcoreの規則。 */
-type SourceRules = Pick<CatalogCore, "describeRecord" | "normalizeIsbns">;
+type SourceRules = Pick<CatalogCore, "describeRecord" | "normalizeIsbns" | "pageEdition">;
 
 /**
  * 応答を待つ上限。国立国会図書館サーチは、キャッシュにない問い合わせに答えるまで2秒から45秒かかり
@@ -217,14 +217,17 @@ export function chooseRecord(
 }
 
 /** Chrome拡張と同じ書誌を登録画面に渡す。識別子の不備は入力欄で直せるようにする。 */
-async function lookupProduct(url: URL, signal: AbortSignal): Promise<Product | undefined> {
+async function lookupProduct(
+  url: URL,
+  signal: AbortSignal,
+  read: SourceRules["pageEdition"],
+): Promise<Product | undefined> {
   if (!siteOf(url.href)) return undefined;
   url.search = "";
   url.hash = "";
   const html = await publicText(url, "text/html", signal, "interactive");
-  const parsed = product.safeParse(
-    extractProduct(new DOMParser().parseFromString(html, "text/html"), url.href),
-  );
+  const reading = extractProduct(new DOMParser().parseFromString(html, "text/html"), url.href);
+  const parsed = product.safeParse(reading && readProduct(reading, read));
   return parsed.success ? parsed.data : undefined;
 }
 
@@ -256,7 +259,7 @@ export function bibliographySources(rules: SourceRules): BibliographySources & B
         throw error;
       }
     },
-    productPage: lookupProduct,
+    productPage: (url, signal) => lookupProduct(url, signal, rules.pageEdition),
     async record(isbn, signal) {
       const items = await pacer.ask(() => ndlItems({ isbn }, 5, signal, "background"), signal);
       return chooseRecord(items, isbn, rules);

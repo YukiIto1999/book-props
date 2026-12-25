@@ -84,7 +84,8 @@
       "{workspaceRoot}/runtimes/chrome/tests/**/*",
       "{workspaceRoot}/runtimes/chrome/ui/**/*",
       "{workspaceRoot}/runtimes/chrome/icons/**/*",
-      "{workspaceRoot}/pkg/book-props-browser-tls/**/*"
+      "{workspaceRoot}/pkg/book-props-browser-tls/**/*",
+      "{workspaceRoot}/pkg/book-props-edition/**/*"
     ]
   }
 }

@@ -5,7 +5,7 @@ use super::super::text::{
     strip_notes, support_names, supported_at, supports, title_text, volume_word, with_extra,
 };
 use super::{Need, Title, grams, part_name, series_code};
-use crate::identity::edition_number;
+use book_props_edition::edition_number;
 
 impl Title {
     pub(in crate::matching::linkage) fn new(

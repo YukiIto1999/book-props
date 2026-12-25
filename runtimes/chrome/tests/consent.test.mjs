@@ -21,7 +21,7 @@ function recordedPage(ask) {
   const log = [];
   const page = {
     url: () => (log.push("url"), productUrl),
-    product: () => (log.push("product"), book),
+    read: () => (log.push("read"), book),
   };
   const watch = new PageWatch(
     page,
@@ -76,7 +76,7 @@ void test("a page restored from the back-forward cache asks again before it read
   await watch.refresh();
   t.mock.timers.tick(375);
   await settle();
-  assert.ok(log.includes("product"));
+  assert.ok(log.includes("read"));
 
   // The user leaves, withdraws consent elsewhere, and comes back; the cached page heard nothing meanwhile.
   log.length = 0;
@@ -95,7 +95,7 @@ void test("a page restored from the back-forward cache asks again before it read
   await watch.refresh();
   t.mock.timers.tick(375);
   await settle();
-  assert.ok(log.includes("product"));
+  assert.ok(log.includes("read"));
 });
 
 void test("the worker refuses every page and Vault operation until consent, then serves them", async () => {
@@ -199,7 +199,7 @@ void test("withdrawing consent stops reading open pages at once", async (t) => {
   await settle();
   t.mock.timers.tick(375);
   await settle();
-  assert.deepEqual(log, ["watch", "url", "product", "clear", "check", "url", "show 欲しい"]);
+  assert.deepEqual(log, ["watch", "url", "read", "clear", "check", "url", "show 欲しい"]);
 
   log.length = 0;
   await consent.withdraw();

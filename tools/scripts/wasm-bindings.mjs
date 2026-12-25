@@ -10,6 +10,7 @@ import { join } from "node:path";
 
 const root = join(import.meta.dirname, "..", "..");
 const crates = [
+  { name: "book-props-edition", lib: "book_props_edition", outName: "book_props_edition" },
   { name: "book-props-vault", lib: "book_props_vault", outName: "book_props_vault" },
   {
     name: "book-props-browser-tls",

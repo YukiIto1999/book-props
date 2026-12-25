@@ -7,7 +7,8 @@
   },
   "dependencies": {
     "@book-props/book-products": "workspace:*",
-    "@book-props/vault-contract": "workspace:*"
+    "@book-props/vault-contract": "workspace:*",
+    "zod": "4.6.6"
   },
   "devDependencies": {
     "@types/chrome": "0.3.5",

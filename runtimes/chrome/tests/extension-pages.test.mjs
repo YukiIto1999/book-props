@@ -41,7 +41,7 @@ void test("the first available product is checked without waiting for a redraw",
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const shown = [];
   const watch = new PageWatch(
-    { url: () => productUrl, product: () => book },
+    { url: () => productUrl, read: () => book },
     { consented: async () => true, check: async () => observed, unmark: async () => {} },
     { show: (text) => shown.push(text), clear: () => {} },
     () => () => {},
@@ -53,7 +53,7 @@ void test("the first available product is checked without waiting for a redraw",
 void test("a product page shows an answer only while it still shows the page that asked", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const first = "https://www.amazon.co.jp/dp/4000000000";
-  const page = { href: first, url: () => page.href, product: () => ({ title: "本" }) };
+  const page = { href: first, url: () => page.href, read: () => ({ title: "本" }) };
   const answer = Promise.withResolvers();
   const shown = [];
   const watch = new PageWatch(
@@ -76,7 +76,7 @@ void test("a product page shows an answer only while it still shows the page tha
 
 void test("automatic and manual page checks show the wish on a separate line from ownership", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const page = { href: productUrl, url: () => page.href, product: () => book };
+  const page = { href: productUrl, url: () => page.href, read: () => book };
   let reply = { ...observed, ownership: "unowned" };
   const shown = [];
   const watch = new PageWatch(
@@ -126,7 +126,7 @@ void test("a late automatic check cannot replace the user's newer recheck", asyn
   const answer = Promise.withResolvers();
   const shown = [];
   const watch = new PageWatch(
-    { url: () => productUrl, product: () => book },
+    { url: () => productUrl, read: () => book },
     { consented: async () => true, check: () => answer.promise, unmark: async () => {} },
     { show: (text) => shown.push(text), clear: () => {} },
     () => () => {},

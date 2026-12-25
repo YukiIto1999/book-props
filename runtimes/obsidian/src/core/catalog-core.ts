@@ -19,6 +19,7 @@ import {
   ndcSubsection,
   normalizeIsbns,
   openShelf,
+  pageEdition,
   planChange,
   planEnrichment,
   planImport,
@@ -103,6 +104,7 @@ export type {
  */
 export type CatalogCore = Readonly<{
   inspect: typeof inspect;
+  pageEdition: typeof pageEdition;
   normalizeIsbns: typeof normalizeIsbns;
   isCanonicalIsbnList: typeof isCanonicalIsbnList;
   validIdentifiers: typeof validIdentifiers;
@@ -138,6 +140,7 @@ export function startCatalogCore(): CatalogCore {
   initSync({ module: wasm });
   return {
     inspect,
+    pageEdition,
     normalizeIsbns,
     isCanonicalIsbnList,
     validIdentifiers,

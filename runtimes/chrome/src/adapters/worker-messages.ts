@@ -1,9 +1,9 @@
 import { siteOf } from "@book-props/book-products";
-import { product } from "@book-props/vault-contract";
 import { unavailable, type BookChange } from "../extension/outcomes.ts";
 import { isPageKey } from "../extension/page-key.ts";
 import type { WorkerOperations } from "../extension/worker-operations.ts";
-import { messageField } from "./wire.ts";
+import { readPage } from "./page-reading.ts";
+import { messageField, noBook } from "./wire.ts";
 
 function isBookChange(kind: string): kind is BookChange {
   return kind === "purchase" || kind === "setWish" || kind === "clearWish";
@@ -21,8 +21,11 @@ async function productPageRequest(
   message: unknown,
 ): Promise<unknown> {
   if (kind !== "check") return unavailable;
-  const book = product.safeParse(messageField(message, "product"));
-  return book.success ? operations.check(book.data, tabId) : unavailable;
+  const book = await readPage(messageField(message, "reading"));
+  if (book) return operations.check(book, tabId);
+  // A mark for what the page showed before no longer applies.
+  await operations.unmark(tabId);
+  return noBook;
 }
 
 async function optionsRequest(

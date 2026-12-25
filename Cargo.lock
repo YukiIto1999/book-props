@@ -13,9 +13,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "book-props-edition"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "tsify",
+ "unicode-normalization",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "book-props-vault"
 version = "0.1.0"
 dependencies = [
+ "book-props-edition",
  "serde",
  "serde_json",
  "tsify",

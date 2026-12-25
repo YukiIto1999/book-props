@@ -1,10 +1,8 @@
 import type { BookCodes, WorkReferences } from "./codes.ts";
 
-// A recognized book has a title, but may have neither authors nor numbers.
-export type ProductEvidence = BookCodes &
+// What a page states about a book besides its title. A recognized book may have neither authors nor numbers.
+type BookFacts = BookCodes &
   WorkReferences & {
-    title: string;
-    label?: string;
     authors: string[];
     publisher?: string;
     publishedOn?: string;
@@ -91,50 +89,69 @@ const presentationNote = new RegExp(
 );
 const presentationOnly = new RegExp(`^(?:${presentation})$`, "u");
 
-const editionWord =
-  "改訂新版|増補改訂版|改訂増補版|新装改訂版|新装合本版|新装版|改訂版|増補版|新版|初版|(?:改訂)?第?[０-９0-9一二三四五六七八九十]+版";
-const editionInTitle = new RegExp(
-  `(?<!\\S)(${editionWord})(?!\\S)|[（(［\\[【〔](${editionWord})[）)］\\]】〕]`,
-  "gu",
-);
+type PageEdition = { title: string; label?: string };
+/** A recognized book: what its page states, with the title and label the reader reconciled. */
+export type ProductEvidence = BookFacts & PageEdition;
 
-function editionKey(label: string): string {
-  return label
-    .normalize("NFKC")
-    .replace(/^初版$/, "1版")
-    .replace(/^第(?=\d+版$)/, "");
+/** Both runtimes supply the same Rust reader. The page contributes only what the store shows. */
+export type EditionReader = (
+  title: string,
+  statements: string[],
+  works: string[],
+) => PageEdition | undefined;
+
+/**
+ * What a page states about its title and edition: the title, the store's separate edition
+ * statements and the works its description says were added. A closing note naming one of
+ * `imprints`, the series the store files the product under, leaves the reconciled title.
+ */
+export type TitleStatement = {
+  title: string;
+  statements: string[];
+  works: string[];
+  imprints: string[];
+};
+/**
+ * A product page as read, before the reader reconciles its heading. Reading the page needs only
+ * its DOM; the reader is Wasm, which a product page's CSP may forbid where the page is read.
+ */
+export type PageReading = BookFacts & { heading: TitleStatement };
+
+/** The book a reading shows, once `read` reconciles its heading; none when the page contradicts itself. */
+export function readProduct(
+  { heading, ...facts }: PageReading,
+  read: EditionReader,
+): ProductEvidence | undefined {
+  const edition = read(heading.title, heading.statements, heading.works);
+  return (
+    edition && {
+      ...optionalField("label", edition.label),
+      title: withoutImprint(edition.title, heading.imprints),
+      ...facts,
+    }
+  );
 }
 
-// Discard contradictory evidence rather than stripping a title's edition and buying another.
-export function titleEvidence(
+/** What a page states about its title: `input` and the store's edition statements `stated`, without layout notes. */
+export function titleStatement(
   input: string,
   stated?: unknown,
-): { title: string; label?: string } | undefined {
-  let label: string | undefined;
+  works: string[] = [],
+  imprints: string[] = [],
+): TitleStatement {
+  const statements: string[] = [];
   for (const value of Array.isArray(stated) ? stated : [stated]) {
-    const text =
-      typeof value === "string" ? clean(value.replace(presentationNote, " ")) : undefined;
+    if (typeof value !== "string") continue;
+    const text = clean(value.replace(presentationNote, " "));
     if (
-      !text ||
-      presentationOnly.test(text) ||
-      /^(?:不明|なし|指定なし|N\/A|[-ー—]+)$/iu.test(text)
-    )
-      continue;
-    if (label && editionKey(label) !== editionKey(text)) return undefined;
-    label = text;
+      text &&
+      !presentationOnly.test(text) &&
+      !/^(?:不明|なし|指定なし|N\/A|[-ー—]+)$/iu.test(text)
+    ) {
+      statements.push(text);
+    }
   }
-  let conflict = false;
-  const stripped = input
-    .replace(presentationNote, " ")
-    .replace(editionInTitle, (_, word: string | undefined, bracketed: string) => {
-      const token = word ?? bracketed;
-      if (label && editionKey(label) !== editionKey(token)) conflict = true;
-      label ??= token;
-      return "";
-    });
-  if (conflict) return undefined;
-  const title = stripped === input ? input : clean(stripped);
-  return title ? { title, ...optionalField("label", label) } : undefined;
+  return { title: input.replace(presentationNote, " "), statements, works, imprints };
 }
 
 // A catalog number within an imprint, as in `タ-34-3`; a bare volume number is not one.

@@ -1,4 +1,4 @@
-// Chrome Web Store に出す拡張を dist/ に作る。TLS の Wasm は版管理している pkg/ から写す。
+// Chrome Web Store に出す拡張を dist/ に作る。TLS と版の読み取りの Wasm は版管理している pkg/ から写す。
 // アイコンの PNG は devenv の resvg で SVG から書き出す。
 import { execFileSync } from "node:child_process";
 import { copyFile, mkdir, rm } from "node:fs/promises";
@@ -29,6 +29,7 @@ const copies = [
   "ui/options.html",
   "ui/ui.css",
   "../../pkg/book-props-browser-tls/vault_tls_bg.wasm",
+  "../../pkg/book-props-edition/book_props_edition_bg.wasm",
 ];
 await Promise.all(
   copies.map((path) =>

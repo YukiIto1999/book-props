@@ -565,7 +565,7 @@ impl<'p> Page<'p> {
                             .zip(label)
                             .is_some_and(|(mine, theirs)| {
                                 same_statement(mine, theirs)
-                                    || crate::identity::same_label(mine, theirs)
+                                    || book_props_edition::same_label(mine, theirs)
                             }),
                     )
                 })

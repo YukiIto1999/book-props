@@ -1,8 +1,8 @@
 //! Dates and edition statements, compared one edition at a time.
 use super::differ;
 use super::text::{SEPARATORS, folded, key, label_year, ordinal, season, with_extra};
-use crate::identity::{distinct_editions, edition_parts};
 use crate::model::Edition;
+use book_props_edition::{distinct_editions, edition_parts};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum When {

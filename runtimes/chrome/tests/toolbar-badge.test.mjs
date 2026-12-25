@@ -193,7 +193,7 @@ void test("the popup's check marks the active tab, and a tab without a book lose
 void test("a page that moves within itself off the book it checked takes its dot away", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const sent = [];
-  const page = { href: productUrl, book, url: () => page.href, product: () => page.book };
+  const page = { href: productUrl, book, url: () => page.href, read: () => page.book };
   const watch = new PageWatch(
     page,
     {
@@ -218,6 +218,44 @@ void test("a page that moves within itself off the book it checked takes its dot
   t.mock.timers.tick(375);
   await settle();
   assert.deepEqual(sent, ["check", "unmark"]);
+});
+
+void test("a page whose reading shows no book leaves taking its dot away to the worker", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const sent = [];
+  const shown = [];
+  const page = { href: productUrl, book, url: () => page.href, read: () => page.book };
+  // The worker reads no book from the first reading and takes the tab's mark away itself.
+  const replies = [undefined, observed("sameEdition", false)];
+  const watch = new PageWatch(
+    page,
+    {
+      consented: async () => true,
+      check: async () => (sent.push("check"), replies.shift()),
+      unmark: async () => void sent.push("unmark"),
+    },
+    { show: (text) => shown.push(text), clear: () => {} },
+    () => () => {},
+  );
+  await watch.refresh();
+  await settle();
+  assert.deepEqual(shown, []);
+  page.href = "https://www.amazon.co.jp/s?k=猫";
+  watch.schedule();
+  t.mock.timers.tick(375);
+  await settle();
+  assert.deepEqual(sent, ["check"]);
+  // A book the page checks again can still lose its dot when the page moves off it.
+  page.href = productUrl;
+  watch.schedule();
+  t.mock.timers.tick(375);
+  await settle();
+  page.href = "https://www.amazon.co.jp/s?k=犬";
+  watch.schedule();
+  t.mock.timers.tick(375);
+  await settle();
+  assert.deepEqual(sent, ["check", "check", "unmark"]);
+  assert.deepEqual(shown, ["所持"]);
 });
 
 void test("the popup shows the open book's title and authors only when the page shows a book", async () => {

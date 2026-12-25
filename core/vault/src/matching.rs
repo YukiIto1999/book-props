@@ -7,15 +7,15 @@ mod resolution;
 mod text;
 use crate::bibliography::{before_known_series, heading_key};
 use crate::identity::{
-    added_identifiers, canonical_isbns, distinct_editions, edition_number, has_author,
-    identifier_key, identity_keys, is_isbn_key, names_edition, names_revision,
-    normalize_identifiers, normalized, same_authors, same_label,
+    added_identifiers, canonical_isbns, has_author, identifier_key, identity_keys, is_isbn_key,
+    names_edition, normalize_identifiers, normalized, same_authors,
 };
 use crate::model::MatchReason as R;
 use crate::model::{
     Action, AuthorRole, Book, CatalogRequest, Decision, Details, Edition, EditionIdentifier,
     EditionPatch, IdentifierKind, Outcome, Ownership, Product, Selection, SeriesEntry,
 };
+use book_props_edition::{distinct_editions, edition_number, names_revision, same_label};
 use std::borrow::Cow;
 
 /// The product's ISBNs and other identifiers in canonical form, and the keys they name editions

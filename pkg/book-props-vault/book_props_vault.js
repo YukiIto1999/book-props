@@ -419,6 +419,30 @@ export function openShelf(request) {
 }
 
 /**
+ * [`page_edition`] for a runtime.
+ *
+ * # Errors
+ * Throws when the result cannot be passed back to JavaScript.
+ * @param {string} title
+ * @param {string[]} statements
+ * @param {string[]} material
+ * @returns {PageEdition | undefined}
+ */
+export function pageEdition(title, statements, material) {
+    const ptr0 = passStringToWasm0(title, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passArrayJsValueToWasm0(statements, wasm.__wbindgen_malloc);
+    const len1 = WASM_VECTOR_LEN;
+    const ptr2 = passArrayJsValueToWasm0(material, wasm.__wbindgen_malloc);
+    const len2 = WASM_VECTOR_LEN;
+    const ret = wasm.pageEdition(ptr0, len0, ptr1, len1, ptr2, len2);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
  * Plans one read of the catalog while changing it for a product.
  *
  * The runtime calls this on the first read, again on a fresh read before writing, and on the

@@ -1,20 +1,27 @@
-import { siteOf } from "@book-props/book-products";
-import type { Product } from "@book-props/vault-contract";
-import { unavailable, type PageAnswer, type Reply } from "./outcomes.ts";
+import { siteOf, type PageReading } from "@book-props/book-products";
+import { unavailable, type Reply } from "./outcomes.ts";
 import { statusLabel } from "./status.ts";
 
-/** The page the content script runs in. */
+/**
+ * The page the content script runs in. The page only reads what it shows; the worker reads the edition, because a
+ * product page's CSP may forbid compiling the Wasm reader in its content scripts.
+ */
 export type ProductPage = {
   url(): string;
-  /** The schema-valid book the page shows, if any. */
-  product(): Product | undefined;
+  /** The schema-valid reading of the book the page shows, if any. */
+  read(): PageReading | undefined;
 };
+/** What a page tells the worker it shows: its URL when it is a product page, and the reading of its book. */
+export type PageDescription = { url?: string; reading?: PageReading };
 /** The worker as a product page reaches it; each call throws when the worker cannot be reached. */
 export type PageWorker = {
   /** Whether the user consents now. */
   consented(): Promise<boolean>;
-  /** Asks about a book, and has the tab's toolbar icon marked with the answer. */
-  check(book: Product): Promise<Reply>;
+  /**
+   * Asks about the book a reading shows, and has the tab's toolbar icon marked with the answer. Undefined means the
+   * reading shows no book after all, and the worker has taken the tab's mark away.
+   */
+  check(reading: PageReading): Promise<Reply | undefined>;
   /** Removes the tab's mark, because the page no longer shows the book it checked. */
   unmark(): Promise<void>;
 };
@@ -89,11 +96,11 @@ export class PageWatch {
     }, settleDelay);
   };
 
-  describe = (): PageAnswer => {
+  describe = (): PageDescription => {
     if (!this.reading) return {};
     const url = this.page.url();
-    const book = this.page.product();
-    return { ...(siteOf(url) ? { url } : {}), ...(book ? { product: book } : {}) };
+    const shown = this.page.read();
+    return { ...(siteOf(url) ? { url } : {}), ...(shown ? { reading: shown } : {}) };
   };
 
   /** Shows a re-check the user asked for, unless the tab has moved on to another page. */
@@ -110,20 +117,22 @@ export class PageWatch {
 
   private async lookup(): Promise<void> {
     const url = this.page.url();
-    const book = siteOf(url) ? this.page.product() : undefined;
-    const key = book ? JSON.stringify([url, book]) : "";
+    const shown = siteOf(url) ? this.page.read() : undefined;
+    const key = shown ? JSON.stringify([url, shown]) : "";
     if (key === this.last) return;
     this.last = key;
     const check = ++this.check;
     this.toast.clear();
-    if (!book) {
+    if (!shown) {
       // The page moved within itself away from the book it checked, so its mark no longer applies.
       if (this.marked) void this.worker.unmark().catch(() => undefined);
       this.marked = false;
       return;
     }
     this.marked = true;
-    const reply = await this.worker.check(book).catch((): Reply => unavailable);
-    if (this.check === check && this.page.url() === url) this.show(reply, false);
+    const reply = await this.worker.check(shown).catch((): Reply => unavailable);
+    if (this.check !== check) return;
+    if (!reply) this.marked = false;
+    else if (this.page.url() === url) this.show(reply, false);
   }
 }

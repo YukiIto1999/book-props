@@ -7,10 +7,9 @@ use super::{
     same_title, stored_key, unarchived_ids,
 };
 use crate::bibliography::name_key;
-use crate::identity::{
-    edition_number, is_isbn_key, listing_words, normalized, same_label, writer_keys,
-};
+use crate::identity::{is_isbn_key, listing_words, normalized, writer_keys};
 use crate::model::{Action, Book, Decision, Edition, MatchReason as R, Product};
+use book_props_edition::{edition_number, same_label};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Confidence {

@@ -288,18 +288,12 @@ impl Page {
             .peekable();
         editions.peek().is_some()
             && editions.all(|edition| {
-                let facts = self.compare(edition);
-                if facts.publisher != Imprint::Same || !edition.keys().any(|key| is_isbn_key(&key))
+                // Publication dates distinguish releases, not volumes.
+                if series_position(product, edition) != Agreement::Different
+                    || !edition.keys().any(|key| is_isbn_key(&key))
+                    || imprint(&self.publishers, edition) != Imprint::Same
                 {
                     return false;
-                }
-                // Matching dates are not evidence of different parts. A second
-                // number may denote the very same content.
-                match series_position(product, edition) {
-                    Agreement::Same => return false,
-                    Agreement::Different => (),
-                    _ if facts.date == Agreement::Different => (),
-                    _ => return false,
                 }
                 let stored = edition.label.as_deref().map(normalized);
                 match (self.label.as_deref(), stored.as_deref()) {
@@ -332,7 +326,7 @@ fn unresolved_number(page: &Page, book: &Book, unmatched_reference: bool, number
                 (Some(a), Some(b)) => same_label(a, &normalized(b)),
                 _ => false,
             };
-            shared_label && page.compare(edition).publisher == Imprint::Same
+            shared_label && imprint(&page.publishers, edition) == Imprint::Same
         })
 }
 

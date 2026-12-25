@@ -2584,6 +2584,22 @@ fn unnumbered_single_editions_can_be_displayed_without_guessing_on_writes() {
 }
 
 #[test]
+fn crossing_a_month_boundary_does_not_rule_out_an_owned_or_wanted_book() {
+    for (label, series) in [(None, None), (Some("第5版"), Some("北文庫"))] {
+        let books = json!([{"id":"work","title":"文学選","authors":["山田"],"wanted":true,
+            "editions":[{"id":"copy","owned":true,"label":label,"isbns":["9784296071357"],
+                "details":{"publisher":"北社","publishedOn":"2025-10-31"}}]}]);
+        let page = json!({"title":"文学選","authors":["山田"],"label":label,"series":series,
+            "isbns":["9784296070992"],"details":{"publisher":"北社","publishedOn":"2025-11-01"}});
+        let result = request("inspect", page, books);
+        assert_eq!(result["ownership"], "undetermined");
+        assert_eq!(result["decision"]["bookIds"], json!(["work"]));
+        assert_eq!(result["otherOwned"], json!(["文学選"]));
+        assert_eq!(result["otherWanted"], json!(["文学選"]));
+    }
+}
+
+#[test]
 fn only_a_different_position_in_the_same_series_separates_simultaneous_publications() {
     let details = json!({"publisher":"北社","publishedOn":"2025-10-31"});
     let books = json!([{"id":"other","title":"文学選","authors":["著者"],"wanted":false,

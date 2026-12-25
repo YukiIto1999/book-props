@@ -43,7 +43,9 @@ export async function post(connection, anchor, input, options = {}) {
       tls.once("error", reject);
       transport.once("error", reject);
       tls.once("secureConnect", () => {
-        tls.write(`${JSON.stringify(encodeEnvelope(input, options.token, options.inference))}\n`);
+        tls.write(
+          `${JSON.stringify(encodeEnvelope(input, options.token, options.bookEvidence))}\n`,
+        );
       });
       let reply = "";
       tls.setEncoding("utf8");

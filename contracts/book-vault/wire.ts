@@ -74,30 +74,36 @@ function requiresEditionWishes(input: Request): boolean {
   );
 }
 
-// `inference` asks for the basis of an inferred match with an inspection. An older plugin rejects the
-// marker, so the extension asks again without it; without the marker no reply carries `inference`,
-// which an older extension would reject.
+// A read can negotiate both directions of the book-evidence contract. Acceptance means that
+// products may carry same-work numbers and observations may describe candidates and inferences.
+// The marker is never part of a write or its receipt.
 export const requestEnvelope = z
   .strictObject({
     request,
     token: token.optional(),
     editionWishes: z.literal(true).optional(),
-    inference: z.literal(true).optional(),
+    bookEvidence: z.literal(true).optional(),
   })
   .refine((value) => (value.request.action === "pair") === (value.token === undefined))
   .refine((value) => !requiresEditionWishes(value.request) || value.editionWishes === true)
-  .refine((value) => value.inference === undefined || value.request.action === "inspect");
+  .refine(
+    ({ request, bookEvidence }) =>
+      !bookEvidence || request.action === "inspect" || request.action === "status",
+  );
 
 export function encodeEnvelope(
   request: Request,
   token?: string,
-  inference = false,
+  bookEvidence = false,
 ): z.input<typeof requestEnvelope> {
   return {
     request,
     token,
     editionWishes: requiresEditionWishes(request) ? true : undefined,
-    inference: inference && request.action === "inspect" ? true : undefined,
+    bookEvidence:
+      bookEvidence && (request.action === "inspect" || request.action === "status")
+        ? true
+        : undefined,
   };
 }
 
@@ -186,8 +192,8 @@ function inferenceOf(reasons: readonly string[]): z.output<typeof inferredMatch>
 
 /**
  * Project only the states needed by the extension, never the matched book or its identifiers.
- * With `inference`, which only an extension that asked for it can read, an inferred match also
- * tells what was inferred and the kinds of fields it rests on.
+ * Without book evidence, an undetermined observation has no other editions. A candidate is
+ * not an edition of a known book, and a plain reader requires names for two positive flags.
  */
 export function observedResponse(
   {
@@ -207,19 +213,20 @@ export function observedResponse(
     otherOwned: readonly string[];
     otherWanted: readonly string[];
   },
-  inference: boolean,
+  bookEvidence: boolean,
 ): z.output<typeof observation> {
   const determined = ownership !== "undetermined";
   const mixed = determined && otherOwned.length > 0 && otherWanted.length > 0;
-  const inferred = inference && determined ? inferenceOf(reasons) : undefined;
+  const inferred = bookEvidence && determined ? inferenceOf(reasons) : undefined;
+  const report = determined || bookEvidence;
   return {
     kind: "observed",
     ownership,
     wanted,
     unknownWish,
     unspecifiedWish,
-    otherOwned: mixed ? editionLabels(otherOwned) : otherOwned.length > 0,
-    otherWanted: mixed ? editionLabels(otherWanted) : otherWanted.length > 0,
+    otherOwned: mixed ? editionLabels(otherOwned) : report && otherOwned.length > 0,
+    otherWanted: mixed ? editionLabels(otherWanted) : report && otherWanted.length > 0,
     ...(inferred ? { inference: inferred } : {}),
   };
 }

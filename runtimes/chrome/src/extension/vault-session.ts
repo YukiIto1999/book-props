@@ -1,17 +1,17 @@
-import type { ConnectionCard, Request, Response } from "@book-props/vault-contract";
+import type { ConnectionCard, Product, Request, Response } from "@book-props/vault-contract";
 import { unavailable, unknownOutcome, type ConnectionStatus } from "./outcomes.ts";
 
 /** Where the plugin listens and the certificate anchor it must present. */
 export type VaultPeer = { origin: string; anchor: string };
 /** Only "unsent" rules out delivery. Undefined means the request may have arrived without a valid reply. */
 export type ExchangeResult = Response | "unsent" | undefined;
-/** Sends one request; `inference` asks an inspection's reply to tell the basis of an inferred match. */
+/** Sends one request. A read may offer the book-evidence contract. */
 export type Exchange = (
   peer: VaultPeer,
   request: Request,
   token?: string,
   signal?: AbortSignal,
-  inference?: boolean,
+  bookEvidence?: boolean,
 ) => Promise<ExchangeResult>;
 /** The session credential the plugin issued for one Vault and book folder. */
 export type Connection = VaultPeer & { token: string; expiresAt: number; scope: string };
@@ -46,8 +46,7 @@ export class VaultSession {
   private changes: Promise<unknown> = Promise.resolve();
   // Aborted whenever the credential is replaced or dropped, so requests made with it stop.
   private lifetime = new AbortController();
-  // The credential of a plugin that refuses to tell the basis of an inferred match, as an older one does.
-  private plainInspections: string | undefined;
+  private profile: { token: string; bookEvidence: boolean } | undefined;
 
   constructor(exchange: Exchange, grants: Grants, store: SessionStore) {
     this.exchange = exchange;
@@ -64,6 +63,7 @@ export class VaultSession {
   private resetLifetime(): void {
     this.lifetime.abort();
     this.lifetime = new AbortController();
+    this.profile = undefined;
   }
 
   /** The usable credential for the paired folder, pairing again when it expired or changed. */
@@ -117,11 +117,11 @@ export class VaultSession {
     request: Request,
     token?: string,
     signal?: AbortSignal,
-    inference?: boolean,
+    bookEvidence?: boolean,
   ): Promise<Response> {
     const failure = request.action === "purchase" ? unknownOutcome : unavailable;
     try {
-      const reply = await this.exchange(peer, request, token, signal, inference);
+      const reply = await this.exchange(peer, request, token, signal, bookEvidence);
       if (reply === "unsent")
         return request.action === "purchase" ? { kind: "notSaved" } : unavailable;
       return reply ?? failure;
@@ -131,18 +131,39 @@ export class VaultSession {
   }
 
   /**
-   * Sends with the credential, asking an inspection for the basis of an inferred match. An older plugin
-   * refuses to be asked, so the inspection goes again without it, and so does every later one under
-   * that credential once the plain one is accepted.
+   * Resolve the product before recording a pending purchase. With no successful read yet,
+   * probe with status alone: refusing a particular product must never discard evidence.
+   * Reconciliation bypasses this step because it names the original purchase verbatim.
    */
+  async forProduct(
+    book: Product,
+  ): Promise<{ current: LiveConnection; product: Product } | Response> {
+    const current = await this.current();
+    if (!current) return { kind: "unauthorized" };
+    if (!book.workReferences && !book.workIsbns) return { current, product: book };
+    if (this.profile?.token !== current.token) {
+      const status = await this.authorized(current, { action: "status" });
+      if (status.kind !== "connected") return status;
+    }
+    if (this.profile?.token !== current.token) return unavailable;
+    if (this.profile.bookEvidence) return { current, product: book };
+    const { workReferences: _references, workIsbns: _isbns, ...product } = book;
+    return { current, product };
+  }
+
   private async send(current: LiveConnection, request: Request): Promise<Response> {
     const { token, signal } = current;
-    const inference = request.action === "inspect" && this.plainInspections !== token;
-    const reply = await this.call(current, request, token, signal, inference);
-    if (!inference || reply.kind !== "invalidRequest") return reply;
-    const plain = await this.call(current, request, token, signal);
-    if (plain.kind !== "invalidRequest") this.plainInspections = token;
-    return plain;
+    if (request.action !== "inspect" && request.action !== "status")
+      return this.call(current, request, token, signal);
+    if (this.profile?.token === token)
+      return this.call(current, request, token, signal, this.profile.bookEvidence);
+    let reply = await this.call(current, request, token, signal, true);
+    const bookEvidence = reply.kind !== "invalidRequest";
+    if (!bookEvidence && !signal.aborted)
+      reply = await this.call(current, request, token, signal, false);
+    if (!signal.aborted && reply.kind === (request.action === "status" ? "connected" : "observed"))
+      this.profile = { token, bookEvidence };
+    return reply;
   }
 
   /** Sends with the credential, and drops it once the plugin rejects it. */

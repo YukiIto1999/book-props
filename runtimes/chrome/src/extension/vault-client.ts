@@ -22,20 +22,22 @@ export class VaultClient {
 
   // Purchases and their read-only checks must go through PendingPurchases.
   send = async (request: Extract<Request, { action: "inspect" | "open" }>): Promise<Response> => {
-    const current = await this.session.current();
-    return current ? this.session.authorized(current, request) : { kind: "unauthorized" };
+    const ready = await this.session.forProduct(request.product);
+    if ("kind" in ready) return ready;
+    return this.session.authorized(ready.current, { ...request, product: ready.product });
   };
 
   /** Changes a book, then opens its note when the Vault needs the user to pick the book or edition. */
   changeBook = async (kind: BookChange, book: Product): Promise<Response> => {
-    const current = await this.session.current();
-    if (!current) return { kind: "unauthorized" };
+    const ready = await this.session.forProduct(book);
+    if ("kind" in ready) return ready;
+    const { current, product } = ready;
     const outcome =
       kind === "purchase"
-        ? await this.purchases.record(book, current)
-        : await this.session.authorized(current, { action: kind, product: book });
+        ? await this.purchases.record(product, current)
+        : await this.session.authorized(current, { action: kind, product });
     if (outcome.kind === "needsInput" && !current.signal.aborted)
-      await this.session.authorized(current, { action: "open", product: book, intent: kind });
+      await this.session.authorized(current, { action: "open", product, intent: kind });
     return outcome;
   };
 

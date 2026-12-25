@@ -94,13 +94,13 @@ await test("only the extension that proved the folder can save a purchase throug
   const catalog = new Catalog(files, core, new NoteFormat(core), library);
   // Only purchases and inspections reach the Vault; any other request arriving here fails the test.
   const inspections = [];
-  const dispatch = async (input, signal, inference) => {
+  const dispatch = async (input, signal, bookEvidence) => {
     if (input.action === "inspect") {
-      inspections.push(inference);
+      inspections.push(bookEvidence);
       return { kind: "needsInput" };
     }
     assert.equal(input.action, "purchase");
-    assert.equal(inference, false);
+    assert.equal(bookEvidence, false);
     const receipt = await catalog.execute(input, signal);
     assert.equal(receipt.kind, "saved");
     return { kind: "saved" };
@@ -166,11 +166,16 @@ await test("only the extension that proved the folder can save a purchase throug
     (await post(connection, anchor, { ...purchase, path: "outside.md" }, options)).payload.kind,
     "invalidRequest",
   );
-  // Only an inspection may ask for the basis of an inferred match, and the plugin hears whether it did.
+  // A read-only probe negotiates the same profile as inspection, without reaching the catalog.
+  assert.deepEqual(
+    (await post(connection, anchor, { action: "status" }, { ...options, bookEvidence: true }))
+      .payload,
+    { kind: "connected" },
+  );
   const inspect = { action: "inspect", product };
-  for (const inference of [true, false])
+  for (const bookEvidence of [true, false])
     assert.equal(
-      (await post(connection, anchor, inspect, { ...options, inference })).payload.kind,
+      (await post(connection, anchor, inspect, { ...options, bookEvidence })).payload.kind,
       "needsInput",
     );
   assert.deepEqual(inspections, [true, false]);

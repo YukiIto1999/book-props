@@ -72,11 +72,11 @@ void test("losing the listener after inspection does not block the next book", a
 
 void test("a lost purchase reply survives unsuccessful checks without resending the purchase", async () => {
   const { local } = install({ clientId }, { connection: connection(firstToken) });
-  const first = plugin(() => undefined);
+  const first = plugin(({ action }) => (action === "status" ? { kind: "connected" } : undefined));
   // The re-check must name the same work the purchase did, so the stored purchase keeps its same-work numbers.
   const book = { title: "一冊目", workIsbns: ["4915512371"] };
   assert.deepEqual(await first.changeBook("purchase", book), { kind: "unknown" });
-  const operation = first.sent[0].body;
+  const operation = first.sent.find(({ body }) => body.action === "purchase").body;
   assert.deepEqual(operation.product, book);
   const check = { ...operation, action: "reconcile" };
   const replies = ["unsent", undefined, { kind: "unknown" }, { kind: "replayed" }];

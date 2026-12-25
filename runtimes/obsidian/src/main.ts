@@ -299,8 +299,8 @@ export default class BookProps extends Plugin {
       current: (opened) => this.catalog === opened,
       openRegistration: (...form) => this.openRegistration(...form),
     };
-    return Connection.start(host, port, scope, grant, (request, signal, inference) =>
-      answerExtension(requests, catalog, request, signal, inference),
+    return Connection.start(host, port, scope, grant, (request, signal, bookEvidence) =>
+      answerExtension(requests, catalog, request, signal, bookEvidence),
     );
   }
 

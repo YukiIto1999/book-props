@@ -105,7 +105,7 @@ function requestOverTls(
   return pending.promise;
 }
 
-export const exchange: Exchange = async (peer, request, token, signal, inference) => {
+export const exchange: Exchange = async (peer, request, token, signal, bookEvidence) => {
   const origin = connectionOrigin(peer.origin);
   if (!origin) return "unsent";
   const { host, hostname } = new URL(origin);
@@ -117,7 +117,9 @@ export const exchange: Exchange = async (peer, request, token, signal, inference
     try {
       await (wasm ??= initialize({ module_or_path: chrome.runtime.getURL("vault_tls_bg.wasm") }));
       signal?.throwIfAborted();
-      plaintext = encoder.encode(`${JSON.stringify(encodeEnvelope(request, token, inference))}\n`);
+      plaintext = encoder.encode(
+        `${JSON.stringify(encodeEnvelope(request, token, bookEvidence))}\n`,
+      );
       if (plaintext.byteLength > maxRequestBytes) return { kind: "invalidRequest" };
       // Chrome logs failed WebSockets but not failed fetches. Probe without sending the request;
       // even the plugin's 404 is enough to establish that something is listening.

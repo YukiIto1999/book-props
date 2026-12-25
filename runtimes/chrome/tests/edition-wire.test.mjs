@@ -11,8 +11,6 @@ import {
 import { decodeResponse } from "../src/adapters/wire.ts";
 import { unavailable } from "../src/extension/outcomes.ts";
 import { statusLabel } from "../src/extension/status.ts";
-import { clientId, connection, firstToken, grants } from "./purchase-fixture.mjs";
-import { install, vaultClient } from "./vault-storage.mjs";
 
 const observation = {
   ownership: "otherEdition",
@@ -53,7 +51,7 @@ void test("only mixed other editions send labels and no note or book identifiers
       otherOwned: ["設計入門"],
       otherWanted: ["設計入門"],
     },
-    false,
+    true,
   );
   assert.equal(undetermined.otherOwned, true);
   assert.equal(undetermined.otherWanted, true);
@@ -61,6 +59,18 @@ void test("only mixed other editions send labels and no note or book identifiers
     statusLabel(decodeResponse(undetermined, unavailable), true),
     "判定不能\n候補に所持本あり\n候補に欲しい本あり",
   );
+  // 0.16.1 accepts two positive values only as lists of edition names. A candidate
+  // is not an identified edition, so send neither the names nor positive flags.
+  const plain = observedResponse(
+    { ...observation, ownership: "undetermined", otherWanted: ["別の本"] },
+    false,
+  );
+  assert.deepEqual(plain, {
+    ...undetermined,
+    otherOwned: false,
+    otherWanted: false,
+  });
+  assert.equal(statusLabel(decodeResponse(plain, unavailable), true), "判定不能");
   const legacy = { kind: "observed", ownership: "unowned", wanted: true };
   assert.deepEqual(decodeResponse(legacy, unavailable), unavailable);
 });
@@ -174,49 +184,6 @@ void test("an inferred match tells what was inferred and the kinds of fields it 
   const plain = observedResponse(undetermined, false);
   assert.equal(response.safeParse(plain).success, true);
   assert.equal(response.safeParse({ ...plain, inference: reply.inference }).success, false);
-});
-
-void test("only an inspection asks for the basis of an inferred match, and an older plugin is asked again without it", async () => {
-  const token = "F".repeat(43);
-  const inspect = { action: "inspect", product: { title: "本" } };
-  const asked = JSON.parse(JSON.stringify(encodeEnvelope(inspect, token, true)));
-  assert.deepEqual(asked, { request: inspect, token, inference: true });
-  assert.deepEqual(requestEnvelope.parse(asked).request, inspect);
-  assert.equal(requestEnvelope.safeParse({ request: inspect, token }).success, true);
-  const purchase = { clientId, requestId: crypto.randomUUID(), issuedAt: 1 };
-  const reconcile = { action: "reconcile", product: inspect.product, purchase };
-  assert.equal(
-    "inference" in JSON.parse(JSON.stringify(encodeEnvelope(reconcile, token, true))),
-    false,
-  );
-  assert.equal(
-    requestEnvelope.safeParse({ request: reconcile, token, inference: true }).success,
-    false,
-  );
-
-  const answer = observedResponse(
-    { ...observation, ownership: "sameEdition", otherOwned: [] },
-    false,
-  );
-  const checks = async (plugin) => {
-    install({ clientId }, { connection: connection(firstToken) });
-    const marks = [];
-    const { send } = vaultClient(async (_peer, request, _token, _signal, inference) => {
-      marks.push(inference === true);
-      return plugin(request, inference === true);
-    }, grants());
-    const replies = [await send(inspect), await send(inspect)];
-    return { marks, replies };
-  };
-  // An older plugin refuses the marker; the plain check it accepts is kept for the session.
-  const older = await checks((_request, inference) =>
-    inference ? { kind: "invalidRequest" } : answer,
-  );
-  assert.deepEqual(older, { marks: [true, false, false], replies: [answer, answer] });
-  assert.deepEqual((await checks(() => answer)).marks, [true, true]);
-  // A request refused either way says nothing about the plugin, which is asked with the marker again.
-  const refused = await checks(() => ({ kind: "invalidRequest" }));
-  assert.deepEqual(refused.marks, [true, false, true, false]);
 });
 
 void test("same-work numbers cross the wire only as canonical EAN-13, ASIN or ISBN-10, up to 16 each", () => {

@@ -3,7 +3,7 @@
   "name": "Book Props",
   "version": "0.17.0",
   "minAppVersion": "1.13.7",
-  "description": "Keep one note per book with editions, ownership, and wishes, and check them on bookstore pages through the companion browser extension.",
+  "description": "蔵書を一冊一ノートとして管理し、版ごとの所持と購入希望を記録します。連携するブラウザ拡張で、書店の商品ページでも確かめられます。",
   "author": "YukiIto1999",
   "authorUrl": "https://github.com/YukiIto1999",
   "isDesktopOnly": true

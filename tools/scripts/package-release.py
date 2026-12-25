@@ -11,13 +11,13 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 
 ROOT = Path(__file__).resolve().parents[2]
-# Bundle name = runtime folder under runtimes/: files copied from its dist.
+# Bundle name = runtime folder under runtimes/: files copied from its dist, as paths relative to it.
 BUNDLES = {
     "obsidian": ("main.js", "manifest.json"),
     "chrome": (
         "book_props_edition_bg.wasm", "content.js", "icon-128.png", "icon-16.png", "icon-32.png", "icon-48.png",
         "manifest.json", "options.html", "options.js", "popup.html", "popup.js", "ui.css", "vault_tls_bg.wasm",
-        "worker.js",
+        "worker.js", "_locales/ja/messages.json",
     ),
 }
 # Release modules with link maps under target/wasm-link/. Chrome's worker loads the edition reader
@@ -174,7 +174,7 @@ def bundle_inputs(version):
         if not dist.is_dir():
             raise SystemExit(f"Missing build output: {dist.relative_to(ROOT)}")
         expected = set(members)
-        actual = {path.name for path in dist.iterdir()}
+        actual = {path.relative_to(dist).as_posix() for path in dist.rglob("*") if path.is_file()}
         if actual != expected:
             raise SystemExit(
                 f"Unexpected contents of {dist.relative_to(ROOT)}:"

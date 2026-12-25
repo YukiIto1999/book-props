@@ -45,7 +45,11 @@ export default defineConfig([
   { files: ["**/*.{js,cjs,mjs,jsx}"], rules: { "no-implied-eval": "error" } },
   { files: ["**/*.{ts,cts,mts,tsx}"], rules: { "@typescript-eslint/no-implied-eval": "error" } },
   // 審査が掲載の前に別に確かめる項目も、ここでは同じ走行で確かめる
-  { files: ["manifest.json"], rules: { "obsidianmd/validate-manifest": "error" } },
+  // 説明は日本語で書き「。」で終える。規則の句読点の検査は . ! ? しか認めないため、規則が外せる項目として説明の書式の検査を外す
+  {
+    files: ["manifest.json"],
+    rules: { "obsidianmd/validate-manifest": ["error", { ignore: ["descriptionFormat"] }] },
+  },
   { files: ["LICENSE"], rules: { "obsidianmd/validate-license": "error" } },
   // 審査は使われていない無効化の注釈を指摘しない
   { linterOptions: { reportUnusedDisableDirectives: "off", reportUnusedInlineConfigs: "off" } },

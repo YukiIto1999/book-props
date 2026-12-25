@@ -47,7 +47,7 @@ Obsidian のコミュニティディレクトリと Chrome Web Store に申請�
 | ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | ID は英小文字とハイフンだけで、`obsidian` を含まず、`plugin` で終わらない                 | [Manifest](https://docs.obsidian.md/Reference/Manifest)                                                                                                         | 満たす（`book-props`）                                                                                                                                                                                                                                                                                                                                                                                        |
 | 名前は基本ラテン文字だけで、「Obsidian」「Plugin」を含まない                              | [Manifest](https://docs.obsidian.md/Reference/Manifest)                                                                                                         | 満たす（`Book Props`）                                                                                                                                                                                                                                                                                                                                                                                        |
-| 説明は 250 字以内、動作から書き始め、句点で終える。絵文字や特殊文字を使わない             | [Submission requirements](https://docs.obsidian.md/community-directory/submission-requirements-for-plugins)                                                     | 満たす（135 字）                                                                                                                                                                                                                                                                                                                                                                                              |
+| 説明は 250 字以内、動作から書き始め、句点で終える。絵文字や特殊文字を使わない             | [Submission requirements](https://docs.obsidian.md/community-directory/submission-requirements-for-plugins)                                                     | 満たす（日本語で 64 字、「。」で終える）。`eslint-plugin-obsidianmd` の `validate-manifest` は末尾が `.` `!` `?` でないと指摘するため、`obsidian-review` では規則が外せる項目として説明の書式の検査（`descriptionFormat`）を外している                                                                                                                                                                      |
 | `minAppVersion` を動作する最小の版にする                                                  | 同上                                                                                                                                                            | `1.13.7`。動作を確かめた最も古い版にそろえている（[アーキテクチャ](architecture.md)）。受け入れ試験は 1.15.1 で動かす                                                                                                                                                                                                                                                                                         |
 | Node.js を使うなら `isDesktopOnly` を `true` にする                                       | 同上                                                                                                                                                            | 満たす（`node:https`、`node:http`、`node:tls`、`node:fs/promises` などを使う）                                                                                                                                                                                                                                                                                                                                |
 | 寄付を受けないなら `fundingUrl` を置かない                                                | 同上                                                                                                                                                            | 満たす（置いていない）                                                                                                                                                                                                                                                                                                                                                                                        |
@@ -66,7 +66,7 @@ Obsidian のコミュニティディレクトリと Chrome Web Store に申請�
 | ------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
 | アイコン           | 画像の寸法の指定は公開されていない。拡張と同じ図案（`runtimes/chrome/icons/icon.svg`）から書き出す                               |
 | 短い説明           | `manifest.json` の `description`                                                                                                 |
-| 長い説明           | 下の英文                                                                                                                         |
+| 長い説明           | 下の文                                                                                                                           |
 | カテゴリ           | 入力欄の選択肢から所有者が選ぶ（選択肢は公開文書にない）                                                                         |
 | 支払いの種類       | Free。課金も有料の外部サービスもない（[FAQ](https://docs.obsidian.md/community-directory/faq)）                                  |
 | スクリーンショット | デスクトップ用は 1200×800 で 5 枚まで。JPEG、PNG、WebP で 1 枚 5 MB まで。デスクトップ専用なのでモバイル用（900×1600）は出さない |
@@ -74,11 +74,11 @@ Obsidian のコミュニティディレクトリと Chrome Web Store に申請�
 長い説明：
 
 ```text
-Book Props keeps one Markdown note per book in your vault, with the editions you own or want and your reading status. Look up bibliographic data by ISBN or title in the National Diet Library Search of Japan, or from a supported bookstore product page. Browse and filter your shelf, align titles, authors, and publishers with the National Diet Library records, and create an Obsidian Bases file that lists your books by cover, author, publisher, wish, and reading status.
+本ごとに Vault 内に一つの Markdown ノートを作り、持っている版と欲しい版、読書状態を記録します。書誌は、ISBN か書名で国立国会図書館サーチから探すか、対応する書店の商品ページから取り込めます。本棚で本を探して絞り込めるほか、書名・著者・出版社の表記を国立国会図書館の書誌にそろえたり、Obsidian 標準の Bases で表紙・著者・出版社・購入希望・読書状態ごとに本を一覧するファイルを作ったりできます。
 
-On Amazon.co.jp, Rakuten Books, VALUE BOOKS, and BOOKOFF Online, the companion extension for Chrome and other Chromium-based browsers shows whether you own or want the edition on the page or another edition. You can record purchases and wishes in your vault from the extension.
+Amazon.co.jp、楽天ブックス、バリューブックス、BOOKOFF オンラインでは、Chrome などの Chromium 系ブラウザ向けの拡張が、商品ページの版や別の版を持っているか、欲しいかを表示します。拡張から購入や購入希望を Vault に記録できます。
 
-Desktop only (Windows and Linux). The interface is in Japanese.
+デスクトップ版（Windows と Linux）専用です。
 ```
 
 掲載ページの評価欄には、自動審査が見つけた外部のドメインへの要求やクリップボードへの書き込みが、開示として出る見込みである（[Community directory](https://help.obsidian.md/community-directory)）。外部への要求は README に記した用途だけで、クリップボードには、設定の「パスをコピー」を押したときに接続用フォルダのパスを書くだけである。
@@ -107,9 +107,9 @@ Release の `book-props-chrome-<版>.zip` をアップロードする。直下�
 | 項目               | 内容                                                           |
 | ------------------ | -------------------------------------------------------------- |
 | 名前               | Book Props（`manifest.json` から）                             |
-| 概要               | `manifest.json` の説明文                                       |
+| 概要               | `_locales/ja/messages.json` の `description`                   |
 | カテゴリ           | 仕事効率化の系統から、ダッシュボードの選択肢を見て所有者が選ぶ |
-| 言語               | 日本語                                                         |
+| 言語               | 日本語（`manifest.json` の `default_locale` が `ja`）          |
 | ホームページの URL | `https://github.com/YukiIto1999/book-props`                    |
 | サポートの URL     | `https://github.com/YukiIto1999/book-props/issues`             |
 
@@ -197,7 +197,7 @@ Chrome Web Store と同じパッケージと文面を使う。Edge では Chrome
 | Store listings | スクリーンショット、プロモーション タイル          | Chrome Web Store と同じ画像（1280×800 を 5 枚、440×280、1400×560）                                                                                                                                                                                   |
 | Submit         | 認定の担当者への説明                               | 英語で、Obsidian プラグインの入れ方（コミュニティプラグインから）、接続の手順、確かめるページ、ホストへのアクセスの理由を書く。2,000 字未満                                                                                                          |
 
-名前と短い説明は `manifest.json` から入り、Partner Center では変えられない。`manifest.json` に `default_locale` がないため、掲載の言語は English (United States) の一つだけになり、日本語の説明文をそこに入れる。
+名前と短い説明はパッケージの `manifest.json` と `_locales/ja/messages.json` から入り、Partner Center では変えられない。`default_locale` が `ja` なので、掲載の言語は日本語になる。0.17.0 までは `default_locale` がなく、掲載の言語が English (United States) だけだったため、その欄に日本語の説明文を入れていた。
 
 0.14.3 を 2026-12-04 に申請した。審査は 7 営業日ほどかかる。Store ID は `0RDCKGGKDVKH`、Edge での拡張 ID は `cdlonibcchipnjamcpjpipacapdimjmb`。
 

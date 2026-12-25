@@ -36,6 +36,9 @@ await Promise.all(
     copyFile(join(root, path), join(out, path.slice(path.lastIndexOf("/") + 1))),
   ),
 );
+// 既定の言語を日本語にして、ストアの掲載の言語を日本語にする
+await mkdir(join(out, "_locales/ja"), { recursive: true });
+await copyFile(join(root, "_locales/ja/messages.json"), join(out, "_locales/ja/messages.json"));
 const icons = [
   ["icons/icon-16.svg", 16],
   ["icons/icon.svg", 32],

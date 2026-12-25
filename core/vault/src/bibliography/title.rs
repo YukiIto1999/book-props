@@ -2,6 +2,8 @@
 //! keeps its spelling and gains only a volume or part it lacks, and the record's own spelling of
 //! the heading is kept apart, for matching. A record that names another volume or part than the
 //! book describes another book: it speaks for none of the book's text and is reported instead.
+use serde::{Deserialize, Serialize};
+
 use super::{
     Described,
     series::source_title,
@@ -32,12 +34,16 @@ fn disagrees(stored: &Heading, record: &Described) -> bool {
     )
 }
 
-/// The heading a book has once a revision is written: the revised title, volume, and part where
-/// the revision gives them, the stored ones otherwise.
+/// A snapshot of the heading. Earlier pending lookups stored only the title as `value`.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct BookHeading {
-    title: String,
-    volume: Option<String>,
-    part_title: Option<String>,
+    #[serde(rename = "value")]
+    pub(super) title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) volume: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) part_title: Option<String>,
 }
 
 impl BookHeading {
@@ -97,15 +103,19 @@ pub(super) fn record_heading(stored: &Heading, record: &Described) -> Option<Hea
 }
 
 /// The stored title with the volume and part a record adds to it; a blank title takes the
-/// record's. The caller passes only a record that agrees with the book's heading.
+/// record's. Only fill parts blank both at registration and now. A manual review takes
+/// its snapshot from the current book, so it may recover missing parts from the title.
 pub(super) fn reconcile(
     book: &Book,
+    original: &BookHeading,
     current: &str,
     found: Option<&Described>,
     revision: &mut BibliographyRevision,
 ) {
     // A structured field already present in the note need not be repeated in
     // its display title. It still constrains which catalogue heading may match.
+    let fill_volume = original.volume.is_none() && book.volume.is_none();
+    let fill_part = original.part_title.is_none() && book.part_title.is_none();
     let title = source_title(current, found.and_then(|record| record.series.as_deref()));
     let mut stored = Heading::new(title, None, None);
     if let Some(volume) = revision.volume.as_ref().or(book.volume.as_ref()) {
@@ -121,12 +131,12 @@ pub(super) fn reconcile(
             } else {
                 stored.title
             },
-            if book.volume.is_none() {
+            if fill_volume {
                 stored.volume.as_deref().or(record.volume.as_deref())
             } else {
                 None
             },
-            if book.part_title.is_none() {
+            if fill_part {
                 stored
                     .part_title
                     .as_deref()
@@ -139,10 +149,10 @@ pub(super) fn reconcile(
     };
     revision.title =
         (merged.title != book.title && !merged.title.is_empty()).then_some(merged.title);
-    if book.volume.is_none() {
+    if fill_volume {
         revision.volume = merged.volume;
     }
-    if book.part_title.is_none() {
+    if fill_part {
         revision.part_title = merged.part_title;
     }
 }

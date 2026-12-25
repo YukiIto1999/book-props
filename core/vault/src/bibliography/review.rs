@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::alternate::{self, Answer, Settled};
-use super::lookup::add_predecessors;
+use super::lookup::{Statement, add_predecessors, revised_label};
 use super::series::without_series;
 use super::title::{self, BookHeading};
 use super::{Described, describe, names, present, roles, tidy_title, with_roles};
@@ -105,9 +105,10 @@ fn revised_edition(
         .and_then(|found| found.publisher.clone())
         .or_else(|| current_publisher.clone());
     let current_label = present(edition.label.as_deref());
-    let label = current_label
-        .clone()
-        .or_else(|| found.and_then(|found| found.label.clone()));
+    let label = found
+        .and_then(|found| found.label.as_deref())
+        .and_then(|record| revised_label(current_label.as_deref(), record, Statement::Fill))
+        .or(current_label);
     let series = revised_series(edition, records);
     let issuers = found
         .filter(|found| found.publisher.is_some() && !found.issuers.is_empty())
@@ -190,7 +191,7 @@ pub fn plan_review(request: &BibliographyRequest) -> BibliographyRevision {
     let mut revision = BibliographyRevision::default();
     match primary {
         Some(found) if !found.title.is_empty() => {
-            title::reconcile(book, &book.title, Some(found), &mut revision);
+            title::reconcile(book, &stored, &book.title, Some(found), &mut revision);
         }
         _ => {
             let series: Vec<&str> = book
@@ -206,7 +207,7 @@ pub fn plan_review(request: &BibliographyRequest) -> BibliographyRevision {
                 .collect();
             let tidied = tidy_title(&book.title);
             let title = without_series(&tidied, &series);
-            title::reconcile(book, title, None, &mut revision);
+            title::reconcile(book, &stored, title, None, &mut revision);
         }
     }
     if people.is_empty()

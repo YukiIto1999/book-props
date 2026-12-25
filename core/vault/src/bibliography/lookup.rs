@@ -9,9 +9,10 @@ use super::title::{self, BookHeading};
 use super::{Described, describe, roles};
 use crate::model::{
     BibliographyRequest, BibliographyRevision, Book, Edition, EditionText, EditionWrite,
-    EnrichmentPlan, LookupAnswer, Person, Predecessor, SeriesEntry,
+    EnrichmentPlan, LookupAnswer, NewBook, Person, Predecessor, SeriesEntry,
 };
 use crate::text::date_key;
+use book_props_edition::{edition_label, edition_parts};
 
 /// What a write left in one field the record may replace; no value when it left the field blank.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -21,9 +22,7 @@ use crate::text::date_key;
     rename_all_fields = "camelCase"
 )]
 enum Written {
-    Title {
-        value: String,
-    },
+    Title(BookHeading),
     Authors {
         people: Vec<Person>,
     },
@@ -167,14 +166,16 @@ fn edition_fields(isbn: &str, written: &WrittenEdition<'_>) -> Vec<Written> {
 pub(crate) fn pending_lookup(
     target: Option<&Book>,
     isbn: &str,
-    new_book: Option<(&str, Vec<Person>)>,
+    new_book: Option<(&NewBook, Vec<Person>)>,
     edition: Option<&WrittenEdition<'_>>,
 ) -> Option<String> {
     let mut written = Vec::new();
-    if let Some((title, people)) = new_book {
-        written.push(Written::Title {
-            value: title.to_owned(),
-        });
+    if let Some((book, people)) = new_book {
+        written.push(Written::Title(BookHeading {
+            title: book.title.clone(),
+            volume: book.volume.clone(),
+            part_title: book.part_title.clone(),
+        }));
         written.push(Written::Authors { people });
     }
     if let Some(edition) = edition {
@@ -208,16 +209,44 @@ fn edition_text<'r>(revision: &'r mut BibliographyRevision, id: &str) -> &'r mut
     &mut revision.editions[index]
 }
 
+/// A lookup may replace a statement it wrote; a review only fills a missing one.
+pub(super) enum Statement {
+    Replace,
+    Fill,
+}
+
+/// The catalogue describes the edition, but may omit works added to this particular product.
+pub(super) fn revised_label(
+    current: Option<&str>,
+    found: &str,
+    policy: Statement,
+) -> Option<String> {
+    let (stored, material) = edition_parts(current.unwrap_or_default());
+    let (record, added) = edition_parts(found);
+    let statement = match policy {
+        Statement::Replace => record.or(stored),
+        Statement::Fill => stored.or(record),
+    };
+    let supplement = if material.is_empty() { added } else { material };
+    if statement == stored && supplement == material {
+        return None;
+    }
+    edition_label(statement, supplement)
+}
+
+fn unchanged(current: Option<&str>, written: Option<&str>) -> bool {
+    current.filter(|value| !value.trim().is_empty()) == written
+}
+
 /// The value to write when the field still holds what was written and the record says otherwise.
 fn replacement(
     current: Option<&str>,
     written: Option<&str>,
     found: Option<&str>,
 ) -> Option<String> {
-    let current = current.filter(|value| !value.trim().is_empty());
-    (current == written && found.is_some() && found != current)
-        .then(|| found.map(str::to_owned))
-        .flatten()
+    found
+        .filter(|&value| Some(value) != current && unchanged(current, written))
+        .map(str::to_owned)
 }
 
 /// The title the write left, with the volume and part a record of the same book adds to it.
@@ -227,14 +256,15 @@ fn revise_title(
     found: &Described,
     revision: &mut BibliographyRevision,
 ) {
-    if let Written::Title { value } = field
-        && book.title == *value
+    if let Written::Title(written) = field
+        && book.title == written.title
         && !found.title.is_empty()
     {
         let prior = revision.title.take();
         title::reconcile(
             book,
-            prior.as_deref().unwrap_or(value),
+            written,
+            prior.as_deref().unwrap_or(&written.title),
             Some(found),
             revision,
         );
@@ -282,11 +312,11 @@ fn revise_edition(
             }
         }
         Written::Label { value } => {
-            if let Some(label) = replacement(
-                edition.label.as_deref(),
-                value.as_deref(),
-                found.label.as_deref(),
-            ) {
+            let current = edition.label.as_deref();
+            if let Some(record) = found.label.as_deref()
+                && unchanged(current, value.as_deref())
+                && let Some(label) = revised_label(current, record, Statement::Replace)
+            {
                 edition_text(revision, &edition.id).label = Some(label);
             }
         }

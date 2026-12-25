@@ -193,9 +193,7 @@ fn write_plan(
         .first()
         .filter(|_| request.lookup && records_product(request.catalog.action))
         .and_then(|isbn| {
-            let created = new_book
-                .as_ref()
-                .map(|book| (book.title.as_str(), product.people()));
+            let created = new_book.as_ref().map(|book| (book, product.people()));
             let written = edition
                 .as_ref()
                 .map(|edition| WrittenEdition { edition, stored });

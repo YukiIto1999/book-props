@@ -41,10 +41,11 @@ fn stored(plan: &Value) -> Value {
     let edition = &new_book["editions"][0];
     json!({
         "id": new_book["id"], "title": new_book["title"], "authors": new_book["authors"],
+        "volume": new_book["volume"], "partTitle": new_book["partTitle"],
         "wanted": new_book["wanted"],
         "editions": [{
             "id": edition["id"], "owned": edition["owned"], "wanted": edition["wanted"], "isbns": edition["isbns"],
-            "details": {"publisher": edition["publisher"]}
+            "label": edition["label"], "details": {"publisher": edition["publisher"]}
         }],
         "appliedPurchases": [],
         "authorRoles": new_book["authorRoles"],
@@ -119,9 +120,7 @@ fn structured_heading_survives_a_missing_part_and_reports_a_different_part() {
     let write = plan("recordOwnership", product, json!([]), true);
     assert_eq!(write["newBook"]["volume"], "Vol.2");
     assert_eq!(write["newBook"]["partTitle"], "実践編");
-    let mut book = stored(&write);
-    book["volume"] = json!("Vol.2");
-    book["partTitle"] = json!("実践編");
+    let book = stored(&write);
     for (volume, part, incoming) in [
         ("Ⅱ", "理論編", "設計入門 Ⅱ : 理論編"),
         ("3", "実践編", "設計入門 3 : 実践編"),
@@ -233,8 +232,7 @@ fn the_library_can_confirm_an_imprint_after_the_purchase_without_changing_the_vo
     let write = plan("recordOwnership", product, json!([]), true);
     assert_eq!(write["newBook"]["title"], "物語 2 北文庫 876");
     assert_eq!(write["newBook"]["volume"], "2");
-    let mut book = stored(&write);
-    book["volume"] = write["newBook"]["volume"].clone();
+    let book = stored(&write);
     let answers = json!([{"isbn":ISBN, "record":{
         "title":"物語 北文庫 876", "volume":"2", "series":["北文庫 ; 876"]
     }}]);
@@ -316,6 +314,9 @@ fn catalogue_fields_do_not_duplicate_a_part_or_reinterpret_an_edition() {
         let mut product = store_product();
         product["title"] = json!(title);
         let mut book = stored(&plan("recordOwnership", product, json!([]), true));
+        // An older page has the title but no separate volume or part fields.
+        book.as_object_mut().expect("book").remove("volume");
+        book.as_object_mut().expect("book").remove("partTitle");
         let answers = json!([{"isbn":ISBN,"record":{"title":"冒険","volume":volume}}]);
         let changes = review(&book, answers.clone());
         assert_eq!(changes["volume"], json!(expected), "{title}: {changes}");
@@ -915,7 +916,6 @@ fn a_record_of_another_volume_gives_the_book_nothing_but_the_conflict() {
             "details": {"publisher": "北社"}});
         let write = plan("recordOwnership", product, json!([]), true);
         let mut book = stored(&write);
-        book["volume"] = write["newBook"]["volume"].clone();
         book["authorRoles"] = json!([]);
         assert_eq!(book["volume"], "2");
         if authors != json!([]) {
@@ -1020,6 +1020,83 @@ fn the_volume_one_record_adds_rules_out_another_isbn_naming_another() {
         ),
         json!({"title": "冒険 2", "volume": "2", "titleConflict": "冒険 3", "editions": []})
     );
+}
+
+#[test]
+fn a_lookup_fills_only_heading_fields_left_blank_at_registration() {
+    let answers = json!([{"isbn": ISBN, "record": {
+        "title": "設計入門", "volume": "2", "partTitle": "実践編", "publishers": ["北社"]
+    }}]);
+    for (title, cleared, saved, missing, added) in [
+        ("設計入門 第2巻", "volume", "第2巻", "partTitle", "実践編"),
+        ("設計入門 : 実践編", "partTitle", "実践編", "volume", "2"),
+    ] {
+        let mut product = store_product();
+        product["title"] = json!(title);
+        let mut book = stored(&plan("recordOwnership", product, json!([]), true));
+        assert_eq!(book[cleared], saved);
+        assert!(book[missing].is_null());
+        book.as_object_mut().expect("book").remove(cleared);
+
+        let result = enrich(&book, answers.clone());
+        let revision = &result["revision"];
+        assert!(revision.get(cleared).is_none(), "{revision}");
+        assert_eq!(revision[missing], added);
+        assert_eq!(revision["editions"][0]["publisher"], "北社");
+        assert_eq!(review(&book, answers.clone())[cleared], saved);
+    }
+}
+
+#[test]
+fn a_lookup_recorded_before_heading_fields_still_fills_them() {
+    let mut book = adventure(
+        "冒険 第2巻",
+        None,
+        json!({"id": "first", "owned": true, "isbns": [ISBN], "details": {}}),
+    );
+    book["pendingLookup"] = json!(
+        json!([{"isbn": ISBN, "editionId": "first",
+            "written": [{"field": "title", "value": "冒険 第2巻"}]}])
+        .to_string()
+    );
+    let result = enrich(
+        &book,
+        json!([{"isbn": ISBN, "record": {"title": "冒険", "partTitle": "港町編"}}]),
+    );
+    let revision = &result["revision"];
+    assert_eq!(revision["title"], "冒険 第2巻 : 港町編");
+    assert_eq!(revision["volume"], "第2巻");
+    assert_eq!(revision["partTitle"], "港町編");
+}
+
+#[test]
+fn a_catalogue_statement_does_not_replace_added_works() {
+    let extra = "描き下ろし漫画追加収録";
+    let special = "新装版 描き下ろし漫画追加収録";
+    for (written, record, automatic, manual) in [
+        (special, "新装版", None, None),
+        (extra, "新装版", Some(special), Some(special)),
+        (special, "第2版", Some("第2版 描き下ろし漫画追加収録"), None),
+        ("新装版", "第2版", Some("第2版"), None),
+    ] {
+        let mut product = store_product();
+        product["label"] = json!(written);
+        let mut book = stored(&plan("recordOwnership", product, json!([]), true));
+        assert_eq!(book["editions"][0]["label"], written);
+        let answers = json!([{"isbn": ISBN, "record": {
+            "title": book["title"], "edition": record, "publishers": ["北社"]
+        }}]);
+        let result = enrich(&book, answers.clone());
+        let proposal = review(&book, answers.clone());
+        assert_eq!(result["revision"]["editions"][0]["label"], json!(automatic));
+        assert_eq!(proposal["editions"][0]["label"], json!(manual));
+
+        book["editions"][0]["label"] = json!("新版 あとがき追加収録");
+        let edited = enrich(&book, answers);
+        let change = &edited["revision"]["editions"][0];
+        assert_eq!(change["publisher"], "北社");
+        assert!(change.get("label").is_none());
+    }
 }
 
 #[test]

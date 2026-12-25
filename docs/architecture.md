@@ -92,7 +92,7 @@ Linux の Obsidian 1.15.1 と Chromium 154 で、`main.js` と `manifest.json` �
 
 Rust から作った Wasm と、wasm-bindgen が生成する呼び出し口（JavaScript）と型（`.d.ts`）は、生成物としてルートの [`pkg/`](../pkg) に版管理する。Obsidian の審査はリポジトリを素の Node 環境で取り出し、ルートの `package.json` の `build` を動かして Release の `main.js` と比べるが、その環境には Rust も wasm-bindgen もない。`build`（`nx run book-props:build-obsidian`）は `pkg/` から Node と npm の依存（esbuild）だけで `main.js` を作り、Release も同じ手順で作るので、両者は同じバイト列になる。`pkg/` が Rust のソースと食い違っていないことは、`verify` の `wasm-check` が devenv で作り直して 1 バイト単位で照らして確かめる。作り直しても同じバイト列になるように、依存の crate のパスに入る `CARGO_HOME` は固定の名前に置き換えている。
 
-Chrome 拡張も同じリポジトリにあるため、審査は拡張のソースも Obsidian のプラグインの規則で調べる。拡張にない Obsidian の API（`activeDocument`、`createEl`、`Node.instanceOf()`、`requestUrl`）を勧める警告は拡張では従えないので、理由とともに [`accepted-findings.json`](../tools/obsidian-review/accepted-findings.json) に載せ、それ以外の指摘は残さない。
+Chrome 拡張も同じリポジトリにあるため、審査は拡張のソースも Obsidian のプラグインの規則で調べる。拡張にない Obsidian の API（`activeDocument`、`createEl`、`Node.instanceOf()`、`requestUrl`）を勧める警告は拡張では従えないので、理由とともに [`accepted-findings.json`](../tools/obsidian-review/accepted-findings.json) に載せ、それ以外の指摘は残さない。例外は `manifest.json` の説明の 1 件で、日本語の説明を「。」で終えると、審査の句読点の検査が `.` `!` `?` しか認めないため警告になる。利用者に読ませる文を優先してこの警告を残し、`obsidian-review` ではこの検査を外している。
 
 掲載されれば、対応する端末のObsidian内で検索・インストール・更新確認ができ、配布ファイルを手で置く必要がなくなる。[更新は自動ではない](https://help.obsidian.md/community-plugins#update-plugins)。[Obsidian Syncでのプラグイン同期](https://help.obsidian.md/sync/settings#selective-syncing)は掲載とは別の機能で、インストール済み・有効なプラグインの同期を端末ごとに設定する。
 

@@ -207,9 +207,26 @@ Chrome Web Store と同じパッケージと文面を使う。Edge では Chrome
 | Store listings | スクリーンショット、プロモーション タイル          | Chrome Web Store と同じ画像（1280×800 を 5 枚、440×280、1400×560）                                                                                                                                                                                   |
 | Submit         | 認定の担当者への説明                               | 英語で、Obsidian プラグインの入れ方（コミュニティプラグインから）、接続の手順、確かめるページ、ホストへのアクセスの理由を書く。2,000 字未満                                                                                                          |
 
-名前と短い説明はパッケージの `manifest.json` と `_locales/ja/messages.json` から入り、Partner Center では変えられない。`default_locale` が `ja` なので、掲載の言語は日本語になる。0.17.0 までは `default_locale` がなく、掲載の言語が English (United States) だけだったため、その欄に日本語の説明文を入れていた。
+名前と短い説明はパッケージの `manifest.json` と `_locales/ja/messages.json` から入り、Partner Center では変えられない。`default_locale` が `ja` なので、掲載の言語は日本語になる。0.17.0 までは `default_locale` がなく、掲載の言語が English (United States) だけだったため、その欄に日本語の説明文を入れていた。0.17.1 のパッケージに差し替えると、Store listings の言語は Japanese だけになり、説明、ロゴ、スクリーンショット、プロモーション タイルが空の状態から入れ直しになる（2026-12-25 に確認）。
 
-0.14.3 を 2026-12-04 に申請した。審査は 7 営業日ほどかかる。Store ID は `0RDCKGGKDVKH`、Edge での拡張 ID は `cdlonibcchipnjamcpjpipacapdimjmb`。
+0.14.3 を 2026-12-04 に申請した。審査は 7 営業日ほどかかる。Store ID は `0RDCKGGKDVKH`、Edge での拡張 ID は `cdlonibcchipnjamcpjpipacapdimjmb`。0.17.1 は 2026-12-26 に日本語の掲載情報で申請した。
+
+認定の担当者への説明は、申請のたびに入れ直す（前回の文は残らない）。「Does a tester need credentials…」は Yes にして、次を入れる。
+
+```text
+Book Props works together with the Book Props plugin for desktop Obsidian 1.13.7 or later on the same PC. The UI is Japanese only. No account or credentials are needed.
+
+Setup:
+1. In desktop Obsidian, open Settings > Community plugins > Browse, search "Book Props", install and enable it. (Or download book-props-<version>.zip from https://github.com/YukiIto1999/book-props/releases/latest and copy obsidian/main.js and manifest.json to <vault>/.obsidian/plugins/book-props/.)
+2. In Settings > Book Props, enter a folder in 書籍フォルダ (book folder), press 適用 (Apply), then 接続を始める (Start connection).
+3. In the extension's options page, press 同意して使い始める (Agree and start), then 接続用フォルダを選ぶ (Choose connection folder) and pick <home>/Book Props/<vault name>.
+
+Test:
+4. Open https://books.rakuten.co.jp/rb/11753651/ . The toolbar popup shows 未所持 (not owned). Record the book as owned or wanted from the popup; a note is created in the book folder and the popup updates.
+
+Why the extension reads these sites:
+The content script runs only on Amazon.co.jp, Rakuten Books, VALUE BOOKS and BOOKOFF Online. On product pages it reads the book's identifiers (title, authors, ISBN/JAN, ASIN, edition, publisher) to compare them with the user's Obsidian vault, and sends them only to the plugin on the same PC through the local connection folder. storage keeps settings and pairing state; contextMenus adds a right-click item to re-check ownership on product pages.
+```
 
 ## 画像
 

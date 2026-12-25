@@ -15,11 +15,30 @@ struct Group {
     examples: Vec<(u8, usize, u8, f64, f64)>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Grade {
+    Reject,
+    Offer,
+    Strong,
+}
+
+// A fixed rule on the same observations, independent of labels, folds and fitted weights.
+fn baseline(facts: &Facts) -> Grade {
+    if !facts.exact {
+        Grade::Reject
+    } else if facts.same || facts.shared && (facts.publisher || facts.dated) {
+        Grade::Strong
+    } else {
+        Grade::Offer
+    }
+}
+
 struct Example {
     fold: u8,
     pair: usize,
     target: u8,
     weight: f64,
+    baseline: Grade,
     features: Vector,
 }
 
@@ -27,12 +46,15 @@ fn corpus() -> Vec<Example> {
     let mut all = Vec::new();
     for line in include_str!("../../../../../tests/data/linkage.jsonl").lines() {
         let group: Group = serde_json::from_str(line).unwrap();
+        let baseline = baseline(&group.facts);
         for (fold, pair, target, overlap, weight) in group.examples {
+            assert!(fold < FOLDS || fold == FOLDS && pair == 0);
             all.push(Example {
                 fold,
                 pair,
                 target,
                 weight,
+                baseline,
                 features: group.facts.features(overlap),
             });
         }
@@ -155,33 +177,59 @@ fn shipped_model_reproduces_the_ordinal_fit() {
     assert_eq!(weights, WEIGHTS);
 }
 
+#[derive(Default)]
+struct Metrics {
+    offered: usize,
+    identified: usize,
+    false_strong: f64,
+    negatives: f64,
+}
+
+fn evaluate(name: &str, data: &[Example], predict: impl Fn(&Example) -> Grade) -> Metrics {
+    let mut positives = [None; PAIRS];
+    let mut result = Metrics::default();
+    for row in data.iter().filter(|row| row.fold < FOLDS) {
+        let grade = predict(row);
+        if row.pair == 0 {
+            result.negatives += row.weight;
+            if grade == Grade::Strong {
+                result.false_strong += row.weight;
+            }
+        } else {
+            let (fold, best) = positives[row.pair - 1].get_or_insert((row.fold, grade));
+            assert_eq!(*fold, row.fold, "readings of one pair span folds");
+            *best = (*best).max(grade);
+        }
+    }
+    for pair in positives {
+        let (_, best) = pair.expect("missing held-out pair");
+        result.offered += usize::from(best >= Grade::Offer);
+        result.identified += usize::from(best == Grade::Strong);
+    }
+    println!(
+        "{name}: {}/{PAIRS} offered, {}/{PAIRS} strong; {}/{} negative readings strong",
+        result.offered, result.identified, result.false_strong, result.negatives
+    );
+    result
+}
+
 #[test]
 fn held_out_headings_separate_work_matches_from_negatives() {
     let data = corpus();
-    let mut positives = [f64::NEG_INFINITY; PAIRS];
-    let mut negatives = 0.0;
-    let mut strong = 0.0;
-    for fold in 0..FOLDS {
-        let weights = fit(&data, Some(fold));
-        for row in data.iter().filter(|row| row.fold == fold) {
-            let value = score(&row.features, &weights);
-            if row.pair == 0 {
-                negatives += row.weight;
-                if value >= IDENTIFY {
-                    strong += row.weight;
-                }
-            } else {
-                let best = &mut positives[row.pair - 1];
-                *best = best.max(value);
-            }
+    let rules = evaluate("rules", &data, |row| row.baseline);
+    let weights: [_; FOLDS as usize] = std::array::from_fn(|fold| fit(&data, Some(fold as u8)));
+    let model = evaluate("model", &data, |row| {
+        let value = score(&row.features, &weights[usize::from(row.fold)]);
+        assert!(value.is_finite());
+        if value >= IDENTIFY {
+            Grade::Strong
+        } else if value >= OFFER {
+            Grade::Offer
+        } else {
+            Grade::Reject
         }
-    }
-    let offered = positives.iter().filter(|&&v| v >= OFFER).count();
-    let identified = positives.iter().filter(|&&v| v >= IDENTIFY).count();
-    println!(
-        "{offered}/{PAIRS} offered, {identified} strong; {strong}/{negatives} negative readings strong"
-    );
-    assert!(positives.iter().all(|v| v.is_finite()));
-    assert!(offered * 100 >= PAIRS * 99 && identified * 100 >= PAIRS * 95);
-    assert!(strong * 1000.0 < negatives);
+    });
+    assert!(model.offered * 100 >= PAIRS * 99 && model.identified * 100 >= PAIRS * 95);
+    assert!(model.false_strong * 1000.0 < model.negatives);
+    assert!(model.offered >= rules.offered && model.identified > rules.identified);
 }

@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Book Props",
   "description": "__MSG_description__",
-  "version": "0.17.0",
+  "version": "0.17.1",
   "default_locale": "ja",
   "permissions": ["storage", "contextMenus"],
   "background": { "service_worker": "worker.js", "type": "module" },

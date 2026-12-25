@@ -18,9 +18,9 @@ Book Props sends no data to the developer. The plugin's requests to other servic
 
 ### Your consent
 
-When you install the extension, it opens its settings page with a notice of what it reads, where the data goes, and what it is used for. The extension reads no product page and does not connect to Obsidian until you select **同意して使い始める** there. Until then, its popup offers no actions and points you to that notice.
+When you install the extension, it opens its settings page with a notice of what it reads, where the data goes, and what it is used for. The extension reads no product page and does not connect to Obsidian until you select **同意して使い始める** (Agree and start) there. Until then, its popup offers no actions and points you to that notice.
 
-You can withdraw your consent at any time with **同意を取り消す** on the same page. The extension then stops reading pages at once, including pages already open; your pairing with Obsidian stays so that you can agree again later. If a later version changes what the extension reads or where it sends it, the extension asks for your consent again before reading anything.
+You can withdraw your consent at any time with **同意を取り消す** (Withdraw consent) on the same page. The extension then stops reading pages at once, including pages already open; your pairing with Obsidian stays so that you can agree again later. If a later version changes what the extension reads or where it sends it, the extension asks for your consent again before reading anything.
 
 ### What is stored on your computer
 
@@ -29,15 +29,15 @@ You can withdraw your consent at any time with **同意を取り消す** on the 
 - In your user data folder: when you move an edition from one book to another, a recovery copy of that edition in `%LOCALAPPDATA%\BookProps\edition-moves\` on Windows or `$XDG_DATA_HOME/BookProps/edition-moves/` on Linux (`~/.local/share` when unset).
 - In your vault: the book notes you create, and the plugin's settings, such as the books folder and the local address for the extension.
 
-To stop the extension from reading pages, withdraw your consent in its settings. To remove the data, select **このブラウザの接続を解除** in the extension and **ペアリングを解除** in the Obsidian plugin settings, then remove the extension and the plugin. Your book notes remain as ordinary Markdown files.
+To stop the extension from reading pages, withdraw your consent in its settings. To remove the data, select **このブラウザの接続を解除** (Disconnect this browser) in the extension and **ペアリングを解除** (Unpair) in the Obsidian plugin settings, then remove the extension and the plugin. Your book notes remain as ordinary Markdown files.
 
 ### Requests to other services
 
-When you look up a book in the Obsidian plugin, the plugin sends the ISBN or title you typed to the National Diet Library Search (`https://ndlsearch.ndl.go.jp`), or downloads the product page whose address you entered. After the extension records a purchase, an owned book, or a wish for a book with an ISBN, the plugin also sends that ISBN to the National Diet Library Search to align the book's title, authors, publisher, and series with the library's record, and to add its Nippon Decimal Classification number when the book has none. It sends one request at a time with a pause between them; when the service answers that it is busy, it waits and asks again up to three more times. For books whose check could not finish, it asks again when Obsidian starts and every hour while Obsidian is open. The command “本の表記をそろえる” sends the ISBNs of your books there only when you choose that option. The ownership check behind the badge sends nothing. The extension itself makes no requests to other services.
+When you look up a book in the Obsidian plugin, the plugin sends the ISBN or title you typed to the National Diet Library Search (`https://ndlsearch.ndl.go.jp`), or downloads the product page whose address you entered. After the extension records a purchase, an owned book, or a wish for a book with an ISBN, the plugin also sends that ISBN to the National Diet Library Search to align the book's title, authors, publisher, and series with the library's record, and to add its Nippon Decimal Classification number when the book has none. It sends one request at a time with a pause between them; when the service answers that it is busy, it waits and asks again up to three more times. For books whose check could not finish, it asks again when Obsidian starts and every hour while Obsidian is open. The command **本の表記をそろえる** (Normalise book details) sends the ISBNs of your books there only when you choose that option. The ownership check behind the badge sends nothing. The extension itself makes no requests to other services.
 
-The plugin sends Japanese ISBNs to Hanmoto.com (`https://www.hanmoto.com/bd/isbn/`) to find explicit references to previous editions only if you enable **登録後に旧版のISBNを調べる** for post-registration lookups or choose that source in **本の表記をそろえる** for the current review. You can limit the review to the open book. The setting is off by default and resets when you change the books folder. The plugin sends no ownership or wish data.
+The plugin sends Japanese ISBNs to Hanmoto.com (`https://www.hanmoto.com/bd/isbn/`) to find explicit references to previous editions only if you enable **登録後に旧版のISBNを調べる** (Look up earlier ISBNs after registration) for post-registration lookups or choose that source in **本の表記をそろえる** for the current review. You can limit the review to the open book. The setting is off by default and resets when you change the books folder. The plugin sends no ownership or wish data.
 
-Book notes keep the address of each cover image, taken from the product page or typed by you. When you open the 表紙 view of `本の一覧.base`, Obsidian loads those images from their addresses, usually the stores' image servers. The plugin itself does not download them.
+Book notes keep the address of each cover image, taken from the product page or typed by you. When you open the 表紙 (covers) view of `本の一覧.base`, Obsidian loads those images from their addresses, usually the stores' image servers. The plugin itself does not download them.
 
 ### Contact
 

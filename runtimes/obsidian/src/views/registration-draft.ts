@@ -43,52 +43,38 @@ function readIsbns(catalog: IsbnReader, isbns: readonly string[] | undefined): s
   return normalized.kind === "invalid" ? [] : normalized.values;
 }
 
-/**
- * 出版日や表紙の取得元の版を引き続き指定しているかの判定
- * @param source - 選択した書誌
- * @param entered - 現在の入力
- * @param catalog - ISBNの正規化に使う蔵書
- * @returns 正規化したISBNが一致するかISBNのない取得元の書名・著者・版が一致する場合に真
- */
-function namesSource(source: Product, entered: Product, catalog: IsbnReader): boolean {
-  const fetched = readIsbns(catalog, source.isbns);
-  if (fetched.length) {
-    const current = readIsbns(catalog, entered.isbns);
-    return current.length > 0 && current.every((isbn) => fetched.includes(isbn));
-  }
-  const named = inputValues(source);
-  return (
-    entered.title === named.title.trim() &&
-    entered.label === (named.label.trim() || undefined) &&
-    entered.authors?.join("\n") === listedValues(named.authors).join("\n")
-  );
-}
-
 function sameList(entered: readonly string[] | undefined, shown: readonly string[]): boolean {
   return (entered ?? []).join("\n") === shown.join("\n");
 }
 
-/**
- * 取得した書誌を、本や版を名指す入力欄で一つも直していないかの判定
- * @param source - 選択した書誌
- * @param entered - 現在の入力
- * @returns 書名・著者・ISBN・ISBN以外の識別子・版が取得したときのままの場合に真
- */
-function untouched(source: Product, entered: Product): boolean {
+// 出版日と表紙は取得元の版に、別商品の番号と巻次・部編名は取得したままの書誌に属する。
+function retainedSource(
+  source: Product,
+  entered: Product,
+  catalog: IsbnReader,
+): "none" | "edition" | "all" {
   const shown = inputValues(source);
+  const sameHeading =
+    entered.title === shown.title.trim() &&
+    entered.label === (shown.label.trim() || undefined) &&
+    sameList(entered.authors, listedValues(shown.authors));
+  const fetched = readIsbns(catalog, source.isbns);
+  if (fetched.length) {
+    const current = readIsbns(catalog, entered.isbns);
+    if (!current.length || !current.every((isbn) => fetched.includes(isbn))) return "none";
+  } else if (!sameHeading) return "none";
+
   const identifiers = (source.identifiers ?? []).flatMap(({ kind, value }) =>
     value.trim() ? [`${kind}:${value.trim()}`] : [],
   );
-  return (
-    entered.title === shown.title.trim() &&
-    entered.label === (shown.label.trim() || undefined) &&
-    sameList(entered.authors, listedValues(shown.authors)) &&
+  return sameHeading &&
     sameList(entered.isbns, listedValues(shown.isbns)) &&
     sameList(
       entered.identifiers?.map(({ kind, value }) => `${kind}:${value}`),
       identifiers,
     )
-  );
+    ? "all"
+    : "edition";
 }
 
 /**
@@ -127,12 +113,13 @@ export function draftProduct(
     issuers,
     ...hidden
   } = details;
-  if (!namesSource(details, entered, catalog)) return entered;
+  const retained = retainedSource(details, entered, catalog);
+  if (retained === "none") return entered;
   const shown = {
     ...hidden,
     ...optionalField("issuers", entered.publisher === details.publisher ? issuers : undefined),
   };
-  if (!untouched(details, entered)) return { ...shown, ...entered };
+  if (retained === "edition") return { ...shown, ...entered };
   return {
     ...shown,
     ...entered,

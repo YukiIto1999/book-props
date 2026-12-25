@@ -1,5 +1,5 @@
 //! Native only. Refit from anonymous observations with the same predictors as the Wasm build.
-use super::model::{Facts, Vector, WEIGHTS, score};
+use super::model::{Facts, Features, Vector, WEIGHTS, score};
 use crate::matching::linkage::{IDENTIFY, OFFER};
 use serde::Deserialize;
 
@@ -67,22 +67,43 @@ fn sigmoid(x: f64) -> f64 {
     1.0 / (1.0 + (-x).exp())
 }
 
+#[derive(Default)]
+enum Penalty {
+    None,
+    #[default]
+    L2,
+    L2WithContrast(f64),
+}
+
+fn regularize(weights: &Vector, gradient: &mut Vector, curvature: &mut [Vector; N]) {
+    let penalties = Features {
+        intercept: Penalty::None,
+        stated_edition: Penalty::L2WithContrast(1.0),
+        different_revision: Penalty::L2WithContrast(-1.0),
+        publication_date: Penalty::L2WithContrast(1.0),
+        ..Features::default()
+    };
+    for (i, penalty) in penalties.vector().into_iter().enumerate() {
+        if matches!(penalty, Penalty::None) {
+            continue;
+        }
+        gradient[i] = 0.22 * weights[i];
+        curvature[i][i] = 0.22;
+        if let Penalty::L2WithContrast(direction) = penalty {
+            let p = sigmoid(2.5 - direction * weights[i]);
+            gradient[i] -= 75.0 * direction * p;
+            curvature[i][i] += 75.0 * p * (1.0 - p);
+        }
+    }
+}
+
 // Minimize the two cumulative logistic losses with fixed cuts -1.5 and +1.5.
 fn train(data: &[&Example]) -> Vector {
     let mut weights = [0.0; N];
     for _ in 0..60 {
         let mut gradient = [0.0; N];
         let mut curvature = [[0.0; N]; N];
-        for i in 1..N {
-            gradient[i] = 0.22 * weights[i];
-            curvature[i][i] = 0.22;
-        }
-        // Rank contrasts for stated number, different revision and publication date.
-        for (i, direction) in [(10, 1.0), (18, -1.0), (8, 1.0)] {
-            let p = sigmoid(2.5 - direction * weights[i]);
-            gradient[i] -= 75.0 * direction * p;
-            curvature[i][i] += 75.0 * p * (1.0 - p);
-        }
+        regularize(&weights, &mut gradient, &mut curvature);
         for row in data {
             let value = score(&row.features, &weights);
             let (lo, hi) = (sigmoid(value + 1.5), sigmoid(value - 1.5));

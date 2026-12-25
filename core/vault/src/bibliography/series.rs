@@ -77,9 +77,14 @@ pub(crate) fn before_known_series<'a>(title: &'a str, series: &str) -> Option<&'
     // A catalogue separates the series name and its call number with a semicolon.
     // The listing may omit the call number, but a different number must never match.
     let same = suffix.eq_ignore_ascii_case(series)
-        || series
-            .split_once(';')
-            .is_some_and(|(base, _)| suffix.eq_ignore_ascii_case(name(base.trim_end())));
+        || series.split_once(';').is_some_and(|(base, code)| {
+            let base = name(base.trim_end());
+            suffix.eq_ignore_ascii_case(base)
+                || suffix
+                    .strip_suffix(code.trim())
+                    .and_then(|text| text.strip_suffix(' '))
+                    .is_some_and(|text| name(text).eq_ignore_ascii_case(base))
+        });
     (!before.is_empty() && !before.ends_with(" :") && same).then_some(before)
 }
 

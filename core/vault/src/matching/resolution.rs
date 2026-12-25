@@ -3,8 +3,8 @@
 use super::publisher::{Imprint, imprint, issuer_names};
 use super::text::similar;
 use super::{
-    EditionMatch, Evidence, contains_title, creates_book, listing_words_for_book, product_key,
-    same_title, stored_key, unarchived_ids,
+    EditionMatch, Evidence, TitleMatch, contains_title, creates_book, listing_words_for_book,
+    product_key, same_title, stored_key, unarchived_ids,
 };
 use crate::bibliography::name_key;
 use crate::identity::{is_isbn_key, listing_words, normalized, writer_keys};
@@ -364,7 +364,7 @@ pub(super) fn resolve<'a>(
         let (title, writers) = if alternate {
             (Heading::Full, Agreement::Same)
         } else {
-            let title = if primary {
+            let title = if primary.is_some() {
                 Heading::Full
             } else if listing.as_ref().is_some_and(|s| contains_title(s, &stored))
                 || listing_words_for_book(book).is_some_and(|s| contains_title(&s, key))
@@ -395,12 +395,12 @@ pub(super) fn resolve<'a>(
         }
         let needs_choice = alternate
             && action != Action::Inspect
-            && !(primary && page.matching_credits(book, title) == Some(Agreement::Same));
+            && !(primary.is_some() && page.matching_credits(book, title) == Some(Agreement::Same));
         let (support, rank) =
             if needs_choice || unresolved_number(&page, book, unmatched_reference, numbered) {
                 (None, Confidence::Candidate)
             } else {
-                page.support(book, title, writers, stored == key)
+                page.support(book, title, writers, primary == Some(TitleMatch::Complete))
             };
         choices.push((
             Candidate {
@@ -462,14 +462,20 @@ impl<'a> Evidence<'a> {
         reasons: &mut Vec<R>,
     ) -> Option<EditionMatch<'a>> {
         use Confidence::{Candidate, Strong, Supported};
-        if !self.inspect_only || self.product.title.is_empty() {
+        if !self.inspect_only || self.product.title.is_empty() || self.label.is_some() {
             return None;
         }
         let page = Page::new(self.product);
-        if self.label.is_some() || stored_key(self.book) != product_key(self.product) {
+        let date = page.date.as_deref()?;
+        if same_title(
+            self.book,
+            self.product,
+            &product_key(self.product),
+            &stored_key(self.book),
+        ) != Some(TitleMatch::Complete)
+        {
             return None;
         }
-        let date = page.date.as_deref()?;
         let writers = authors(
             &page.writers,
             &writer_keys(&self.book.authors, &self.book.author_roles),

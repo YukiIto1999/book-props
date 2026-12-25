@@ -357,35 +357,56 @@ fn product_key(product: &Product) -> String {
     )
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TitleMatch {
+    Complete,
+    OmittedPart,
+}
+
 /// Only this candidate's active editions can explain a series appended to a store title.
-fn same_title(book: &Book, product: &Product, key: &str, stored: &str) -> bool {
+fn same_title(book: &Book, product: &Product, key: &str, stored: &str) -> Option<TitleMatch> {
     if stored == key {
-        return true;
+        return Some(TitleMatch::Complete);
     }
-    // A catalogue may supply a part name omitted by the store. Only drop
-    // that extra field if the listing still identifies the same volume.
-    if book.part_title.is_some()
-        && product.part_title.is_none()
-        && let Some(volume) = book.volume.as_deref()
-        && heading_key(&book.title, Some(volume), None) == key
-    {
-        return true;
+    // Dropping a catalogue-only part must still leave the same volume.
+    let without_part = book
+        .volume
+        .as_deref()
+        .filter(|_| book.part_title.is_some())
+        .map(|volume| heading_key(&main_heading(&book.title), Some(volume), None));
+    if product.part_title.is_none() && without_part.as_deref() == Some(key) {
+        return Some(TitleMatch::OmittedPart);
     }
-    !stored.is_empty()
-        && key.starts_with(stored)
-        && book
-            .editions
-            .iter()
-            .filter(|edition| edition.archived_at.is_none())
-            .flat_map(|edition| &edition.series)
-            .filter_map(|series| before_known_series(&product.title, &series.name))
-            .any(|title| {
-                heading_key(
-                    title,
-                    product.volume.as_deref(),
-                    product.part_title.as_deref(),
-                ) == stored
-            })
+    // The key puts the volume *after* the series. Only the stem can rule
+    // out a book before we know which suffix, if any, belongs to it.
+    let short = without_part.as_deref().unwrap_or(stored);
+    let stem = volume_suffix(short).map_or(short, |(stem, _)| stem);
+    if stem.is_empty() || !key.starts_with(stem) {
+        return None;
+    }
+    book.editions
+        .iter()
+        .filter(|edition| edition.archived_at.is_none())
+        .flat_map(|edition| &edition.series)
+        .filter_map(|series| before_known_series(&product.title, &series.name))
+        .find_map(|title| {
+            // Normalization may have read the series itself as a part or
+            // its code as a volume. Do not put it back into the heading.
+            let suffix = &product.title[title.len()..];
+            let volume = product
+                .volume
+                .as_deref()
+                .filter(|&v| !suffix.contains(v) || title.contains(v));
+            let part = product.part_title.as_deref().filter(|&p| title.contains(p));
+            let stripped = heading_key(&main_heading(title), volume, part);
+            if stripped == stored {
+                Some(TitleMatch::Complete)
+            } else if part.is_none() && without_part.as_deref() == Some(stripped.as_str()) {
+                Some(TitleMatch::OmittedPart)
+            } else {
+                None
+            }
+        })
 }
 
 /// A listing may surround a complete title with a brand and a model number. This is only
@@ -525,7 +546,7 @@ fn locate_book<'a>(
         // A title alone settles no book for a write, yet `unsettled` still notes the books it names.
         let titled = unarchived_ids(books.iter().filter(|book| {
             !title.is_empty()
-                && (same_title(book, product, &title, &stored_key(book))
+                && (same_title(book, product, &title, &stored_key(book)).is_some()
                     || alternatives(book).any(|spelling| spelling.key() == title))
         }));
         return Err(if titled.is_empty() {
@@ -564,7 +585,7 @@ fn locate_book<'a>(
         visible_books().filter(|book| {
             named
                 && !book.authors.is_empty()
-                && same_title(book, product, &title, &stored_key(book))
+                && same_title(book, product, &title, &stored_key(book)).is_some()
                 && same_authors(
                     (&book.authors, &book.author_roles),
                     (&product.authors, &product.roles),

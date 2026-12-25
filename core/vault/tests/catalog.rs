@@ -1873,6 +1873,62 @@ fn a_numbered_series_cannot_select_its_number_instead_of_the_volume() {
 }
 
 #[test]
+fn a_store_series_on_an_unmatched_isbn_leaves_the_volume_and_part_intact() {
+    let mut books = json!([{"id":"two","title":"物語 2","authors":["山田"],"wanted":false,
+        "editions":[{"id":"paper","owned":true,"isbns":["9780306406157"],
+            "series":[{"isbn":"9780306406157","name":"北文庫"}]}]}]);
+    let page = |title: &str| json!({"title":title,"authors":["山田"],"isbns":["9780131103627"]});
+    for title in ["物語 2 (北文庫)", "物語 Ⅱ（北文庫）", "物語 第2巻 北文庫"] {
+        let found = request("inspect", page(title), books.clone());
+        assert_eq!(found["bookId"], "two", "{title}: {found}");
+        assert_eq!(found["ownership"], "unknownEdition");
+        assert_eq!(
+            request("purchase", page(title), books.clone())["decision"]["kind"],
+            "chooseEdition"
+        );
+    }
+    for title in ["物語 3 (北文庫)", "物語 2 (南文庫)", "物語 2 (北文庫 3)"] {
+        assert_eq!(
+            request("inspect", page(title), books.clone())["ownership"],
+            "unowned",
+            "{title}"
+        );
+    }
+    books[0]["volume"] = json!("2");
+    books[0]["partTitle"] = json!("旅立ち");
+    books[0]["editions"][0]["series"][0]["name"] = json!("北文庫 ; 876");
+    for (title, expected) in [
+        ("物語 2 : 旅立ち (北文庫 876)", "unknownEdition"),
+        ("物語 Vol.2 (北文庫)", "unknownEdition"),
+        ("物語 2 : 帰還 (北文庫)", "unowned"),
+        ("物語 2 : 旅立ち (北文庫 877)", "unowned"),
+        ("物語 876 : 旅立ち (北文庫 876)", "unowned"),
+    ] {
+        assert_eq!(
+            request("inspect", page(title), books.clone())["ownership"],
+            expected,
+            "{title}"
+        );
+    }
+}
+
+#[test]
+fn a_series_note_does_not_hide_a_companion_release_but_a_missing_part_still_does() {
+    let details = json!({"publisher":"北社","publishedOn":"2025-10-31"});
+    let mut books = json!([{"id":"two","title":"物語 2","volume":"2","authors":["山田"],"wanted":false,
+        "editions":[{"id":"paper","label":"特別版","owned":true,"isbns":["9780306406157"],
+            "details":details,"series":[{"isbn":"9780306406157","name":"北文庫"}]}]}]);
+    let page = json!({"title":"物語 2 (北文庫)","authors":["山田"],"isbns":["9780131103627"],"details":details});
+    let found = request("inspect", page.clone(), books.clone());
+    assert_eq!(found["editionId"], "paper");
+    assert_eq!(found["ownership"], "sameEdition");
+    books[0]["partTitle"] = json!("旅立ち");
+    let incomplete = request("inspect", page, books);
+    assert_eq!(incomplete["bookId"], "two");
+    assert_eq!(incomplete["ownership"], "unknownEdition");
+}
+
+#[test]
 fn a_catalogue_series_code_may_be_absent_but_another_volume_or_subtitle_stays_distinct() {
     let mut books = catalog();
     books[0]["title"] = json!("設計入門 : 基礎");

@@ -155,7 +155,12 @@ impl<'a> Candidate<'a> {
         if facts.maker && facts.title.heading {
             return true;
         }
-        let label = edition.label.as_deref().map(folded);
+        // The title of a book with one edition may carry its statement, as `灰色城綺譚 完全版`.
+        let label = edition
+            .label
+            .as_deref()
+            .map(folded)
+            .or_else(|| Title::new(&self.book.title, self.book.volume.as_deref(), None).label);
         let publisher = imprint(&page.imprints, edition);
         facts.title.exact
             && publisher != Imprint::Different

@@ -2626,6 +2626,27 @@ fn anonymous_publications_need_corroboration_only_if_a_title_is_present() {
 }
 
 #[test]
+fn an_anonymous_book_filed_with_its_edition_in_the_title_is_found_by_the_same_listing() {
+    let details = json!({"publisher":"同人サークル","publishedOn":"2019-08-09"});
+    let book = json!([{"id":"a","title":"灰色の城 完全版","authors":[],"wanted":false,
+        "editions":[{"id":"copy","owned":true,"details":details,"isbns":[]}]}]);
+    for (title, publisher, ownership) in [
+        ("灰色の城 完全版", "同人サークル", "sameEdition"),
+        ("灰色の城 完全版", "別のサークル", "undetermined"),
+        ("灰色の城 復刻版", "同人サークル", "undetermined"),
+        ("灰色の城", "同人サークル", "undetermined"),
+    ] {
+        let page = json!({"title":title,
+            "details":{"publisher":publisher,"publishedOn":"2019-08-09"}});
+        assert_eq!(
+            request("inspect", page, book.clone())["ownership"],
+            ownership,
+            "{title} {publisher}"
+        );
+    }
+}
+
+#[test]
 fn unnumbered_single_editions_can_be_displayed_without_guessing_on_writes() {
     let mut books = json!([{"id":"a","title":"会報","authors":["研究会"],"wanted":false,
         "editions":[{"id":"copy","owned":true,"isbns":[],"details":{"publisher":"研究会"}}]}]);

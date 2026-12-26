@@ -419,6 +419,7 @@ mod tests {
         assert_eq!(title_key("―入門"), title_key("入門"));
         assert_eq!(title_key("現代の 出版"), "現代の出版");
         assert_eq!(title_key("現代の 第2版"), "現代の");
+        assert_eq!(title_key("現代の 〜出版〜"), "現代の出版");
     }
 
     #[test]

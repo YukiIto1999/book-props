@@ -1,4 +1,5 @@
 import { Codes } from "./codes.ts";
+import { jsonLdSelector, productEntry } from "./json-ld.ts";
 import {
   clean,
   httpsImage,
@@ -7,14 +8,11 @@ import {
   titleStatement,
   type PageReading,
 } from "./page-text.ts";
-import { entries, hasType } from "./schema-book.ts";
 import { querySearch, type Store } from "./store.ts";
 
 // The used-book dealers' union sells books alone, so its page calls each one only a Product.
 function extract(doc: Document, page: URL, id: string): PageReading | undefined {
-  const book = [...doc.querySelectorAll('script[type="application/ld+json"]')]
-    .flatMap((script) => [...entries(script.textContent)])
-    .find((entry) => hasType(entry, "Product") && entry.sku === id);
+  const book = productEntry(doc.querySelectorAll(jsonLdSelector), ({ sku }) => sku === id);
   const name = typeof book?.name === "string" ? clean(book.name) : undefined;
   if (!book || !name) return undefined;
   const codes = new Codes();
@@ -36,7 +34,7 @@ export const kosho: Store = {
   patterns: ["https://www.kosho.or.jp/products/detail.php?*"],
   product: /^\/products\/detail\.php$/,
   parameter: "product_id",
-  parts: { selector: 'script[type="application/ld+json"]', attributes: ["type"] },
+  parts: { selector: jsonLdSelector, attributes: ["type"] },
   search: querySearch("products/list.php?mode=search", "search_word"),
   extract,
 };

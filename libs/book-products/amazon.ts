@@ -1,6 +1,6 @@
-import { amazonBook, amazonEdition, type FormatChoice, type Row } from "./evidence.ts";
+import { amazonBook, amazonEdition, type FormatChoice } from "./amazon-book.ts";
+import type { Row } from "./evidence.ts";
 import { clean, date, httpsImage, names, optionalField, type PageReading } from "./page-text.ts";
-
 import { productOf, querySearch, type Store } from "./store.ts";
 
 const amazonParts =

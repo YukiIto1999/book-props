@@ -1,6 +1,7 @@
 import {
   clean,
   date,
+  labelledCells,
   linkedNames,
   names,
   optionalField,
@@ -13,12 +14,7 @@ import { querySearch, type Store } from "./store.ts";
 function extract(doc: Document, page: URL): PageReading | undefined {
   const title = clean(doc.querySelector(".product-detail-desc-title")?.textContent);
   // The page translates its row labels, but not the values, for a browser set to English.
-  const rows = new Map<string, Element>();
-  for (const line of doc.querySelectorAll(".product-detail-spec-table tr")) {
-    const [label, value] = line.querySelectorAll("td");
-    const name = clean(label?.textContent);
-    if (name && value) rows.set(name, value);
-  }
+  const rows = labelledCells(doc, ".product-detail-spec-table tr > td:first-child");
   const row = (...labels: string[]) =>
     labels.map((label) => rows.get(label)).find((value) => value !== undefined);
   // The store writes the kind before the size, as in `同人誌 - 小説/ 文庫 184p` or `書籍 - コミック/ B6`.

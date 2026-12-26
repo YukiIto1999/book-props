@@ -1,14 +1,15 @@
 import { amazon } from "./amazon.ts";
+import { bookoff } from "./bookoff.ts";
 import { booth } from "./booth.ts";
 import { kinokuniya } from "./kinokuniya.ts";
 import { kosho } from "./kosho.ts";
 import { melonbooks } from "./melonbooks.ts";
 import type { PageReading } from "./page-text.ts";
 import { rakuten } from "./rakuten.ts";
-import { bookoff, valuebooks } from "./schema-book.ts";
 import { productOf, type Store } from "./store.ts";
 import { surugaya } from "./surugaya.ts";
 import { toranoana } from "./toranoana.ts";
+import { valuebooks } from "./valuebooks.ts";
 
 /** Every supported store, in the order the settings page lists them. */
 const stores = [

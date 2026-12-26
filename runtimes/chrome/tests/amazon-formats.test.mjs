@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { amazonBook, amazonEdition as readEdition } from "../../../libs/book-products/evidence.ts";
+import {
+  amazonBook,
+  amazonEdition as readEdition,
+} from "../../../libs/book-products/amazon-book.ts";
 import { readStatement } from "./edition-reader.mjs";
 
 const amazonEdition = (...page) => readStatement(readEdition(...page));

@@ -1,6 +1,6 @@
 import { describesBook } from "./evidence.ts";
+import { jsonLdSelector, productEntry } from "./json-ld.ts";
 import { clean, httpsImage, optionalField, titleStatement, type PageReading } from "./page-text.ts";
-import { entries, hasType } from "./schema-book.ts";
 import { pathSearch, type Store } from "./store.ts";
 
 // BOOTH's category numbers. The page draws the category's name later, by script.
@@ -64,9 +64,7 @@ function extract(doc: Document, page: URL, id: string): PageReading | undefined 
   const category = doc
     .querySelector(`[data-tracking="detail_item"][data-product-id="${id}"]`)
     ?.getAttribute("data-product-category");
-  const product = [...doc.querySelectorAll('script[type="application/ld+json"]')]
-    .flatMap((script) => [...entries(script.textContent)])
-    .find((entry) => hasType(entry, "Product"));
+  const product = productEntry(doc.querySelectorAll(jsonLdSelector));
   const name = typeof product?.name === "string" ? clean(product.name) : undefined;
   if (!category || !product || !name) return undefined;
   const description = typeof product.description === "string" ? product.description : "";
@@ -89,8 +87,8 @@ export const booth: Store = {
   patterns: ["https://*.booth.pm/items/*", "https://*.booth.pm/*/items/*"],
   product: /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?items\/([0-9]+)\/?$/,
   parts: {
-    selector: 'script[type="application/ld+json"], [data-tracking="detail_item"]',
-    attributes: ["type", "data-product-id", "data-product-category"],
+    selector: `${jsonLdSelector}, [data-tracking="detail_item"], meta[property="og:title"]`,
+    attributes: ["type", "data-product-id", "data-product-category", "content"],
   },
   search: pathSearch("ja/search/"),
   extract,

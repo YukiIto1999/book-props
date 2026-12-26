@@ -1,19 +1,27 @@
 import { Codes } from "./codes.ts";
 import type { Row } from "./evidence.ts";
 import {
+  hasType,
+  isEntry,
+  jsonLdSelector,
+  scriptEntries,
+  values,
+  type Entry,
+  type Scripts,
+} from "./json-ld.ts";
+import {
   clean,
   date,
-  direct,
   httpsImage,
   names,
   optionalField,
   titleStatement,
   type PageReading,
 } from "./page-text.ts";
-import { pathSearch, productOf, querySearch, type Store } from "./store.ts";
+import { productOf, type Store } from "./store.ts";
 
 /** A store that describes its book in schema.org JSON-LD, and how its pages differ. */
-type SchemaStore = Store & {
+export type SchemaStore = Store & {
   /** The store describes the book on the enclosing product, not on each format. */
   readonly bookOnProduct: boolean;
   /** Detail rows that describe the page's own product, unlike lists elsewhere on the page. */
@@ -22,46 +30,12 @@ type SchemaStore = Store & {
   released(doc: Document, rows: readonly Row[]): string | undefined;
 };
 
-type Entry = Record<string, unknown>;
-
-function isEntry(value: unknown): value is Entry {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function values(value: unknown): readonly unknown[] {
-  return Array.isArray(value) ? value : [value];
-}
-
-export function hasType(entry: Entry, type: string): boolean {
-  return values(entry["@type"]).includes(type);
-}
-
 function isBook(entry: Entry, store: SchemaStore): boolean {
   if (hasType(entry, "Book")) return true;
   return (
     store.bookOnProduct &&
     values(entry.workExample).some((example) => isEntry(example) && hasType(example, "Book"))
   );
-}
-
-// Never descend through recommendations, lists or offers in search of a book.
-export function* entries(text: string | null): Generator<Entry> {
-  if (!text) return;
-  const pending: unknown[] = [];
-  try {
-    pending.push(JSON.parse(text));
-  } catch {
-    return;
-  }
-  while (pending.length) {
-    const item = pending.pop();
-    if (Array.isArray(item)) {
-      for (const child of item) pending.push(child);
-    } else if (isEntry(item)) {
-      yield item;
-      if (item["@graph"]) pending.push(item["@graph"]);
-    }
-  }
 }
 
 function address(value: unknown): string | undefined {
@@ -117,10 +91,6 @@ function describesPage(entry: Entry, resolve: ResolveLink): boolean {
   );
 }
 
-function* scriptEntries(scripts: Iterable<{ textContent: string | null }>): Generator<Entry> {
-  for (const script of scripts) yield* entries(script.textContent);
-}
-
 function mainEntities(entries: Entry[], resolve: ResolveLink, store: SchemaStore) {
   const inline = new Set<Entry>();
   const keys = new Set<string>();
@@ -151,7 +121,7 @@ export function mainBook(
   store: SchemaStore,
   page: URL,
   id: string,
-  scripts: Iterable<{ textContent: string | null }>,
+  scripts: Scripts,
   canonical?: string | null,
 ): Entry | undefined {
   const resolve = pageLinks(page, store, id, canonical);
@@ -184,7 +154,7 @@ export function mainBook(
   return primary.length === 1 ? primary[0] : undefined;
 }
 
-function schemaBook(
+export function schemaBook(
   this: SchemaStore,
   doc: Document,
   page: URL,
@@ -194,7 +164,7 @@ function schemaBook(
     this,
     page,
     id,
-    doc.querySelectorAll('script[type="application/ld+json"]'),
+    doc.querySelectorAll(jsonLdSelector),
     doc.querySelector('link[rel~="canonical"]')?.getAttribute("href"),
   );
   if (!book || typeof book.name !== "string") return undefined;
@@ -216,52 +186,6 @@ function schemaBook(
 }
 
 /** The parts every schema store's extraction reads: its JSON-LD and canonical link. */
-const schemaParts = 'script[type="application/ld+json"], link[rel~="canonical"]';
+export const schemaParts = `${jsonLdSelector}, link[rel~="canonical"]`;
 /** Retyping a script or relinking a link changes which of those parts describe the page. */
-const schemaAttributes = ["href", "type", "rel"] as const;
-
-export const valuebooks: SchemaStore = {
-  extract: schemaBook,
-  search: querySearch("search", "keyword"),
-  name: "バリューブックス",
-  url: "https://www.valuebooks.jp/",
-  patterns: ["https://www.valuebooks.jp/bp/*", "https://www.valuebooks.jp/*/bp/*"],
-  // A title slug may precede the product number, but it is not part of the product's identity.
-  product: /\/bp\/(VS[0-9]+)\/?$/,
-  parts: { selector: schemaParts, attributes: schemaAttributes },
-  bookOnProduct: false,
-  rows: () => [],
-  released(doc) {
-    const row = [...doc.querySelectorAll("li")].find((candidate) =>
-      /^出版日[：:]/.test(clean(candidate.textContent) ?? ""),
-    );
-    return direct(row ?? null)
-      ?.replace(/^出版日[：:]\s*/, "")
-      .split(" ")[0];
-  },
-};
-
-// BOOKOFF's detail table describes the page's own product, unlike lists elsewhere on the page.
-function detailTable(doc: Document): [string, string][] {
-  return [...doc.querySelectorAll(".productDetail__table tr")].flatMap((row) => {
-    const label = clean(row.querySelector("th")?.textContent);
-    const value = direct(row.querySelector("td"));
-    return label && value ? [[label, value] as [string, string]] : [];
-  });
-}
-
-export const bookoff: SchemaStore = {
-  extract: schemaBook,
-  search: pathSearch("search/keyword/"),
-  name: "BOOKOFF",
-  url: "https://shopping.bookoff.co.jp/",
-  patterns: ["https://shopping.bookoff.co.jp/used/*", "https://shopping.bookoff.co.jp/new/*"],
-  product: /^\/(?:used|new)\/([0-9]+)\/?$/,
-  parts: {
-    selector: `${schemaParts}, .productInformation__title, .productDetail__table`,
-    attributes: schemaAttributes,
-  },
-  bookOnProduct: true,
-  rows: detailTable,
-  released: (_doc, rows) => rows.find(([label]) => label === "発売年月日")?.[1],
-};
+export const schemaAttributes = ["href", "type", "rel"] as const;

@@ -1,6 +1,7 @@
 import {
   clean,
   date,
+  labelledCells,
   linkedNames,
   names,
   optionalField,
@@ -17,12 +18,7 @@ function extract(doc: Document, page: URL): PageReading | undefined {
   if (!title || !kind || !/同人誌|書籍|コミック|ノベル|小説|雑誌|画集/u.test(kind)) {
     return undefined;
   }
-  const rows = new Map<string, Element>();
-  for (const row of doc.querySelectorAll(".item-detail tr")) {
-    const name = clean(row.querySelector("th")?.textContent);
-    const value = row.querySelector("td");
-    if (name && value) rows.set(name, value);
-  }
+  const rows = labelledCells(doc, ".item-detail tr > th");
   const publisher = linkedNames(rows.get("サークル名") ?? rows.get("出版社"))[0];
   return {
     heading: titleStatement(title, undefined, [], linkedNames(rows.get("レーベル"))),

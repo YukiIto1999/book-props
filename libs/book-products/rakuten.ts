@@ -1,4 +1,5 @@
-import { rakutenBook } from "./evidence.ts";
+import { Codes, type BookCodes } from "./codes.ts";
+import { countsPages, type Row } from "./evidence.ts";
 import {
   clean,
   date,
@@ -10,6 +11,21 @@ import {
   type PageReading,
 } from "./page-text.ts";
 import { querySearch, type Store } from "./store.ts";
+
+/** What a Rakuten Books product page says about whether it sells a book. */
+export type RakutenFacts = { rows: readonly Row[]; authors: number };
+
+// Rows only discs, recordings and games carry.
+const mediaRow = /^(?:収録時間|ディスク枚数|品番|収録曲|対応機種|機種)$/;
+
+/** The codes of the book a Rakuten Books page sells, or undefined when it shows no book. */
+export function rakutenBook({ rows, authors }: RakutenFacts): BookCodes | undefined {
+  const codes = new Codes();
+  for (const [label, value] of rows) codes.row(label, value);
+  const media = rows.some(([label]) => mediaRow.test(label.normalize("NFKC").trim()));
+  const book = codes.publicationCode() || rows.some(countsPages) || (authors > 0 && !media);
+  return book ? codes.collected() : undefined;
+}
 
 function extract(doc: Document, page: URL): PageReading | undefined {
   const heading = doc.querySelector('h1[itemprop="name"]');

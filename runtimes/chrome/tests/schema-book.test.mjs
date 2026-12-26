@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { bookoff, mainBook, valuebooks } from "../../../libs/book-products/schema-book.ts";
+import { bookoff } from "../../../libs/book-products/bookoff.ts";
+import { mainBook } from "../../../libs/book-products/schema-book.ts";
 import { productOf } from "../../../libs/book-products/store.ts";
+import { valuebooks } from "../../../libs/book-products/valuebooks.ts";
 
 const page = "https://shopping.bookoff.co.jp/used/123?source=list";
 const other = { "@type": "Book", name: "関連本", url: "/used/456" };

@@ -28,6 +28,17 @@ export function direct(element: Element | null): string | undefined {
   );
 }
 
+/** The cell beside each label `selector` finds in a detail table, by the label's text. */
+export function labelledCells(doc: Document, selector: string): ReadonlyMap<string, Element> {
+  const cells = new Map<string, Element>();
+  for (const label of doc.querySelectorAll(selector)) {
+    const name = clean(label.textContent);
+    const value = label.nextElementSibling;
+    if (name && value?.localName === "td") cells.set(name, value);
+  }
+  return cells;
+}
+
 /** The names detail cells link, each once and without their buttons; a cell's own text when it links none. */
 export function linkedNames(...cells: readonly (Element | undefined)[]): string[] {
   const found = new Map<string, string>();

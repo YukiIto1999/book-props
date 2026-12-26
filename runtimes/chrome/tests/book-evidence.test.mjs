@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { amazonBook, amazonEdition } from "../../../libs/book-products/amazon-book.ts";
 import { Codes } from "../../../libs/book-products/codes.ts";
-import { amazonEdition, amazonBook, rakutenBook } from "../../../libs/book-products/evidence.ts";
 import { titleStatement, withoutImprint } from "../../../libs/book-products/page-text.ts";
+import { rakutenBook } from "../../../libs/book-products/rakuten.ts";
 import { readStatement } from "./edition-reader.mjs";
 
 const titleEvidence = (...page) => readStatement(titleStatement(...page));

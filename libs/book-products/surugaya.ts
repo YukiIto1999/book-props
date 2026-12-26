@@ -2,6 +2,7 @@ import {
   clean,
   date,
   direct,
+  labelledCells,
   linkedNames,
   names,
   optionalField,
@@ -47,12 +48,7 @@ export function surugayaTitle(heading: string, stated: readonly string[]): strin
 function extract(doc: Document, page: URL): PageReading | undefined {
   const heading = clean(doc.querySelector("#item_title")?.textContent);
   if (!heading) return undefined;
-  const rows = new Map<string, Element>();
-  for (const label of doc.querySelectorAll(".tbl_product_info th")) {
-    const name = clean(label.textContent);
-    const value = label.nextElementSibling;
-    if (name && value?.localName === "td") rows.set(name, value);
-  }
+  const rows = labelledCells(doc, ".tbl_product_info th");
   const categories = [...(rows.get("カテゴリ")?.querySelectorAll("li") ?? [])].flatMap(
     (step) => clean(step.textContent) ?? [],
   );

@@ -9,7 +9,7 @@ use super::{
 use crate::bibliography::name_key;
 use crate::identity::{is_isbn_key, listing_words, normalized, writer_keys};
 use crate::model::{Action, Book, Decision, Edition, MatchReason as R, Product};
-use book_props_edition::{edition_number, same_label};
+use book_props_edition::{distinct_editions, edition_number, names_revision, same_label};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Confidence {
@@ -191,12 +191,27 @@ impl Page {
         }
     }
 
+    /// A revision may add or drop a co-author. The side without a label predates the
+    /// revision only when an ISBN sets it apart: a record may just leave the edition out.
+    fn revision_of(&self, edition: &Edition, numbered: bool) -> bool {
+        let stored = edition.label.as_deref().map(normalized);
+        match (self.label.as_deref(), stored.as_deref()) {
+            (Some(a), Some(b)) => distinct_editions(a, b),
+            (Some(revision), None) => {
+                names_revision(revision) && edition.keys().any(|key| is_isbn_key(&key))
+            }
+            (None, Some(revision)) => names_revision(revision) && numbered,
+            (None, None) => false,
+        }
+    }
+
     fn support(
         &self,
         book: &Book,
         title: Heading,
         writers: Agreement,
         full_title: bool,
+        numbered: bool,
     ) -> (Option<Publication>, Confidence) {
         use Confidence::{Candidate as Weak, Exact, Strong, Supported};
         if title == Heading::Full && writers == Agreement::Same {
@@ -217,17 +232,7 @@ impl Page {
             if full_title
                 && writers == Agreement::Partial
                 && facts.publisher == Imprint::Same
-                && self
-                    .label
-                    .as_deref()
-                    .and_then(edition_number)
-                    .is_some_and(|number| {
-                        edition
-                            .label
-                            .as_deref()
-                            .and_then(|s| edition_number(&normalized(s)))
-                            .is_some_and(|other| other != number)
-                    })
+                && self.revision_of(edition, numbered)
             {
                 return (Some(facts), Strong);
             }
@@ -394,7 +399,8 @@ pub(super) fn resolve<'a>(
             if needs_choice || unresolved_number(&page, book, unmatched_reference, numbered) {
                 (None, Confidence::Candidate)
             } else {
-                page.support(book, title, writers, primary == Some(TitleMatch::Complete))
+                let complete = primary == Some(TitleMatch::Complete);
+                page.support(book, title, writers, complete, numbered)
             };
         choices.push((
             Candidate {

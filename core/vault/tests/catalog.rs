@@ -2600,6 +2600,39 @@ fn crossing_a_month_boundary_does_not_rule_out_an_owned_or_wanted_book() {
 }
 
 #[test]
+fn a_revision_with_a_new_coauthor_is_another_edition_of_the_book() {
+    let inspect_pair = |page_label: Option<&str>, stored_label: Option<&str>, publisher: &str| {
+        let authors = |label: Option<&str>| match label {
+            Some(_) => json!(["山田", "鈴木"]),
+            None => json!(["山田"]),
+        };
+        let books = json!([{"id":"work","title":"看護の教育学","authors":authors(stored_label),"wanted":false,
+            "editions":[{"id":"copy","owned":true,"label":stored_label,"isbns":["9784296071357"],
+                "details":{"publisher":"北社","publishedOn":"2015-12-01"}}]}]);
+        let page = json!({"title":"看護の教育学","authors":authors(page_label),"label":page_label,
+            "isbns":["9784296070992"],"details":{"publisher":publisher,"publishedOn":"2022-01-01"}});
+        request("inspect", page, books)
+    };
+    for (page, stored) in [
+        (Some("第2版"), None),
+        (None, Some("第2版")),
+        (Some("改訂版"), None),
+        (None, Some("改訂版")),
+    ] {
+        let result = inspect_pair(page, stored, "北社");
+        assert_eq!(result["bookId"], "work", "{page:?} {stored:?}");
+        assert_eq!(result["ownership"], "otherEdition", "{page:?} {stored:?}");
+        let other = inspect_pair(page, stored, "南社");
+        assert_eq!(other["ownership"], "undetermined", "{page:?} {stored:?}");
+    }
+    // A first edition or a new binding is no sign that the contents were revised.
+    for label in ["初版", "新装版"] {
+        let result = inspect_pair(Some(label), None, "北社");
+        assert_eq!(result["ownership"], "undetermined", "{label}");
+    }
+}
+
+#[test]
 fn only_a_different_position_in_the_same_series_separates_simultaneous_publications() {
     let details = json!({"publisher":"北社","publishedOn":"2025-10-31"});
     let books = json!([{"id":"other","title":"文学選","authors":["著者"],"wanted":false,

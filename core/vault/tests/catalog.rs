@@ -6278,3 +6278,30 @@ fn a_writer_is_read_past_a_role_a_life_span_or_a_script() {
         );
     }
 }
+
+#[test]
+fn a_publication_confirms_neither_another_editions_title_nor_a_title_ending_alike() {
+    for (page, books, expected) in [
+        (
+            json!({"title":"天体の作法","authors":[],"details":{"publisher":"東社","publishedOn":"2024-05-10"}}),
+            json!([{"id":"b","title":"星の設計","authors":["山田 太郎"],"editions":[{"id":"one","owned":true,"isbns":["9784873119038"],"details":{"publisher":"西社","publishedOn":"2020-01-10"},"alternates":[{"isbn":"9784873119038","title":"天体の作法","authors":[]}]},{"id":"two","owned":true,"isbns":["9784873119045"],"details":{"publisher":"東社","publishedOn":"2024-05-10"}}]}]),
+            "chooseBook title",
+        ),
+        (
+            json!({"title":"天体の作法","authors":["山田 太郎"],"details":{"publisher":"東社","publishedOn":"2024-05-10"}}),
+            json!([{"id":"b","title":"星の設計","authors":["山田 太郎"],"editions":[{"id":"one","owned":true,"isbns":["9784873119038"],"details":{"publisher":"西社","publishedOn":"2020-01-10"},"alternates":[{"isbn":"9784873119038","title":"天体の作法","authors":["山田 太郎"]}]},{"id":"two","owned":true,"isbns":["9784873119045"],"details":{"publisher":"東社","publishedOn":"2024-05-10"}}]}]),
+            "b/two title authors inferredBook publisher sameDay inferredEdition",
+        ),
+        (
+            json!({"title":"ネコの物語","authors":["山田 太郎"],"details":{"publisher":"東社","publishedOn":"2024-05-10"}}),
+            json!([{"id":"b","title":"空と月とネコの物語","authors":["山田 太郎"],"editions":[{"id":"one","owned":true,"isbns":["9784873119038"],"details":{"publisher":"東社","publishedOn":"2024-05-10"}}]}]),
+            "other",
+        ),
+    ] {
+        assert_eq!(
+            explained("inspect", page.clone(), books.clone()),
+            expected,
+            "{page} / {books}"
+        );
+    }
+}

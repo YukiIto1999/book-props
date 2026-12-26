@@ -5430,6 +5430,7 @@ fn a_title_spelled_or_cut_another_way_without_a_writer_is_asked_about() {
             "ハーモニー I 14/Plus/Pro Max対応",
             json!(null),
         ),
+        ("星の設計二", "星の設計二", json!("二")),
         ("Star Chart 2", "Star Chart2", json!(null)),
         ("mini Retina完全ガイド", "mini完全ガイド", json!(null)),
         ("星の設計 14/Plus/Pro Max対応", "星の設計", json!(null)),
@@ -5865,5 +5866,14 @@ fn a_change_is_decided_only_for_one_active_record() {
             expected,
             "{action} {page} / {books}"
         );
+    }
+}
+
+#[test]
+fn a_kanji_volume_glued_to_the_end_of_the_recorded_title_is_not_read_twice() {
+    for (listed, expected) in [("星の設計二", "b"), ("星の設計三", "other")] {
+        let page = json!({"title":listed,"authors":["山田 太郎"]});
+        let books = json!([{"id":"b","title":"星の設計二","volume":"二","authors":["山田 太郎"]}]);
+        assert_eq!(verdict("inspect", page, books), expected, "{listed}");
     }
 }

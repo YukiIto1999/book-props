@@ -371,6 +371,22 @@ impl Collected {
             extra
         };
         let numbers = volume_numbers(extra, self.japanese);
+        // A title may end in the volume without a break, as `星の設計二`, which reads as a word there.
+        let name = key(extra);
+        if !is_part
+            && !numbers.is_empty()
+            && !name.is_ascii()
+            && numbers
+                .iter()
+                .all(|n| n.bytes().all(|b| b.is_ascii_digit()))
+            && self
+                .words
+                .iter()
+                .any(|word| word.len() > name.len() && word.ends_with(&name))
+        {
+            self.required.push(Need::Text(name.clone()));
+            return Some(vec![name]);
+        }
         if !is_part && matches!(numbers.as_slice(), [only] if only == "0") {
             return None;
         }

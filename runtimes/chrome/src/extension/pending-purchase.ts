@@ -52,7 +52,8 @@ export class PendingPurchases {
       };
       await this.store.save(clientId, { origin: current.origin, scope: current.scope, operation });
       const outcome = await this.session.authorized(current, operation);
-      if (outcome.kind !== "unknown" && outcome.kind !== "unavailable") await this.store.clear();
+      // The Vault answers unavailable only before it starts writing; a lost reply is already unknown.
+      if (outcome.kind !== "unknown") await this.store.clear();
       return outcome;
     });
   }

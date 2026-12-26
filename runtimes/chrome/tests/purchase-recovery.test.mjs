@@ -70,6 +70,18 @@ void test("losing the listener after inspection does not block the next book", a
   );
 });
 
+void test("a purchase the Vault refused before writing does not block the next one", async () => {
+  install({ clientId }, { connection: connection(firstToken) });
+  const replies = [{ kind: "unavailable" }, { kind: "saved" }];
+  const { sent, changeBook, hasPending } = plugin(() => replies.shift());
+  const book = { title: "編集中の本" };
+  assert.deepEqual(await changeBook("purchase", book), { kind: "unavailable" });
+  assert.equal(await hasPending(), false);
+  assert.deepEqual(await changeBook("purchase", book), { kind: "saved" });
+  const [refused, saved] = sent.map(({ body }) => body.purchase.requestId);
+  assert.notEqual(refused, saved);
+});
+
 void test("a lost purchase reply survives unsuccessful checks without resending the purchase", async () => {
   const { local } = install({ clientId }, { connection: connection(firstToken) });
   const first = plugin(({ action }) => (action === "status" ? { kind: "connected" } : undefined));

@@ -15,6 +15,7 @@ const EDITION_WORDS: &[&str] = &[
     "改訂増補版",
     "新装版",
     "新装改訂版",
+    "特装版",
 ];
 
 /// The entire token must name an edition, not a volume, subtitle or part of a word.
@@ -22,7 +23,10 @@ fn edition_word(word: &str) -> bool {
     if !word.ends_with('版') {
         return false;
     }
-    statement_number(word).is_some() || EDITION_WORDS.contains(&word)
+    statement_number(word).is_some()
+        || EDITION_WORDS.contains(&word)
+        || word.ends_with("付き特装版")
+        || word.ends_with("付特装版")
 }
 
 const BRACKETS: [(char, char); 6] = [

@@ -1291,6 +1291,55 @@ fn a_special_edition_in_a_note_distinguishes_copies_but_the_medium_does_not() {
 }
 
 #[test]
+fn a_numbered_special_edition_is_another_edition_of_the_same_book() {
+    let details = json!({"publisher":"北社"});
+    let book = |suffix: &str| {
+        json!([{"id":"book","title":format!("航海日誌{suffix}"),"authors":["小林"],"wanted":false,
+            "editions":[{"id":"copy","owned":true,"isbns":["9780306406157"],"details":details}]}])
+    };
+    for (stored, listed) in [
+        ("", "【特装版】"),
+        ("", " 特装版"),
+        ("", "【別冊付き特装版】"),
+        // The plain listing may be the special edition with its name left out.
+        (" 特装版", ""),
+        ("【別冊付き特装版】", ""),
+    ] {
+        for number in [
+            json!({"isbns":["9780131103627"]}),
+            json!({"identifiers":[{"kind":"amazonAsin","value":"B0ABCDEF12"}]}),
+        ] {
+            let mut page =
+                json!({"title":format!("航海日誌{listed}"),"authors":["小林"],"details":details});
+            page.as_object_mut()
+                .unwrap()
+                .extend(number.as_object().unwrap().clone());
+            for action in ["inspect", "purchase"] {
+                let found = request(action, page.clone(), book(stored));
+                if listed.is_empty() {
+                    assert_ne!(found["ownership"], "owned", "{stored}: {found}");
+                    assert_ne!(found["ownership"], "unowned", "{stored}: {found}");
+                    continue;
+                }
+                assert_eq!(
+                    found["bookId"], "book",
+                    "{action} {stored}/{listed}: {found}"
+                );
+                assert_eq!(
+                    found["editionId"],
+                    Value::Null,
+                    "{stored}/{listed}: {found}"
+                );
+                assert_eq!(
+                    found["ownership"], "unknownEdition",
+                    "{stored}/{listed}: {found}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn a_common_manual_or_edition_suffix_cannot_supply_a_missing_work_name() {
     for (stored, listing) in [
         ("北の王国 上級ルールブック", "天空の騎士団 上級ルールブック"),

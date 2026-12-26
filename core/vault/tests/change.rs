@@ -519,13 +519,14 @@ fn an_older_wish_stays_beside_the_same_number_or_when_it_cites_the_number_on_the
     cites[0]["editions"][0]["predecessors"] =
         json!([{"isbn": "9780306406157", "previous": "9780131103627"}]);
     assert_eq!(cleared(&cites), Value::Null);
-    let wanted = json!({"id": "third", "label": "第2版 特装版", "owned": false, "wanted": true,
-        "isbns": ["9784873119038"]});
-    books[0]["editions"][0] = wanted;
-    let by_isbn = json!({"isbns": ["9780201633610"]});
-    let bought = purchase(by_isbn, books, None);
-    assert_eq!(bought["change"]["edition"]["id"], "second", "{bought}");
-    assert_eq!(bought["change"]["clearedWishes"], Value::Null);
+    for label in ["第2版 特装版", "第2版"] {
+        books[0]["editions"][0] = json!({"id": "third", "label": label, "owned": false, "wanted": true,
+            "isbns": ["9784873119038"]});
+        let by_isbn = json!({"isbns": ["9780201633610"]});
+        let bought = purchase(by_isbn, books.clone(), None);
+        assert_eq!(bought["change"]["edition"]["id"], "second", "{bought}");
+        assert_eq!(bought["change"]["clearedWishes"], Value::Null, "{label}");
+    }
 }
 
 #[test]

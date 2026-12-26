@@ -643,6 +643,10 @@ fn a_recorded_move_continues_from_the_source_or_from_its_backup() {
     let mut archived = source.clone();
     archived["editions"][0]["archivedAt"] = json!(STAMP);
     assert_eq!(resume(&books, &source, &archived)["kind"], "pending");
+    let mut put_away = source.clone();
+    put_away["archivedAt"] = json!(STAMP);
+    assert_eq!(resume(&books, &put_away, &source)["kind"], "pending");
+    assert_eq!(resume(&books, &source, &put_away)["kind"], "pending");
     for held in [
         edition("other", "9780306406157"),
         edition("first", "9780262033848"),

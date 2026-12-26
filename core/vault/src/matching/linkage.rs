@@ -43,14 +43,14 @@ impl Title {
 
 /// Reuse the volume, year and part parser, not the candidate score, for
 /// explicit references. Credits alone cannot corroborate a format link.
-pub(super) fn supports_reference(product: &Product, book: &Book, repeated: bool) -> bool {
+pub(super) fn supports_reference(product: &Product, book: &Book) -> bool {
     let listing = Title::of(product);
     let stored = Title::new(
         &main_heading(&book.title),
         book.volume.as_deref(),
         book.part_title.as_deref(),
     );
-    listing.supports_reference(&stored, repeated)
+    listing.supports_reference(&stored)
         && !matches!(
             credits::credit(
                 &credits::names(&product.authors, &product.roles),

@@ -5136,6 +5136,81 @@ fn an_untitled_page_with_an_unknown_isbn_does_not_contradict_the_format_it_links
 }
 
 #[test]
+fn a_format_link_reads_the_volume_of_a_repeated_heading_in_any_numerals() {
+    for (volume, title, expected) in [
+        ("2", "物語 II 物語", true),
+        ("II", "物語 II 物語 (北文庫)", true),
+        ("14", "物語物語XIV", true),
+        ("2", "物語 物語 (北文庫) 2", true),
+        ("2", "物語 III 物語", false),
+        ("2", "物語 物語 (北文庫) 3", false),
+    ] {
+        let mut books = stored_book("物語", json!(["山田"]));
+        books[0]["volume"] = json!(volume);
+        let page = json!({"title":title,"authors":["山田"],"workIsbns":["9780306406157"]});
+        let found = request("inspect", page, books);
+        assert_eq!(found["bookId"] == "a", expected, "{volume} {title} {found}");
+    }
+    // A heading of marks alone names nothing, so it agrees with no page.
+    let page = json!({"title":"物語","authors":["山田"],"workIsbns":["9780306406157"]});
+    let found = request("inspect", page, stored_book("!!!", json!(["山田"])));
+    assert_eq!(found["decision"]["kind"], "conflictingEvidence", "{found}");
+}
+
+#[test]
+fn a_maker_in_the_heading_of_an_anonymous_work_names_the_work_but_not_its_edition() {
+    let maker = json!({"publisher":"同人サークル"});
+    let day = json!({"publishedOn":"2020-01-02"});
+    let plain = json!({});
+    let printed = "迷宮の小冊子 同人サークル";
+    for (authors, title, page, stored, ownership) in [
+        (json!([]), printed, &plain, &maker, "unknownEdition"),
+        (json!(["山田"]), printed, &plain, &maker, "sameEdition"),
+        // The publisher in its own field does not print the maker in the heading.
+        (
+            json!([]),
+            "迷宮の小冊子 新刊",
+            &maker,
+            &maker,
+            "undetermined",
+        ),
+        // The day alone corroborates a missing byline, and nothing corroborates none.
+        (json!(["山田"]), "迷宮の小冊子", &day, &day, "sameEdition"),
+        (
+            json!(["山田"]),
+            "迷宮の小冊子",
+            &plain,
+            &plain,
+            "undetermined",
+        ),
+    ] {
+        let books = json!([{"id":"a","title":"迷宮の小冊子","authors":authors,"wanted":false,
+            "editions":[{"id":"copy","owned":true,"details":stored,"isbns":[]}]}]);
+        let found = request("inspect", json!({"title":title,"details":page}), books);
+        assert_eq!(found["ownership"], ownership, "{title} {found}");
+    }
+}
+
+#[test]
+fn an_inferred_book_says_how_its_title_was_read() {
+    let details = json!({"publisher":"北出版","publishedOn":"2020-01-02"});
+    for (stored, title, reason) in [
+        ("設計入門", "設計入門 (技術選書)", "title"),
+        ("設計入門", "技術選書 設計入門", "listingTitle"),
+        ("設計入門 : 実践の手引き", "設計入門", "listingTitle"),
+        ("設計入門 Design Primer", "設計入門", "listingTitle"),
+        ("設計入門 : 実践の手引き", "実践の手引き", "similarTitle"),
+    ] {
+        let mut books = stored_book(stored, json!(["山田太郎"]));
+        books[0]["editions"][0]["details"] = details.clone();
+        let page = json!({"title":title,"authors":["山田太郎"],"details":details});
+        let found = request("inspect", page, books);
+        assert_eq!(found["bookId"], "a", "{title} {found}");
+        assert_eq!(found["reasons"][0], reason, "{title} {found}");
+    }
+}
+
+#[test]
 fn a_label_names_an_edition_that_carries_it_and_never_overrules_an_isbn_otherwise() {
     let mut page = json!({"title":"天体観測","authors":["山田"],"isbns":["9780306406157"],
         "label":"愛蔵版","identifiers":[{"kind":"amazonAsin","value":"B0ABCDEF12"}]});

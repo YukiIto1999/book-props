@@ -466,48 +466,14 @@ fn contradictory_volume(stored: &str, title: &str) -> bool {
     }
 }
 
-// Stores append a repeated series title or a parenthesized imprint. The
-// heading parser moves the volume behind those words, not before them.
-fn referenced_heading(book: &Book, stem: &str, volume: &str, title: &str) -> Option<bool> {
-    let listing_tail = |rest: &str| {
-        let note = rest.strip_prefix(stem).unwrap_or(rest);
-        note.is_empty()
-            || note.starts_with('(') && note.ends_with(')') && volume_suffix(note).is_none()
-    };
-    if let Some((main, number)) = volume_suffix(title)
-        && let Some(rest) = main.strip_prefix(stem)
-        && listing_tail(rest)
-    {
-        return Some(number == volume);
-    }
-    // A Latin numeral touching a word is not a general volume marker.
-    // The repeated stem delimits it independently here.
-    let rest = title.strip_prefix(stem)?;
-    let (roman, tail) = rest.split_once(stem)?;
-    if roman.is_empty() || !roman.chars().all(|c| "ivxlcdm".contains(c)) || !listing_tail(tail) {
-        return None;
-    }
-    Some(
-        book.volume
-            .as_deref()
-            .is_some_and(|v| crate::identity::title_key(v) == roman),
-    )
-}
-
 /// A format selector may group different volumes. Check the heading
 /// independently, even when the reference and the writer both agree.
 fn corroborated(book: &Book, product: &Product, title: &str) -> bool {
     let stored = stored_key(book);
-    if title.is_empty() || stored.is_empty() || contradictory_volume(&stored, title) {
-        return false;
-    }
-    let repeated = volume_suffix(&stored)
-        .and_then(|(stem, number)| referenced_heading(book, stem, number, title));
-    if repeated == Some(false) {
-        return false;
-    }
-    linkage::supports_reference(product, book, title == stored || repeated == Some(true))
-        || alternatives(book).any(|spelling| spelling.names(product, title))
+    !stored.is_empty()
+        && !contradictory_volume(&stored, title)
+        && (linkage::supports_reference(product, book)
+            || alternatives(book).any(|spelling| spelling.names(product, title)))
 }
 
 fn listing_words_for_book(book: &Book) -> Option<String> {

@@ -648,7 +648,7 @@ impl Title {
 
     /// Work links can explain omitted imprint and series text, but never a
     /// different numbered volume, annual issue, or named part of the work.
-    pub(super) fn supports_reference(&self, stored: &Self, repeated: bool) -> bool {
+    pub(super) fn supports_reference(&self, stored: &Self) -> bool {
         let stated = numbers(self, stored);
         let volumes = same_volume(self, stored);
         if incompatible(self, stored, stated, volumes)
@@ -657,7 +657,7 @@ impl Title {
         {
             return false;
         }
-        if repeated || self.same_words(stored) {
+        if self.same_words(stored) {
             return true;
         }
         if matches!(stated, Numbers::First | Numbers::OneSide)

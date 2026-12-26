@@ -624,7 +624,17 @@ fn volume_spelling_is_independent_of_the_edition_and_the_source() {
             .as_object_mut()
             .unwrap()
             .extend(stored.as_object().unwrap().clone());
-        for name in ["第2巻", "Vol.2", "VOL. 02", "Ⅱ", "II", "(2)", "第二巻"] {
+        for name in [
+            "第2巻",
+            "Vol.2",
+            "VOL. 02",
+            "Ⅱ",
+            "II",
+            "(2)",
+            "第二巻",
+            "二",
+            "(二)",
+        ] {
             let page =
                 json!({"title":format!("設計入門 {name} : 実践編"), "authors":["山田 太郎"]});
             assert_eq!(
@@ -635,6 +645,7 @@ fn volume_spelling_is_independent_of_the_edition_and_the_source() {
         }
         for name in [
             "第3巻 : 実践編",
+            "三 : 実践編",
             "第2版 : 実践編",
             "Ⅱ : 理論編",
             "Vol.20 : 実践編",

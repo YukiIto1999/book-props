@@ -341,9 +341,8 @@ pub(super) fn volume_word(text: &str, japanese: bool) -> Option<String> {
     if let Some(named) = named {
         return Some(named.to_owned());
     }
-    // A formal numeral only ever writes a number.
-    if word.chars().all(|c| formal(c).is_some()) {
-        return kanji_number(&word);
+    if let Some(number) = kanji_number(&word) {
+        return Some(number);
     }
     let number = word
         .strip_prefix('第')

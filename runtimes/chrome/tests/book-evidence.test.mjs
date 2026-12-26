@@ -183,9 +183,9 @@ void test("an ISBN row decides the book, and the ASIN the details name wins over
     }),
   );
   assert.deepEqual(book, { isbns: ["9784101010014"], identifiers: [asin("B0SHOWN001")] });
-  // A JAN in the ISBN range is a publication's, and stays the JAN the page named.
+  // A JAN in the ISBN range is the publication's ISBN, and the JAN the page named.
   assert.deepEqual(amazonBook(page({ asin: "B0ABCDEFGH", rows: [["JAN", "9784101010014"]] })), {
-    isbns: [],
+    isbns: ["9784101010014"],
     identifiers: [ean("9784101010014"), asin("B0ABCDEFGH")],
   });
   assert.deepEqual(amazonBook(page({ asin: "not-an-asin", rows: [["ISBN-10", "4101010013"]] })), {
@@ -206,7 +206,7 @@ void test("JANs are kept only with a valid check digit, and numbers many product
   // 190 is not a price barcode, and a number with spaces inside is still one number.
   codes.row("GTIN", "190 1234 567897");
   assert.deepEqual(codes.collected(), {
-    isbns: [],
+    isbns: ["9784101010014"],
     identifiers: [
       ean("9784101010014"),
       ean("4910123450674"),

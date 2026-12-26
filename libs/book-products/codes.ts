@@ -117,8 +117,9 @@ export class Codes {
   }
 
   /**
-   * A number the page calls a JAN, EAN or GTIN stays one, even with the ISBN prefix 978 or 979;
-   * the Vault matches it to the same ISBN. Only a valid check digit makes it a number at all.
+   * A number the page calls a JAN, EAN or GTIN. One with the prefix 978 or 979 is an ISBN as well,
+   * by which catalogues are asked for the book; the Vault stores the two once. Only a valid check
+   * digit makes it a number at all.
    */
   gtin(value: unknown): void {
     if (typeof value !== "string" && typeof value !== "number") return;
@@ -129,8 +130,10 @@ export class Codes {
       const whole = digitsOf(run);
       const numbers = whole.length === 8 || whole.length === 13 ? [whole] : run.split(/\s+/);
       for (const digits of numbers.map(digitsOf)) {
-        if (/^(?:\d{8}|\d{13})$/.test(digits) && hasGtinCheck(digits) && isEditionGtin(digits))
+        if (/^(?:\d{8}|\d{13})$/.test(digits) && hasGtinCheck(digits) && isEditionGtin(digits)) {
           this.add("ean", digits);
+          if (/^97[89]\d{10}$/.test(digits)) this.isbns.add(digits);
+        }
       }
     }
   }
@@ -156,17 +159,14 @@ export class Codes {
   }
 
   /**
-   * Whether the page names a number only publications carry: an ISBN, a JAN in the ISBN range,
-   * a magazine code or a pre-ISBN book code. A JAN or ASIN in general says nothing about a book.
+   * Whether the page names a number only publications carry: an ISBN, a magazine code or a
+   * pre-ISBN book code. A JAN or ASIN in general says nothing about a book.
    */
   publicationCode(): boolean {
     return (
       this.isbns.size > 0 ||
       [...this.identifiers.values()].some(
-        ({ kind, value }) =>
-          kind === "magazine" ||
-          kind === "legacyBook" ||
-          (kind === "ean" && /^97[89]\d{10}$/.test(value)),
+        ({ kind }) => kind === "magazine" || kind === "legacyBook",
       )
     );
   }

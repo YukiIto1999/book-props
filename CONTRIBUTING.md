@@ -52,7 +52,7 @@ devenv shell -- pnpm verify
 | 分析         | `devenv shell -- pnpm mutation:full`    | 18000 秒 | 差分に限らない弱点を問うとき                                                                    | Rust の全体の mutation                                                                                           |
 
 受入を判定するのは、作業者の pre-push のフックが呼ぶ `verify-push` の一回である。
-`verify-push` は送る候補（HEAD のコミット）を `.devenv/state/accept/book-props` の専用の worktree に取り出し、候補自身の `pnpm verify:push` をその中で走らせる。作業木の未コミットの変更や追跡していないファイルは検証に混ざらない。
+`verify-push` は送る候補（HEAD のコミット）を `.devenv/state/accept/book-props` の専用の clone に取り出し、候補自身の `pnpm verify:push` をその中で走らせる。作業木の未コミットの変更や追跡していないファイルは検証に混ざらない。
 このリポジトリは既定ブランチへ直接 push するので、push が統合にあたる。
 Nx の remote cache を持たないので CI は手元の判定を再利用できず、CI は push の後に走るので統合の前に判定できない。
 [CI](.github/workflows/ci.yml) は、push と PR の後に同じ入口を新しい環境で走らせる再現の確認であり、統合を待たせず、作業者は結果を待たない。

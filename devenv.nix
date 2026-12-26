@@ -1,18 +1,20 @@
 { pkgs, ... }:
 {
-  # 受入。送る候補（HEAD のコミット）を $DEVENV_STATE/accept/book-props に detach した worktree へ取り出し、
+  # 受入。送る候補（HEAD のコミット）を $DEVENV_STATE/accept/book-props の専用の clone へ取り出し、
   # 候補自身の package.json の verify:push を走らせる。作業木の未コミットの変更は候補に混ざらない。
   # 長く走るコマンドには錠の fd を渡さない。依存の install は pnpm-lock.yaml の digest が変わったときだけ行う。
   scripts.verify-push.exec = ''
     set -euo pipefail
+    # フックから呼ばれたときの GIT_DIR などを外し、clone への git の操作を元のリポジトリへ向けない
+    unset $(git rev-parse --local-env-vars)
     candidate=$(git rev-parse --verify 'HEAD^{commit}')
     accept="$DEVENV_STATE/accept"
     tree="$accept/book-props"
     mkdir -p "$accept"
     exec 9>"$accept/lock"
     ${pkgs.util-linux}/bin/flock 9
-    git worktree prune
-    [ -e "$tree/.git" ] || git worktree add --quiet --detach "$tree" "$candidate"
+    [ -d "$tree/.git" ] || git clone --quiet --no-checkout "$DEVENV_ROOT" "$tree"
+    git -C "$tree" fetch --quiet --force --prune --update-head-ok "$DEVENV_ROOT" '+refs/*:refs/*' "$candidate"
     git -C "$tree" checkout --quiet --detach --force "$candidate"
     git -C "$tree" clean -ffdq
     echo "verify-push: 送る候補 $candidate を $tree で受け入れる" >&2

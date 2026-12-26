@@ -56,7 +56,7 @@ function writtenBy(roles: readonly (string | undefined)[]): boolean {
 }
 
 // "本書" says the description is of a book. A preceding kanji makes another word, such as 日本書紀.
-function describesBook(text: string): boolean {
+export function describesBook(text: string): boolean {
   return (
     /(?<!\p{Script=Han})本書(?=[はでのをにがもと、。,.\s]|$)/u.test(text) ||
     /\bthis\s+book\s+(?:is|includes|contains|covers|provides)\b/i.test(text) ||

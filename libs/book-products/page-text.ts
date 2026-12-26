@@ -28,6 +28,22 @@ export function direct(element: Element | null): string | undefined {
   );
 }
 
+/** The names detail cells link, each once and without their buttons; a cell's own text when it links none. */
+export function linkedNames(...cells: readonly (Element | undefined)[]): string[] {
+  const found = new Map<string, string>();
+  for (const cell of cells) {
+    const links = [...(cell?.querySelectorAll('a[href]:not([href^="#"])') ?? [])];
+    const texts = links.length ? links.map((link) => link.textContent) : [direct(cell ?? null)];
+    for (const text of texts) {
+      const name = clean(text);
+      // A store may list one name twice, in full-width and half-width letters.
+      const key = name?.normalize("NFKC");
+      if (name && key && !found.has(key)) found.set(key, name);
+    }
+  }
+  return [...found.values()];
+}
+
 // An absent value leaves no key, matching the exact-optional fields consumers decode.
 export function optionalField<K extends string, V>(key: K, value: V | undefined): { [P in K]?: V } {
   const entry: { [P in K]?: V } = {};
@@ -67,6 +83,11 @@ export function httpsImage(value: unknown, base: string): string | undefined {
   }
 }
 
+/** The picture a page offers for sharing, which these stores set to the product's cover. */
+export function sharedImage(doc: Document, base: string): string | undefined {
+  return httpsImage(doc.querySelector('meta[property="og:image"]')?.getAttribute("content"), base);
+}
+
 export function date(value?: string): string | undefined {
   if (!value) return undefined;
   const numeric = /^(\d{4})[年/.-](\d{1,2})[月/.-](\d{1,2})(?:日|$)/.exec(value);
@@ -82,7 +103,8 @@ export function date(value?: string): string | undefined {
 
 // A layout or binding annotation can touch an edition statement. Remove only
 // complete annotations, never arbitrary words ending in 版 or a volume number.
-const presentation = "固定(?:レイアウト)?版|リフロー版|電子(?:書籍)?版|紙版|文庫版|単行本版";
+const presentation =
+  "固定(?:レイアウト)?版|リフロー版|電子(?:書籍)?版|(?:DL|ダウンロード|PDF)版|紙版|文庫版|単行本版";
 const presentationNote = new RegExp(
   `[（(［\\[【〔](?:${presentation})[）)］\\]】〕]|\\s+(?:${presentation})$`,
   "gu",

@@ -2,7 +2,7 @@ import type { IncomingMessage } from "node:http";
 import { get } from "node:https";
 import { pipeline, type Readable, type Transform } from "node:stream";
 import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
-import { extractProduct, readProduct, siteOf } from "@book-props/book-products";
+import { extractProduct, productAddress, readProduct } from "@book-props/book-products";
 import { product, type Product } from "@book-props/vault-contract";
 import type { BibliographyLookup } from "../catalog/ports.ts";
 import type { CatalogCore, CatalogueRecord } from "../core/catalog-core.ts";
@@ -222,11 +222,10 @@ async function lookupProduct(
   signal: AbortSignal,
   read: SourceRules["pageEdition"],
 ): Promise<Product | undefined> {
-  if (!siteOf(url.href)) return undefined;
-  url.search = "";
-  url.hash = "";
-  const html = await publicText(url, "text/html", signal, "interactive");
-  const reading = extractProduct(new DOMParser().parseFromString(html, "text/html"), url.href);
+  const address = productAddress(url.href);
+  if (!address) return undefined;
+  const html = await publicText(address, "text/html", signal, "interactive");
+  const reading = extractProduct(new DOMParser().parseFromString(html, "text/html"), address.href);
   const parsed = product.safeParse(reading && readProduct(reading, read));
   return parsed.success ? parsed.data : undefined;
 }

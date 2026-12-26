@@ -1,8 +1,14 @@
 import { amazon } from "./amazon.ts";
+import { booth } from "./booth.ts";
+import { kinokuniya } from "./kinokuniya.ts";
+import { kosho } from "./kosho.ts";
+import { melonbooks } from "./melonbooks.ts";
 import type { PageReading } from "./page-text.ts";
 import { rakuten } from "./rakuten.ts";
 import { bookoff, valuebooks } from "./schema-book.ts";
 import { productOf, type Store } from "./store.ts";
+import { surugaya } from "./surugaya.ts";
+import { toranoana } from "./toranoana.ts";
 
 /** Every supported store, in the order the settings page lists them. */
 const stores = [
@@ -10,6 +16,12 @@ const stores = [
   ["rakuten", rakuten],
   ["valuebooks", valuebooks],
   ["bookoff", bookoff],
+  ["kinokuniya", kinokuniya],
+  ["surugaya", surugaya],
+  ["kosho", kosho],
+  ["booth", booth],
+  ["toranoana", toranoana],
+  ["melonbooks", melonbooks],
 ] as const satisfies readonly (readonly [string, Store])[];
 
 type Site = (typeof stores)[number][0];
@@ -30,6 +42,16 @@ function storeOf(url: string) {
 
 export function siteOf(url: string): Site | undefined {
   return storeOf(url)?.site;
+}
+
+/** The address of the product `url` shows and nothing more: no tracking parameter, no fragment. */
+export function productAddress(url: string): URL | undefined {
+  const product = storeOf(url);
+  if (!product) return undefined;
+  const address = new URL(product.page.pathname, product.page);
+  const { parameter } = product.store;
+  if (parameter !== undefined) address.searchParams.set(parameter, product.id);
+  return address;
 }
 
 /** The parts of a product page whose redraw may show another book: the parts its extractor reads. */

@@ -10,7 +10,7 @@ import {
   titleStatement,
   type PageReading,
 } from "./page-text.ts";
-import { productOf, querySearch, type Store } from "./store.ts";
+import { pathSearch, productOf, querySearch, type Store } from "./store.ts";
 
 /** A store that describes its book in schema.org JSON-LD, and how its pages differ. */
 type SchemaStore = Store & {
@@ -32,7 +32,7 @@ function values(value: unknown): readonly unknown[] {
   return Array.isArray(value) ? value : [value];
 }
 
-function hasType(entry: Entry, type: string): boolean {
+export function hasType(entry: Entry, type: string): boolean {
   return values(entry["@type"]).includes(type);
 }
 
@@ -45,7 +45,7 @@ function isBook(entry: Entry, store: SchemaStore): boolean {
 }
 
 // Never descend through recommendations, lists or offers in search of a book.
-function* entries(text: string | null): Generator<Entry> {
+export function* entries(text: string | null): Generator<Entry> {
   if (!text) return;
   const pending: unknown[] = [];
   try {
@@ -252,13 +252,7 @@ function detailTable(doc: Document): [string, string][] {
 
 export const bookoff: SchemaStore = {
   extract: schemaBook,
-  search(query) {
-    const base = this.url + "search/keyword/";
-    const url = new URL(base + encodeURIComponent(query)).href;
-    return url.startsWith(base) && decodeURIComponent(url.slice(base.length)) === query
-      ? url
-      : undefined;
-  },
+  search: pathSearch("search/keyword/"),
   name: "BOOKOFF",
   url: "https://shopping.bookoff.co.jp/",
   patterns: ["https://shopping.bookoff.co.jp/used/*", "https://shopping.bookoff.co.jp/new/*"],

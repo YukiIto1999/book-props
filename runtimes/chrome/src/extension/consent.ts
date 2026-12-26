@@ -6,8 +6,9 @@
  * 4: the disclosure names the product codes read besides ISBNs: JAN/EAN, ASIN, magazine and old book codes.
  * 5: the disclosure names the numbers a page gives for other products of the same book, such as other formats.
  * 6: descriptions can identify added material, and references can help identify the edition.
+ * 7: more stores are read, and a circle or shop stands for the publisher of a self-published book.
  */
-export const consentVersion = 6;
+export const consentVersion = 7;
 /** The user's agreement to the disclosure of `version`, given at `at` (epoch milliseconds). */
 export type ConsentRecord = { version: number; at: number };
 /** Keeps the agreement on this browser profile. */

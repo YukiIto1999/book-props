@@ -3,9 +3,9 @@ import {
   clean,
   date,
   direct,
-  httpsImage,
   names,
   optionalField,
+  sharedImage,
   titleStatement,
   type PageReading,
 } from "./page-text.ts";
@@ -33,13 +33,7 @@ function extract(doc: Document, page: URL): PageReading | undefined {
     // 楽天は出版社を「発行元」と表示する商品がある。「発売元」は販売を担う別の会社なので使わない。
     ...optionalField("publisher", fields.get("出版社") ?? fields.get("発行元")),
     ...optionalField("publishedOn", date(fields.get("発売日"))),
-    ...optionalField(
-      "cover",
-      httpsImage(
-        doc.querySelector('meta[property="og:image"]')?.getAttribute("content"),
-        page.href,
-      ),
-    ),
+    ...optionalField("cover", sharedImage(doc, page.href)),
   };
 }
 

@@ -7,34 +7,57 @@ void test("書店の検索は、入力をそのまま各店の検索語として
   const searches = shopSearches(`  ${query}  `);
   assert.deepEqual(
     searches.map(({ name }) => name),
-    ["Amazon", "楽天ブックス", "バリューブックス", "BOOKOFF"],
+    [
+      "Amazon",
+      "楽天ブックス",
+      "バリューブックス",
+      "BOOKOFF",
+      "紀伊國屋書店",
+      "駿河屋",
+      "日本の古本屋",
+      "BOOTH",
+      "とらのあな",
+      "メロンブックス",
+    ],
   );
   const parameters = {
     Amazon: ["www.amazon.co.jp", "/s", "k"],
     楽天ブックス: ["books.rakuten.co.jp", "/search", "sitem"],
     バリューブックス: ["www.valuebooks.jp", "/search", "keyword"],
+    紀伊國屋書店: [
+      "www.kinokuniya.co.jp",
+      "/disp/CSfDispListPage_001.jsp",
+      "q",
+      { qs: "true", ptk: "07" },
+    ],
+    駿河屋: ["www.suruga-ya.jp", "/search", "search_word", { category: "" }],
+    日本の古本屋: ["www.kosho.or.jp", "/products/list.php", "search_word", { mode: "search" }],
+    とらのあな: ["ecs.toranoana.jp", "/tora/ec/app/catalog/list", "searchWord"],
+    メロンブックス: ["www.melonbooks.co.jp", "/search/search.php", "name"],
+  };
+  const paths = {
+    BOOKOFF: ["shopping.bookoff.co.jp", "/search/keyword/"],
+    BOOTH: ["booth.pm", "/ja/search/"],
   };
   for (const { name, url } of searches) {
     const parsed = new URL(url);
     assert.equal(parsed.protocol, "https:");
     assert.equal(parsed.hash, "");
-    if (name === "BOOKOFF") {
-      assert.equal(parsed.host, "shopping.bookoff.co.jp");
-      assert.ok(parsed.pathname.startsWith("/search/keyword/"));
+    if (name in paths) {
+      const [host, base] = paths[name];
+      assert.equal(parsed.host, host);
+      assert.ok(parsed.pathname.startsWith(base));
       assert.equal(parsed.search, "");
-      assert.equal(decodeURIComponent(parsed.pathname.slice("/search/keyword/".length)), query);
+      assert.equal(decodeURIComponent(parsed.pathname.slice(base.length)), query);
     } else {
-      const [host, pathname, parameter] = parameters[name];
-      assert.deepEqual(
-        [parsed.host, parsed.pathname, [...parsed.searchParams.keys()]],
-        [host, pathname, [parameter]],
-      );
-      assert.equal(parsed.searchParams.get(parameter), query);
+      const [host, pathname, parameter, fixed = {}] = parameters[name];
+      assert.deepEqual([parsed.host, parsed.pathname], [host, pathname]);
+      assert.deepEqual(Object.fromEntries(parsed.searchParams), { ...fixed, [parameter]: query });
     }
   }
   assert.deepEqual(shopSearches("   "), []);
   assert.deepEqual(
     shopSearches("..").map(({ name }) => name),
-    ["Amazon", "楽天ブックス", "バリューブックス"],
+    Object.keys(parameters),
   );
 });

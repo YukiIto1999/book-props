@@ -10,7 +10,7 @@ Keep your books in Obsidian, one note per book, and see on bookstore pages wheth
 - Register and edit books, browse and filter your shelf, move editions between books, archive and restore records, and import or export JSON, all from Obsidian commands.
 - Look up bibliographic data by ISBN or title in the National Diet Library Search, or from a supported product page.
 - Register books without an ISBN. Record and search for JAN/EAN, Amazon ASIN, Japanese magazine codes and legacy Japanese book codes by edition. Magazine and legacy codes alone do not identify an edition.
-- On supported product pages (Amazon.co.jp, Rakuten Books, VALUE BOOKS, BOOKOFF Online), the extension shows whether you own or want the edition on the page and lists other editions separately. From its popup you can record a purchase or a wish, or open the note in Obsidian.
+- On supported product pages (Amazon.co.jp, Rakuten Books, VALUE BOOKS, BOOKOFF Online, Kinokuniya, Suruga-ya, Nihon no Furuhon-ya, BOOTH, Toranoana, Melonbooks), the extension shows whether you own or want the edition on the page and lists other editions separately. From its popup you can record a purchase or a wish, or open the note in Obsidian.
 
 The interface is in Japanese.
 

@@ -23,7 +23,17 @@
         "https://books.rakuten.co.jp/rb/*",
         "https://www.valuebooks.jp/*",
         "https://shopping.bookoff.co.jp/used/*",
-        "https://shopping.bookoff.co.jp/new/*"
+        "https://shopping.bookoff.co.jp/new/*",
+        "https://www.kinokuniya.co.jp/f/dsg-01-*",
+        "https://www.kinokuniya.co.jp/f/dsg-02-*",
+        "https://www.kinokuniya.co.jp/f/dsg-08-*",
+        "https://www.suruga-ya.jp/product/detail/*",
+        "https://www.kosho.or.jp/products/detail.php?*",
+        "https://*.booth.pm/items/*",
+        "https://*.booth.pm/*/items/*",
+        "https://ecs.toranoana.jp/*/ec/item/*",
+        "https://ec.toranoana.jp/*/ec/item/*",
+        "https://www.melonbooks.co.jp/detail/detail.php?*"
       ],
       "js": ["content.js"],
       "run_at": "document_idle"

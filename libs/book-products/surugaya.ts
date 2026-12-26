@@ -1,3 +1,5 @@
+import { Codes } from "./codes.ts";
+import { jsonLdSelector, productEntry, type Scripts } from "./json-ld.ts";
 import {
   clean,
   date,
@@ -27,6 +29,13 @@ export function surugayaBook(categories: readonly string[], title: string): bool
   return categories.includes("テーブルトークRPG") && rulebook.test(title);
 }
 
+/** The book's codes, which the page shows nowhere but as the `gtin13` of its own product's JSON-LD. */
+export function surugayaCodes(scripts: Scripts, id: string): Codes {
+  const codes = new Codes();
+  codes.gtin(productEntry(scripts, ({ productID }) => productID === id)?.gtin13);
+  return codes;
+}
+
 const kind = "(?:(?:基本|拡張)?ルールブック|リプレイ|シナリオ(?:集)?|サプリメント|データ集)";
 const originalNote = new RegExp(`^【オリジナル】\\s*(?:${kind}(?:[＆&・]${kind})*\\s+)?`, "u");
 
@@ -45,14 +54,15 @@ export function surugayaTitle(heading: string, stated: readonly string[]): strin
   return parts.join(" / ");
 }
 
-function extract(doc: Document, page: URL): PageReading | undefined {
+function extract(doc: Document, page: URL, id: string): PageReading | undefined {
   const heading = clean(doc.querySelector("#item_title")?.textContent);
   if (!heading) return undefined;
   const rows = labelledCells(doc, ".tbl_product_info th");
   const categories = [...(rows.get("カテゴリ")?.querySelectorAll("li") ?? [])].flatMap(
     (step) => clean(step.textContent) ?? [],
   );
-  if (!surugayaBook(categories, heading)) return undefined;
+  const codes = surugayaCodes(doc.querySelectorAll(jsonLdSelector), id);
+  if (!codes.publicationCode() && !surugayaBook(categories, heading)) return undefined;
   const roles = ["著", "作", "原作", "漫画", "画", "編"];
   const authors = names(linkedNames(...roles.map((role) => rows.get(role))));
   const publisher = linkedNames(rows.get("出版社") ?? rows.get("メーカー"))[0];
@@ -65,7 +75,7 @@ function extract(doc: Document, page: URL): PageReading | undefined {
       linkedNames(rows.get("レーベル")),
     ),
     authors,
-    isbns: [],
+    ...codes.collected(),
     ...optionalField("publisher", publisher),
     ...optionalField("publishedOn", date(direct(rows.get("発売日") ?? null))),
     // A book without a photograph carries the store's logo instead.
@@ -78,7 +88,10 @@ export const surugaya: Store = {
   url: "https://www.suruga-ya.jp/",
   patterns: ["https://www.suruga-ya.jp/product/detail/*"],
   product: /^\/product\/detail\/([0-9A-Z]+)\/?$/,
-  parts: { selector: "#item_title, .tbl_product_info" },
+  parts: {
+    selector: `#item_title, .tbl_product_info, ${jsonLdSelector}`,
+    attributes: ["type"],
+  },
   // Without a category the store redirects and garbles the words.
   search: querySearch("search?category=", "search_word"),
   extract,

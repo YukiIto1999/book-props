@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { boothBook, boothTitle, shopName } from "../../../libs/book-products/booth.ts";
 import { splitEdition } from "../../../libs/book-products/kinokuniya.ts";
-import { surugayaBook, surugayaTitle } from "../../../libs/book-products/surugaya.ts";
+import {
+  surugayaBook,
+  surugayaCodes,
+  surugayaTitle,
+} from "../../../libs/book-products/surugaya.ts";
 
 void test("BOOTH's mixed categories count as books only when the product says it is one", () => {
   const trpg = "204";
@@ -48,6 +52,28 @@ void test("駿河屋's departments decide what is a book, and 卓上ゲーム on
   assert.equal(surugayaBook(game, "20面ダイス"), false);
   assert.equal(surugayaBook(["ゲーム"], "攻略ルールブック"), false);
   assert.equal(surugayaBook([], "ルールブック"), false);
+});
+
+void test("駿河屋's ISBN comes from the page's own product, and its own stock number is none", () => {
+  const scripts = (...items) => items.map((item) => ({ textContent: JSON.stringify(item) }));
+  const product = (productID, gtin13) => ({ "@type": "Product", productID, gtin13 });
+  const page = scripts(
+    { "@type": "BreadcrumbList" },
+    [product("3Z166247", "9784800256799")],
+    [product("3Z21736", "9784087520477")],
+  );
+  const own = surugayaCodes(page, "3Z21736");
+  assert.deepEqual(own.collected(), {
+    isbns: ["9784087520477"],
+    identifiers: [{ kind: "ean", value: "9784087520477" }],
+  });
+  assert.equal(own.publicationCode(), true);
+  assert.deepEqual(surugayaCodes(page, "ZHORO97787").collected(), { isbns: [] });
+  // A magazine's JAN is no ISBN.
+  assert.deepEqual(surugayaCodes(scripts(product("1", "4910000000008")), "1").collected(), {
+    isbns: [],
+    identifiers: [{ kind: "ean", value: "4910000000008" }],
+  });
 });
 
 void test("駿河屋's own notes leave the title, but words the details do not repeat stay", () => {

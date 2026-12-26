@@ -1,6 +1,6 @@
 use book_props_vault::{
-    Admission, ChangeRequest, ExpiryRequest, ReconcileRequest, admits, expired_receipts,
-    plan_change, reconcile,
+    Admission, ChangeRequest, ExpiryRequest, ReconcileRequest, admits, conflicting_predecessors,
+    expired_receipts, plan_change, reconcile,
 };
 use serde_json::{Value, json};
 
@@ -505,6 +505,94 @@ fn only_buying_a_wanted_newer_edition_satisfies_an_older_wish() {
 }
 
 #[test]
+fn an_older_wish_stays_beside_the_same_number_or_when_it_cites_the_number_on_the_page() {
+    let page = json!({"title": "設計入門", "authors": ["山田太郎"], "label": "第2版",
+        "isbns": ["9780131103627"]});
+    let cleared = |books: &Value| {
+        let bought = purchase(page.clone(), books.clone(), None);
+        assert_eq!(bought["change"]["edition"]["id"], "second", "{bought}");
+        bought["change"]["clearedWishes"].clone()
+    };
+    let mut books = wished_pair();
+    assert_eq!(cleared(&books), json!(["first"]));
+    let mut cites = books.clone();
+    cites[0]["editions"][0]["predecessors"] =
+        json!([{"isbn": "9780306406157", "previous": "9780131103627"}]);
+    assert_eq!(cleared(&cites), Value::Null);
+    let wanted = json!({"id": "third", "label": "第2版 特装版", "owned": false, "wanted": true,
+        "isbns": ["9784873119038"]});
+    books[0]["editions"][0] = wanted;
+    let by_isbn = json!({"isbns": ["9780201633610"]});
+    let bought = purchase(by_isbn, books, None);
+    assert_eq!(bought["change"]["edition"]["id"], "second", "{bought}");
+    assert_eq!(bought["change"]["clearedWishes"], Value::Null);
+}
+
+#[test]
+fn a_new_book_or_edition_takes_the_codes_and_the_other_formats_of_its_page() {
+    let asin = json!([{"kind": "amazonAsin", "value": "B0ABCDEF12"}]);
+    let formats = json!([{"kind": "ean", "value": "9784873119038"}]);
+    let page = json!({"title": "未登録の本", "authors": ["佐藤"], "identifiers": asin,
+        "workIsbns": ["9784873119038"]});
+    let selection = json!({"bookId": "book", "editionId": "new"});
+    for selection in [None, Some(selection)] {
+        let mut catalog = json!({"action": "purchase", "product": page,
+            "books": [book(json!([]), false)]});
+        if let Some(selection) = selection {
+            catalog["selection"] = selection;
+        }
+        let request: ChangeRequest = serde_json::from_value(json!({
+            "catalog": catalog, "purchase": key(json!(NOW)), "inputHash": HASH,
+            "now": NOW, "newBookId": "new-book", "newEditionId": "new-edition",
+        }))
+        .expect("decode change request");
+        let plan = serde_json::to_value(plan_change(&request)).expect("encode change plan");
+        let edition = &plan["change"]["edition"];
+        assert_eq!(edition["id"], "new-edition", "{plan}");
+        assert_eq!(edition["identifiers"], asin, "{plan}");
+        assert_eq!(edition["workReferences"], formats, "{plan}");
+    }
+}
+
+#[test]
+fn an_issuer_or_a_month_alone_is_written_to_the_edition_bought() {
+    for (key, value) in [
+        ("issuers", json!(["南出版 (発売)"])),
+        ("publishedMonth", json!("2025-06")),
+    ] {
+        let page = json!({"isbns": ["9780306406157"], "details": {key: value}});
+        let written = purchase(page, json!([book(json!([]), false)]), None);
+        assert_eq!(written["change"]["edition"][key], value, "{written}");
+    }
+}
+
+#[test]
+fn a_retry_during_a_move_answers_with_the_book_the_edition_leaves() {
+    let mut source = book(json!([receipt(HASH, "book")]), true);
+    let mut destination = book(json!([]), false);
+    destination["id"] = json!("other");
+    let mut third = destination.clone();
+    third["id"] = json!("third");
+    let replayed = |books: Value| {
+        let request: ReconcileRequest = serde_json::from_value(
+            json!({"purchase": key(json!(NOW)), "inputHash": HASH, "books": books}),
+        )
+        .expect("decode reconcile request");
+        serde_json::to_value(reconcile(&request)).expect("encode reconciliation")
+    };
+    let answered = json!({"kind": "replayed", "bookId": "book", "editionId": "first"});
+    let conflict = json!({"kind": "conflict"});
+    assert_eq!(replayed(json!([source, destination])), answered);
+    assert_eq!(replayed(json!([source, destination, third])), conflict);
+    let mut twice = destination.clone();
+    twice["pendingMove"] = source["pendingMove"].clone();
+    assert_eq!(replayed(json!([source, twice])), conflict);
+    // A move of another edition does not settle who holds this one.
+    source["pendingMove"]["editionId"] = json!("second");
+    assert_eq!(replayed(json!([source, destination])), conflict);
+}
+
+#[test]
 fn dates_do_not_establish_order_and_conflicting_evidence_preserves_wishes() {
     let mut books = wished_pair();
     let page = json!({"isbns":["9780201633610"]});
@@ -527,6 +615,62 @@ fn dates_do_not_establish_order_and_conflicting_evidence_preserves_wishes() {
     books[0]["editions"][0]["predecessors"] =
         json!([{"isbn":"9780306406157","previous":"9780201633610"}]);
     assert_eq!(clears(&books), Value::Null);
+}
+
+#[test]
+fn a_write_never_leaves_two_editions_with_one_id() {
+    let mut books = json!([book(json!([]), false), book(json!([]), false)]);
+    books[1]["id"] = json!("other");
+    books[1]["title"] = json!("別の本");
+    books[1]["editions"] = json!([{"id": "third", "owned": true, "isbns": ["9780262033848"]}]);
+    let unknown = json!({"title": "未登録の本", "authors": ["著者"], "isbns": ["9780131103627"]});
+    let stored = json!({"isbns": ["9780201633610"]});
+    assert_eq!(
+        purchase(unknown.clone(), books.clone(), None)["kind"],
+        "write"
+    );
+    assert_eq!(
+        purchase(stored.clone(), books.clone(), None)["kind"],
+        "write"
+    );
+    // The id prepared for a new edition is already taken.
+    books[1]["editions"][0]["id"] = json!("new-edition");
+    assert_eq!(purchase(unknown, books.clone(), None)["kind"], "conflict");
+    // The edition being bought also exists in another book, as during an unfinished move.
+    books[1]["editions"][0]["id"] = json!("second");
+    assert_eq!(purchase(stored, books, None)["kind"], "conflict");
+}
+
+#[test]
+fn only_a_previous_isbn_claimed_by_two_books_or_two_editions_is_a_conflict() {
+    const PREVIOUS: &str = "9780306406157";
+    let citing = json!({"id": "later", "owned": true, "isbns": ["9780201633610"],
+        "predecessors": [{"isbn": "9780201633610", "previous": PREVIOUS}]});
+    let cited = |id: &str| json!({"id": id, "owned": true, "isbns": [PREVIOUS]});
+    let conflicts = |editions: Value, citing_books: &[&str]| {
+        let mut shelf = book(json!([]), false);
+        shelf["editions"] = editions;
+        let citations: Vec<Value> = citing_books
+            .iter()
+            .map(|id| json!({"bookId": id, "previous": PREVIOUS}))
+            .collect();
+        let request = json!({"books": [shelf], "citations": citations});
+        conflicting_predecessors(&request.to_string()).expect("decode citation request")
+    };
+    let none: [&str; 0] = [];
+    assert_eq!(conflicts(json!([]), &["book"]), none);
+    assert_eq!(conflicts(json!([cited("old"), citing]), &["book"]), none);
+    assert_eq!(conflicts(json!([citing, cited("old")]), &["book"]), none);
+    // Reported once, however many proposals repeat it.
+    assert_eq!(
+        conflicts(json!([cited("old")]), &["other", "other"]),
+        [PREVIOUS]
+    );
+    assert_eq!(conflicts(json!([]), &["book", "other"]), [PREVIOUS]);
+    assert_eq!(
+        conflicts(json!([citing, cited("old"), cited("copy")]), &["book"]),
+        [PREVIOUS]
+    );
 }
 
 #[test]

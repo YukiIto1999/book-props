@@ -3264,6 +3264,18 @@ fn a_cited_predecessor_is_a_different_edition_even_after_a_title_change() {
 }
 
 #[test]
+fn paired_waves_delimit_a_subtitle_after_another_separator_but_not_inside_a_word() {
+    let decision = |listed: &str| {
+        let books = stored_book("設計入門 ―実践 基礎編", json!(["山田 太郎"]));
+        let page = json!({"title": listed, "authors": ["山田 太郎"]});
+        request("setWish", page, books)["bookId"].clone()
+    };
+    assert_eq!(decision("設計入門 ―実践 基礎編"), "a");
+    assert_eq!(decision("設計入門 ―実践 〜基礎編〜"), "a");
+    assert_eq!(decision("設計入門 ―実践〜基礎編〜"), Value::Null);
+}
+
+#[test]
 fn a_reference_never_overrides_a_contradictory_isbn_label_or_selection() {
     let mut books = json!([{"id":"work", "title":"入門", "authors":["著者"], "wanted":false,
         "editions":[{"id":"later", "label":"第2版", "owned":true, "isbns":["9780201633610"],
@@ -4944,6 +4956,238 @@ fn a_model_or_a_system_the_record_does_not_state_is_never_named() {
         let r = request("inspect", northern(title), books(stored));
         assert_eq!(r["bookId"], expected, "{title}: {r}");
     }
+}
+
+/// Whether a page is held to name `stored` although its ISBN is that of `held`: the title then
+/// contradicts the ISBN. Only a complete heading and byline contradict one, so this tells an
+/// exact match from a likely one.
+fn contradicts(held: Value, stored: Value, mut page: Value) -> bool {
+    let mut books = json!([
+        {"id":"held","title":"別の記録","authors":["山田"],"wanted":false,
+            "editions":[{"id":"a","owned":true,"isbns":["9780131103627"]}]},
+        {"id":"stored","authors":["山田"],"wanted":false,
+            "editions":[{"id":"b","owned":true,"isbns":["9780306406157"]}]}
+    ]);
+    for (book, values) in books.as_array_mut().unwrap().iter_mut().zip([held, stored]) {
+        for (key, value) in values.as_object().unwrap() {
+            if ["alternates", "series"].contains(&key.as_str()) {
+                book["editions"][0][key] = value.clone();
+            } else {
+                book[key] = value.clone();
+            }
+        }
+    }
+    page["isbns"] = json!(["9780131103627"]);
+    if page.get("authors").is_none() {
+        page["authors"] = json!(["山田"]);
+    }
+    let found = request("inspect", page, books);
+    let conflict = found["decision"]["kind"] == "conflictingEvidence";
+    assert!(conflict || found["bookId"] == "held", "{found}");
+    conflict
+}
+
+#[test]
+fn only_a_latin_translation_that_adds_no_number_is_left_out_of_a_heading() {
+    for (title, main, dropped) in [
+        ("星の図鑑 = Stars", "星の図鑑", true),
+        ("星の図鑑 2 = Stars 2 Night", "星の図鑑 2", true),
+        ("星の図鑑 = Stars 2 Night", "星の図鑑", false),
+        ("星の図鑑 = 夜の空", "星の図鑑", false),
+        ("星の図鑑 2 = 2", "星の図鑑 2", false),
+        ("星の図鑑 = Stars = Night", "星の図鑑", false),
+        ("Stars = Night", "Stars", false),
+    ] {
+        assert_eq!(
+            contradicts(json!({}), json!({"title":main}), json!({"title":title})),
+            dropped,
+            "{title}"
+        );
+    }
+}
+
+#[test]
+fn an_alternate_heading_answers_for_its_isbn_only_with_its_own_volume_part_and_writers() {
+    let alternate = |mut value: Value| {
+        value["isbn"] = json!("9780131103627");
+        json!({"alternates":[value]})
+    };
+    for (own, stored, page, contradicted) in [
+        (
+            json!({"title":"原生林"}),
+            json!({"title":"原生林"}),
+            json!({"title":"原生林"}),
+            false,
+        ),
+        (
+            json!({"title":"湿原"}),
+            json!({"title":"原生林"}),
+            json!({"title":"原生林"}),
+            true,
+        ),
+        (
+            json!({"title":"原生林"}),
+            json!({"title":"原生林","authors":["佐藤"]}),
+            json!({"title":"原生林","authors":["佐藤"]}),
+            true,
+        ),
+        (
+            json!({"title":"原生林","volume":"2"}),
+            json!({"title":"原生林 2"}),
+            json!({"title":"原生林 2"}),
+            false,
+        ),
+        (
+            json!({"title":"原生林","partTitle":"旅立ち"}),
+            json!({"title":"原生林","partTitle":"旅立ち"}),
+            json!({"title":"原生林","partTitle":"旅立ち"}),
+            false,
+        ),
+        (
+            json!({"title":"原生林","authors":["佐藤","鈴木"],
+                "authorRoles":[{"name":"鈴木","role":"協力"}]}),
+            json!({"title":"原生林","authors":["佐藤"]}),
+            json!({"title":"原生林","authors":["佐藤"]}),
+            false,
+        ),
+        // A volume without a title of its own numbers no heading of this book.
+        (
+            json!({"volume":"2","authors":["佐藤"]}),
+            json!({"title":"別の記録 2","authors":["佐藤"]}),
+            json!({"title":"別の記録 2","authors":["佐藤"]}),
+            true,
+        ),
+    ] {
+        assert_eq!(
+            contradicts(alternate(own.clone()), stored, page),
+            contradicted,
+            "{own}"
+        );
+    }
+}
+
+#[test]
+fn the_number_of_a_series_leaves_a_heading_with_the_series_and_the_volume_stays() {
+    for (stored, page, expected) in [
+        ("物語", "物語 北文庫 876", true),
+        ("物語 2", "物語 2 北文庫 876", true),
+        ("物語", "物語 2 北文庫 876", false),
+        ("物語", "物語 北文庫 877", false),
+    ] {
+        let book = json!({"title":stored,
+            "series":[{"isbn":"9780306406157","name":"北文庫 ; 876"}]});
+        assert_eq!(
+            contradicts(json!({}), book, json!({"title":page})),
+            expected,
+            "{stored} {page}"
+        );
+    }
+}
+
+#[test]
+fn an_isbn_yields_to_another_volume_but_not_to_another_note() {
+    for (held, page, conflict) in [
+        ("入門 1", "入門 2", true),
+        ("入門 (上)", "入門 (下)", true),
+        ("入門 (青)", "入門 (赤)", false),
+    ] {
+        assert_eq!(
+            contradicts(
+                json!({"title":held}),
+                json!({"title":"無関係"}),
+                json!({"title":page})
+            ),
+            conflict,
+            "{held} {page}"
+        );
+    }
+}
+
+#[test]
+fn a_dated_publication_without_a_writer_or_a_code_creates_no_book() {
+    let page = json!({"title":"未登録の小冊子",
+        "details":{"publisher":"北社","publishedOn":"2025-03-04"}});
+    let outcome = request("purchase", page, catalog());
+    assert_eq!(outcome["decision"]["kind"], "insufficientEvidence");
+    assert_eq!(outcome["decision"]["newBook"], true);
+}
+
+#[test]
+fn a_title_alone_notes_the_owned_book_that_a_library_spells_so() {
+    let mut books = stored_book("森を歩く", json!(["田中太郎"]));
+    books[0]["editions"][0]["alternates"] =
+        json!([{"isbn":"9780306406157","title":"原生林の散歩道"}]);
+    for (title, owned) in [
+        ("原生林の散歩道", json!(["森を歩く"])),
+        ("湿原の散歩道", json!([])),
+    ] {
+        let found = request("purchase", json!({"title":title}), books.clone());
+        assert_eq!(found["otherOwned"], owned, "{title}: {found}");
+    }
+}
+
+#[test]
+fn an_untitled_page_with_an_unknown_isbn_does_not_contradict_the_format_it_links() {
+    let page = json!({"title":"","isbns":["9784873119038"],"workIsbns":["9780306406157"]});
+    assert_eq!(
+        request("purchase", page, catalog())["decision"]["kind"],
+        "insufficientEvidence"
+    );
+}
+
+#[test]
+fn a_label_names_an_edition_that_carries_it_and_never_overrules_an_isbn_otherwise() {
+    let mut page = json!({"title":"天体観測","authors":["山田"],"isbns":["9780306406157"],
+        "label":"愛蔵版","identifiers":[{"kind":"amazonAsin","value":"B0ABCDEF12"}]});
+    let books = stored_book("天体観測", json!(["山田"]));
+    let known = request("inspect", page.clone(), books.clone());
+    assert_eq!(known["editionId"], "copy", "{known}");
+
+    page["isbns"] = json!([]);
+    let mut labelled = books.clone();
+    labelled[0]["editions"][0]["label"] = json!("愛蔵版");
+    let found = request("inspect", page, labelled);
+    assert_eq!(found["editionId"], "copy", "{found}");
+    assert!(
+        found["reasons"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("editionLabel")),
+        "{found}"
+    );
+
+    let mut twin = books[0].clone();
+    twin["id"] = json!("twin");
+    let page = json!({"title":"天体観測","authors":["山田"]});
+    let undecided = request("inspect", page, json!([books[0], twin]));
+    assert_eq!(undecided["reasons"], json!(["competingBooks"]));
+}
+
+#[test]
+fn a_wish_for_no_particular_edition_is_cleared_only_while_it_stands() {
+    let mut books = catalog();
+    let page = json!({"isbns":["9780306406157"]});
+    for (wanted, kind) in [(true, "clearUnspecifiedWish"), (false, "none")] {
+        books[0]["wanted"] = json!(wanted);
+        let found = request("clearUnspecifiedWish", page.clone(), books.clone());
+        assert_eq!(found["decision"]["kind"], kind);
+    }
+}
+
+#[test]
+fn a_publication_of_the_same_day_corroborates_a_title_listed_without_its_writer() {
+    let mut books = stored_book("天体観測", json!(["山田"]));
+    let page = |day: &str| json!({"title":"天体観測","details":{"publishedOn":day}});
+    books[0]["editions"][0]["details"] = json!({"publishedOn":"2025-03-04"});
+    assert_eq!(
+        request("inspect", page("2025-03-04"), books.clone())["bookId"],
+        "a"
+    );
+    books[0]["editions"][0]["details"] = json!({});
+    assert_eq!(
+        request("inspect", page("2025-03-04"), books)["bookId"],
+        Value::Null
+    );
 }
 
 #[test]

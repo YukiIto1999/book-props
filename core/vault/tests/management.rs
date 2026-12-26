@@ -127,6 +127,31 @@ fn archiving_keeps_an_earlier_time_and_restoring_clears_it() {
 }
 
 #[test]
+fn restoring_one_edition_depends_only_on_that_editions_isbns() {
+    let mut books = shelf();
+    books[0]["editions"] = json!([
+        edition("first", "9780306406157"),
+        edition("second", "9780262033848")
+    ]);
+    for edition in books[0]["editions"].as_array_mut().expect("editions") {
+        edition["archivedAt"] = json!("2026-01-01T00:00:00Z");
+    }
+    books[1]["editions"] = json!([edition("taken", "9780306406157")]);
+    let restore = |id: &str| {
+        plan(
+            json!({"action": "restore", "bookId": "source", "editionId": id}),
+            &books,
+        )
+    };
+    assert_eq!(restore("first"), conflict());
+    assert_eq!(
+        restore("second"),
+        json!({"kind": "write", "step": {"kind": "setArchivedAt", "editionId": "second",
+            "before": "2026-01-01T00:00:00Z"}})
+    );
+}
+
+#[test]
 fn edition_edits_cannot_make_an_owned_edition_wanted() {
     let books = shelf();
     let mut new = edition("new", "9780262033848");
@@ -148,6 +173,45 @@ fn edition_edits_cannot_make_an_owned_edition_wanted() {
         ),
         conflict()
     );
+}
+
+#[test]
+fn an_edition_becomes_wanted_only_when_neither_it_nor_its_book_already_is() {
+    let kept = |owned: bool, wanted: bool| {
+        let mut value = edition("first", "9780306406157");
+        value["owned"] = json!(owned);
+        value["wanted"] = json!(wanted);
+        value
+    };
+    for (book_wanted, before, after, written) in [
+        (false, kept(false, false), kept(false, true), true),
+        (false, kept(true, false), kept(false, true), false),
+        (true, kept(false, false), kept(false, true), false),
+        (true, kept(false, true), kept(false, true), true),
+        (true, kept(false, false), kept(true, false), true),
+    ] {
+        let mut after = after;
+        after["label"] = json!("新装版");
+        let mut books = shelf();
+        books[0]["wanted"] = json!(book_wanted);
+        books[0]["editions"] = json!([before]);
+        let command = json!({"action": "editEdition", "bookId": "source",
+            "baseline": before, "value": after});
+        let planned = plan(command, &books);
+        assert_eq!(planned != conflict(), written, "{book_wanted} {after}");
+        // The latest note answers the same, except that what the shelf read as owned is settled.
+        if before["owned"] == json!(false) {
+            let step = json!({"kind": "editEdition", "baseline": before, "edition": after});
+            assert_eq!(allows(&books[0], &step), written, "{book_wanted} {after}");
+        }
+        let mut open = shelf()[1].clone();
+        open["wanted"] = json!(book_wanted);
+        let add = json!({"kind": "addEdition", "edition": after});
+        assert_eq!(
+            allows(&open, &add),
+            !(book_wanted && after["wanted"] == json!(true))
+        );
+    }
 }
 
 #[test]
@@ -201,6 +265,37 @@ fn an_added_or_edited_edition_never_shares_an_isbn_with_another_edition() {
         &shared,
     );
     assert_eq!(clash, conflict());
+}
+
+#[test]
+fn an_edition_cannot_hold_the_isbn_it_cites_as_its_predecessor() {
+    let books = shelf();
+    let mut value = edition("new", "9780262033848");
+    value["predecessors"] = json!([{"isbn": "9780262033848", "previous": "9780201633610"}]);
+    let add = |value: &Value| {
+        plan(
+            json!({"action": "addEdition", "bookId": "destination", "value": value}),
+            &books,
+        )
+    };
+    assert_eq!(add(&value)["step"]["kind"], "addEdition");
+    value["isbns"] = json!(["9780262033848", "9780201633610"]);
+    assert_eq!(add(&value), conflict());
+}
+
+#[test]
+fn a_cited_isbn_can_only_be_added_to_the_book_that_cites_it() {
+    let mut books = shelf();
+    books[0]["editions"][0]["predecessors"] =
+        json!([{"isbn": "9780306406157", "previous": "9780262033848"}]);
+    let add = |book: &str| {
+        plan(
+            json!({"action": "addEdition", "bookId": book, "value": edition("new", "9780262033848")}),
+            &books,
+        )
+    };
+    assert_eq!(add("source")["step"]["kind"], "addEdition");
+    assert_eq!(add("destination"), conflict());
 }
 
 #[test]
@@ -548,6 +643,14 @@ fn a_recorded_move_continues_from_the_source_or_from_its_backup() {
     let mut archived = source.clone();
     archived["editions"][0]["archivedAt"] = json!(STAMP);
     assert_eq!(resume(&books, &source, &archived)["kind"], "pending");
+    for held in [
+        edition("other", "9780306406157"),
+        edition("first", "9780262033848"),
+    ] {
+        let third = book("third", json!([held]));
+        let books = [source.clone(), shelf()[1].clone(), third];
+        assert_eq!(resume(&books, &source, &source)["kind"], "pending");
+    }
 }
 
 #[test]
@@ -772,6 +875,9 @@ fn stored_isbns_must_already_be_canonical_isbn13_without_duplicates() {
     assert!(stored(&[]));
     assert!(!stored(&["9780306406157", "9780306406157"]));
     assert!(!stored(&["9780306406158"]));
+    // The check digit fits, but the prefix is no book's or a symbol is no digit.
+    assert!(!stored(&["9770306406158"]));
+    assert!(!stored(&["978030640X155"]));
     assert!(!stored(&["978-0306406157"]));
     assert!(!stored(&["0306406152"]));
     assert!(!stored(&[" 9780306406157"]));

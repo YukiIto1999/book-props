@@ -84,10 +84,11 @@ export function workReferences(
   };
 }
 
-// Restricted in-store numbers (prefix 2) and Japan's second book barcode (191 or 192, price and
-// classification) are shared by many products, so neither names an edition. The Vault agrees.
+// Restricted in-store numbers (prefix 2, and 02 or 04 in 13 digits) and Japan's second book barcode
+// (191 or 192, price and classification) name no edition. The Vault still accepts 02 and 04, which
+// notes may already hold from before pages stopped offering them.
 function isEditionGtin(digits: string): boolean {
-  return !digits.startsWith("2") && !(digits.length === 13 && /^19[12]/.test(digits));
+  return !digits.startsWith("2") && !(digits.length === 13 && /^(?:0[24]|19[12])/.test(digits));
 }
 
 function normalized(label: string): string {

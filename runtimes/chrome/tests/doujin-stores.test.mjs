@@ -69,6 +69,10 @@ void test("駿河屋's ISBN comes from the page's own product, and its own stock
   });
   assert.equal(own.publicationCode(), true);
   assert.deepEqual(surugayaCodes(page, "ZHORO97787").collected(), { isbns: [] });
+  // The store numbers some self-published books itself, under a prefix no publisher is given.
+  assert.deepEqual(surugayaCodes(scripts(product("1", "0400310841933")), "1").collected(), {
+    isbns: [],
+  });
   // A magazine's JAN is no ISBN.
   assert.deepEqual(surugayaCodes(scripts(product("1", "4910000000008")), "1").collected(), {
     isbns: [],

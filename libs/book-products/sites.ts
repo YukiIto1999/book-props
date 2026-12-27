@@ -1,9 +1,11 @@
 import { amazon } from "./amazon.ts";
 import { bookoff } from "./bookoff.ts";
 import { booth } from "./booth.ts";
+import { bookwalker } from "./bookwalker.ts";
 import { kinokuniya } from "./kinokuniya.ts";
 import { kosho } from "./kosho.ts";
 import { melonbooks } from "./melonbooks.ts";
+import { netoff } from "./netoff.ts";
 import type { PageReading } from "./page-text.ts";
 import { rakuten } from "./rakuten.ts";
 import { productOf, type Store } from "./store.ts";
@@ -17,7 +19,9 @@ const stores = [
   ["rakuten", rakuten],
   ["valuebooks", valuebooks],
   ["bookoff", bookoff],
+  ["netoff", netoff],
   ["kinokuniya", kinokuniya],
+  ["bookwalker", bookwalker],
   ["surugaya", surugaya],
   ["kosho", kosho],
   ["booth", booth],

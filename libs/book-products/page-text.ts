@@ -34,7 +34,7 @@ export function labelledRows(doc: Document, selector: string): [label: string, c
   for (const label of doc.querySelectorAll(selector)) {
     const name = clean(label.textContent);
     const value = label.nextElementSibling;
-    if (name && value?.localName === "td") rows.push([name, value]);
+    if (name && value && /^(?:td|dd)$/.test(value.localName)) rows.push([name, value]);
   }
   return rows;
 }
@@ -127,10 +127,10 @@ const presentationNote = new RegExp(
 );
 const presentationOnly = new RegExp(`^(?:${presentation})$`, "u");
 
-// What a shop of self-published books writes about the sale rather than the work, as `メロン限定特典付`,
-// `再販版` or `C109新刊・予約`. A set, as `新刊セット`, is another product, so its note stays.
+// What a shop writes about the sale rather than the work, as `メロン限定特典付`, `電子特典付き`, `再販版`
+// or `C109新刊・予約`. A set, as `新刊セット`, is another product, so its note stays.
 const saleNote =
-  /^(?:(?:[^\s【】]{1,12}限定)?特典(?:付き?|つき|あり)?|(?:再販|重版)(?:版|分)?|(?:C\d{2,3}|コミケ\d{2,3})?(?:新刊|既刊)|予約(?:受付中|商品)?)$/iu;
+  /^(?:(?:[^\s【】]{1,12}限定|電子(?:書籍)?版?)?特典(?:付き?|つき|あり)?|(?:再販|重版)(?:版|分)?|(?:C\d{2,3}|コミケ\d{2,3})?(?:新刊|既刊)|予約(?:受付中|商品)?)$/iu;
 
 /** The title without the `【】` notes at either end that speak only of the sale; whole when nothing else is left. */
 export function withoutSaleNotes(title: string): string {

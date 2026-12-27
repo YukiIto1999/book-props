@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { boothBook, boothTitle, shopName } from "../../../libs/book-products/booth.ts";
+import { bookwalkerCredit } from "../../../libs/book-products/bookwalker.ts";
 import { splitEdition } from "../../../libs/book-products/kinokuniya.ts";
 import { melonbooksTitle } from "../../../libs/book-products/melonbooks.ts";
+import { netoffIsbn, netoffTitle } from "../../../libs/book-products/netoff.ts";
 import { names, withoutSaleNotes } from "../../../libs/book-products/page-text.ts";
 import {
   surugayaBook,
@@ -60,6 +62,10 @@ void test("notes about the sale leave a title, but a set, a system or a volume s
     ["冬の国【特典付】下", "冬の国【特典付】下"],
     ["【特典】", "【特典】"],
     ["【】冬の国", "【】冬の国"],
+    ["冬の国１【電子特典付き】", "冬の国１"],
+    ["【電子版限定特典付き】冬の国1", "冬の国1"],
+    ["冬の国1【電子版描き下ろし漫画付き】", "冬の国1【電子版描き下ろし漫画付き】"],
+    ["【合本版】冬の国", "【合本版】冬の国"],
   ]) {
     assert.equal(withoutSaleNotes(heading), title);
   }
@@ -145,6 +151,43 @@ void test("駿河屋's own notes leave the title, but words the details do not r
     ["夏目漱石", ["夏目漱石"], "夏目漱石"],
   ]) {
     assert.equal(surugayaTitle(heading, stated), title);
+  }
+});
+
+void test("ネットオフ's heading loses the size, and only a closing edition is an edition", () => {
+  for (const [heading, size, stated] of [
+    ["段ボール入門＜第8改訂版＞/単行本", "単行本", ["段ボール入門", "第8改訂版"]],
+    ["冬の国 大活字本＜1＞/文庫", "文庫", ["冬の国 大活字本 1"]],
+    ["冬の国 ＜全13巻セット＞", "新書版", ["冬の国 全13巻セット"]],
+    ["光/影", "単行本", ["光/影"]],
+    ["＜冬の国＞", undefined, ["＜冬の国＞"]],
+  ]) {
+    assert.deepEqual(netoffTitle(heading, size), stated);
+  }
+});
+
+void test("ネットオフ's ISBN-13s get back the 978 the store leaves off", () => {
+  for (const [written, isbn] of [
+    ["4754732899", "9784754732899"],
+    ["9784396792183", "9784396792183"],
+    ["4101010013", "4101010013"],
+    ["410101001X", "410101001X"],
+    [undefined, undefined],
+  ]) {
+    assert.equal(netoffIsbn(written), isbn);
+  }
+});
+
+void test("BOOK☆WALKER's credits keep the roles the Vault knows and drop the others", () => {
+  for (const [credit, expected] of [
+    ["川原礫(原作)", "川原礫(原作)"],
+    ["春園ショウ(イラスト・漫画)", "春園ショウ(イラスト・漫画)"],
+    ["磁石(口絵・本文イラスト)", "磁石(イラスト)"],
+    ["みっつばー(その他)", "みっつばー"],
+    ["abec(キャラクターデザイン)", "abec"],
+    ["編集部", "編集部"],
+  ]) {
+    assert.equal(bookwalkerCredit(credit), expected);
   }
 });
 

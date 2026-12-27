@@ -86,7 +86,7 @@ The interface is in Japanese, and the plugin works with Japanese sources: the Na
 
 Book Props keeps one Markdown note per book in your vault, with its editions, the copies you own, whether you want it, and your reading status. Look up bibliographic data by ISBN or title in the National Diet Library Search, or from a supported bookstore product page. Browse and filter your shelf, align titles, authors, and publishers with the National Diet Library records, and create an Obsidian Bases file that lists your books by cover, author, publisher, wish, and reading status.
 
-The companion extension for Chrome and other Chromium-based browsers shows on Amazon.co.jp, Rakuten Books, VALUE BOOKS, BOOKOFF Online, Kinokuniya, Suruga-ya, Nihon no Furuhon-ya, BOOTH, Toranoana, and Melonbooks product pages whether you already own the book or want it, and records purchases and wishes in your vault.
+The companion extension for Chrome and other Chromium-based browsers shows on Amazon.co.jp, Rakuten Books, VALUE BOOKS, BOOKOFF Online, NETOFF, Kinokuniya, BOOK☆WALKER, Suruga-ya, Nihon no Furuhon-ya, BOOTH, Toranoana, and Melonbooks product pages whether you already own the book or want it, and records purchases and wishes in your vault.
 
 Desktop only (Windows and Linux).
 ```
@@ -128,7 +128,7 @@ Release の `book-props-chrome-<版>.zip` をアップロードする。直下�
 ```text
 書店の商品ページで、Obsidian の蔵書と照らして、持っている版と欲しい版を確認できます。例えば、初版を持っていて第2版が欲しいとき、第2版のページには「欲しい」と「別版所持」が別々の行に出ます。
 
-・対応サイト：Amazon.co.jp、楽天ブックス、バリューブックス、BOOKOFF オンライン、紀伊國屋書店、駿河屋、日本の古本屋、BOOTH、とらのあな、メロンブックス
+・対応サイト：Amazon.co.jp、楽天ブックス、バリューブックス、BOOKOFF オンライン、ネットオフ、紀伊國屋書店、BOOK☆WALKER、駿河屋、日本の古本屋、BOOTH、とらのあな、メロンブックス
 ・ポップアップから、購入や購入希望を Obsidian の Vault に記録できます
 ・Obsidian で本のノートや登録画面を開けます
 ・商品ページの右クリックメニューから、所持と購入希望を確かめ直せます
@@ -156,7 +156,7 @@ Book Props は、Obsidian や各書店が提供・承認したものではあり
 | 単一用途の説明           | 対応する書店の商品ページで、利用者の Obsidian Vault にある蔵書の記録と照らして、版ごとの所持と購入希望を表示し、利用者が選んだときに記録する。 |
 | `storage` の理由         | データの扱いへの利用者の同意の記録（同意した説明の版と日時）、選んだ接続用フォルダの情報、結果をまだ確認できていない購入の記録、Obsidian との期限付きセッション、この拡張の識別子を、拡張専用の保存領域に置くため。                                                                                                                                                                                                                          |
 | `contextMenus` の理由    | 商品ページの右クリックメニューから、所持と購入希望を確かめ直すため。                                                                                                                                                                                                                                                                                                                                                                         |
-| ホストへのアクセスの理由 | 利用者が拡張の設定画面で同意した後に、対応する10店の書店の商品ページから、ページのアドレスと、書名、著者、ISBN などの書誌を読み取るため。Amazon.co.jp とバリューブックスは商品ページのアドレスの形が一つに決まらず、Amazon はページを読み込み直さずに別の商品へ移るため、サイト全体で読み込み、アドレスが商品ページの形のときだけ読み取る。ほかのサイトでは動かない。                                                                        |
+| ホストへのアクセスの理由 | 利用者が拡張の設定画面で同意した後に、対応する12店の書店の商品ページから、ページのアドレスと、書名、著者、ISBN などの書誌を読み取るため。Amazon.co.jp とバリューブックスは商品ページのアドレスの形が一つに決まらず、Amazon はページを読み込み直さずに別の商品へ移るため、サイト全体で読み込み、アドレスが商品ページの形のときだけ読み取る。ほかのサイトでは動かない。                                                                        |
 | リモートコード           | 使用していない。WebAssembly はパッケージに同梱している。                                                                                                                                                                                                                                                                                                                                                                                     |
 | 収集するデータ           | 「ウェブサイトのコンテンツ」（商品ページの書誌）と「ウェブ履歴」（ページのアドレス）。書誌は同じパソコンの Obsidian にだけ送り、開発者には送らない。ページのアドレスは対応ページかの判定に拡張の中で使うだけで、拡張の外へは送らない。端末の中だけで扱うデータも開示の対象になり、URL も利用者データに含まれるため（[User Data FAQ](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq) の 3 と 4）、両方を申告する。 |
 | 開示への同意             | 第三者への販売、目的外の利用、信用評価への利用をしないことに同意する。                                                                                                                                                                                                                                                                                                                                                                       |
@@ -225,7 +225,7 @@ Test:
 4. Open https://books.rakuten.co.jp/rb/11753651/ . The toolbar popup shows 未所持 (not owned). Record the book as owned or wanted from the popup; a note is created in the book folder and the popup updates.
 
 Why the extension reads these sites:
-The content script runs only on Amazon.co.jp, Rakuten Books, VALUE BOOKS, BOOKOFF Online, Kinokuniya, Suruga-ya, Nihon no Furuhon-ya, BOOTH, Toranoana and Melonbooks. On product pages it reads the book's identifiers (title, authors, ISBN/JAN, ASIN, edition, publisher) to compare them with the user's Obsidian vault, and sends them only to the plugin on the same PC through the local connection folder. storage keeps settings and pairing state; contextMenus adds a right-click item to re-check ownership on product pages.
+The content script runs only on Amazon.co.jp, Rakuten Books, VALUE BOOKS, BOOKOFF Online, NETOFF, Kinokuniya, BOOK☆WALKER, Suruga-ya, Nihon no Furuhon-ya, BOOTH, Toranoana and Melonbooks. On product pages it reads the book's identifiers (title, authors, ISBN/JAN, ASIN, edition, publisher) to compare them with the user's Obsidian vault, and sends them only to the plugin on the same PC through the local connection folder. storage keeps settings and pairing state; contextMenus adds a right-click item to re-check ownership on product pages.
 ```
 
 ## 画像

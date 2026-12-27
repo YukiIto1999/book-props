@@ -86,7 +86,7 @@ The interface is in Japanese, and the plugin works with Japanese sources: the Na
 
 Book Props keeps one Markdown note per book in your vault, with its editions, the copies you own, whether you want it, and your reading status. Look up bibliographic data by ISBN or title in the National Diet Library Search, or from a supported bookstore product page. Browse and filter your shelf, align titles, authors, and publishers with the National Diet Library records, and create an Obsidian Bases file that lists your books by cover, author, publisher, wish, and reading status.
 
-The companion extension for Chrome and other Chromium-based browsers shows on Amazon.co.jp, Rakuten Books, VALUE BOOKS, BOOKOFF Online, NETOFF, Kinokuniya, BOOK☆WALKER, Suruga-ya, Nihon no Furuhon-ya, BOOTH, Toranoana, and Melonbooks product pages whether you already own the book or want it, and records purchases and wishes in your vault.
+The companion extension for Chrome and other Chromium-based browsers shows on the product pages of 12 Japanese bookstores, such as Amazon.co.jp, Rakuten Books, and Kinokuniya, whether you already own the book or want it, and records purchases and wishes in your vault. The README lists every supported store.
 
 Desktop only (Windows and Linux).
 ```
@@ -128,7 +128,7 @@ Release の `book-props-chrome-<版>.zip` をアップロードする。直下�
 ```text
 書店の商品ページで、Obsidian の蔵書と照らして、持っている版と欲しい版を確認できます。例えば、初版を持っていて第2版が欲しいとき、第2版のページには「欲しい」と「別版所持」が別々の行に出ます。
 
-・対応サイト：Amazon.co.jp、楽天ブックス、バリューブックス、BOOKOFF オンライン、ネットオフ、紀伊國屋書店、BOOK☆WALKER、駿河屋、日本の古本屋、BOOTH、とらのあな、メロンブックス
+・対応サイト：Amazon.co.jp、楽天ブックス、紀伊國屋書店など、日本の書店12店（一覧：https://github.com/YukiIto1999/book-props/blob/main/PRIVACY.md ）
 ・ポップアップから、購入や購入希望を Obsidian の Vault に記録できます
 ・Obsidian で本のノートや登録画面を開けます
 ・商品ページの右クリックメニューから、所持と購入希望を確かめ直せます
@@ -136,7 +136,7 @@ Release の `book-props-chrome-<版>.zip` をアップロードする。直下�
 使うには、同じパソコンのデスクトップ版 Obsidian に Book Props プラグインを入れ、プラグインの設定で「接続を始める」を押してから、この拡張の接続設定で Obsidian が作った接続用フォルダを選びます。
 
 【データの扱い】
-・読み取るページ：上のサイトの商品ページだけです。ほかのページ、閲覧履歴、フォームの入力、サイトのアカウント情報は読み取りません。
+・読み取るページ：対応する12店の商品ページだけです。ほかのページ、閲覧履歴、フォームの入力、サイトのアカウント情報は読み取りません。
 ・読み取る内容：商品の分類や説明から、書籍かどうかや追加収録の有無を確かめます。書名、著者、ISBN、JAN・EAN、Amazon の ASIN、雑誌コード、旧書籍コード、版の表記、出版社、発行日、表紙画像のアドレスを読み取ります。ページのアドレスは対応ページの判定と ASIN の取得に使います。アドレス自体や商品の説明文は送りません。ページが同じ本の別の商品（別の形式など）を示していれば、その ISBN、JAN・EAN、ASIN も読み取ります。これらは本と版を照合するために使い、その本の番号としては保存しません。
 ・送り先：書誌は、同じパソコンで動く Obsidian の Book Props プラグインにだけ、パソコンの中で完結する接続で送ります。購入を記録するときは、二重に記録しないための識別子も一緒に送ります。登録後、プラグインは書誌を補うため ISBN を国立国会図書館サーチに、旧版の照会を有効にした場合は版元ドットコムにも送ります。照合だけではどちらにも送りません。開発者への送信や広告はありません。
 ・使い道：どの版を持っているか、どの版が欲しいかを表示するためと、ポップアップで選んだときに購入や購入希望を Vault に記録するためです。
@@ -144,6 +144,8 @@ Release の `book-props-chrome-<版>.zip` をアップロードする。直下�
 
 Book Props は、Obsidian や各書店が提供・承認したものではありません。
 ```
+
+対応サイトの名前は 5 個までにし、全店の一覧はリンクで示す（[Keyword spam](https://developer.chrome.com/docs/webstore/program-policies/spam-faq#keyword-spam)）。0.18.0 の申請では、12 店の名前を並べた説明文が「過剰なキーワード」として送信の直後に自動で拒否された。
 
 最後の一文は、他社が提供・承認したように見せないための記載である（[Impersonation](https://developer.chrome.com/docs/webstore/program-policies/impersonation-and-intellectual-property)）。
 
@@ -209,7 +211,7 @@ Chrome Web Store と同じパッケージと文面を使う。Edge では Chrome
 
 名前と短い説明はパッケージの `manifest.json` と `_locales/ja/messages.json` から入り、Partner Center では変えられない。`default_locale` が `ja` なので、掲載の言語は日本語になる。0.17.0 までは `default_locale` がなく、掲載の言語が English (United States) だけだったため、その欄に日本語の説明文を入れていた。0.17.1 のパッケージに差し替えると、Store listings の言語は Japanese だけになり、説明、ロゴ、スクリーンショット、プロモーション タイルが空の状態から入れ直しになる（2026-12-25 に確認）。
 
-0.14.3 を 2026-12-04 に申請した。審査は 7 営業日ほどかかる。Store ID は `0RDCKGGKDVKH`、Edge での拡張 ID は `cdlonibcchipnjamcpjpipacapdimjmb`。0.17.1 は 2026-12-26 に日本語の掲載情報で申請した。
+0.14.3 を 2026-12-04 に申請した。審査は 7 営業日ほどかかる。Store ID は `0RDCKGGKDVKH`、Edge での拡張 ID は `cdlonibcchipnjamcpjpipacapdimjmb`。0.17.1 は 2026-12-26 に日本語の掲載情報で申請し、翌日には公開されていた。0.18.0 は 2026-12-27 に申請した。
 
 認定の担当者への説明は、申請のたびに入れ直す（前回の文は残らない）。「Does a tester need credentials…」は Yes にして、次を入れる。
 

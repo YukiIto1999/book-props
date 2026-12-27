@@ -1,6 +1,13 @@
 import { describesBook } from "./evidence.ts";
 import { jsonLdSelector, productEntry } from "./json-ld.ts";
-import { clean, httpsImage, optionalField, titleStatement, type PageReading } from "./page-text.ts";
+import {
+  clean,
+  httpsImage,
+  optionalField,
+  titleStatement,
+  withoutSaleNotes,
+  type PageReading,
+} from "./page-text.ts";
 import { pathSearch, type Store } from "./store.ts";
 
 // BOOTH's category numbers. The page draws the category's name later, by script.
@@ -43,9 +50,9 @@ export function boothBook(category: string | null, title: string, description: s
   );
 }
 
-/** The work's title without a closing note of what kind of book it is, as in `（TRPGルールブック）`. */
+/** The work's title without sale notes or a closing note of the kind of book, as in `（TRPGルールブック）`. */
 export function boothTitle(name: string): string {
-  return name.replace(
+  return withoutSaleNotes(name).replace(
     /(?<=\S)\s*[（(【](?:TRPG\s*)?(?:(?:基本|拡張)?ルールブック|サプリメント|リプレイ|シナリオ(?:集)?|同人誌)[）)】]$/u,
     "",
   );

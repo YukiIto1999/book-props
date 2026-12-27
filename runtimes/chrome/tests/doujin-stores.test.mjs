@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { boothBook, boothTitle, shopName } from "../../../libs/book-products/booth.ts";
 import { splitEdition } from "../../../libs/book-products/kinokuniya.ts";
+import { melonbooksTitle } from "../../../libs/book-products/melonbooks.ts";
+import { names, withoutSaleNotes } from "../../../libs/book-products/page-text.ts";
 import {
   surugayaBook,
   surugayaCodes,
@@ -42,6 +44,34 @@ void test("only a closing note of the kind of book leaves a BOOTH title", () => 
   for (const title of ["灰色城綺譚（完全版）", "灰色城綺譚 ルールブック", "（ルールブック）"]) {
     assert.equal(boothTitle(title), title);
   }
+});
+
+void test("notes about the sale leave a title, but a set, a system or a volume stays", () => {
+  for (const [heading, title] of [
+    ["言音世界【特典付】", "言音世界"],
+    ["浮雲 参【メロン限定特典付き】", "浮雲 参"],
+    ["冬の国-総集編-【再販版】", "冬の国-総集編-"],
+    ["【C109新刊・予約】冬の国【特典付】", "冬の国"],
+    ["【新刊セット】冬の国 総集編", "【新刊セット】冬の国 総集編"],
+    ["【CoC7th】冬の国", "【CoC7th】冬の国"],
+    ["冬の国【下】", "冬の国【下】"],
+    ["冬の国【特典付】下", "冬の国【特典付】下"],
+    ["【特典】", "【特典】"],
+    ["【】冬の国", "【】冬の国"],
+  ]) {
+    assert.equal(withoutSaleNotes(heading), title);
+  }
+  assert.equal(boothTitle("【新刊】灰色城綺譚（TRPGルールブック）"), "灰色城綺譚");
+  assert.equal(melonbooksTitle("【小説】冬の国【特典付】"), "冬の国");
+  assert.equal(melonbooksTitle("【小説】"), "【小説】");
+});
+
+void test("the others a store leaves out of a list are no name", () => {
+  assert.deepEqual(names(["もっちー/他", "他", "ほか", "すきま書房/すきま", "其他"]), [
+    "もっちー",
+    "すきま書房/すきま",
+    "其他",
+  ]);
 });
 
 void test("駿河屋's departments decide what is a book, and 卓上ゲーム only by its title", () => {

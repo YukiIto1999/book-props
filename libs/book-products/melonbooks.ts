@@ -7,9 +7,15 @@ import {
   optionalField,
   sharedImage,
   titleStatement,
+  withoutSaleNotes,
   type PageReading,
 } from "./page-text.ts";
 import { querySearch, type Store } from "./store.ts";
+
+/** The work's title without the store's sale notes and the `【小説】` it puts before a novel's title. */
+export function melonbooksTitle(heading: string): string {
+  return withoutSaleNotes(heading).replace(/^【小説】\s*(?=\S)/u, "");
+}
 
 function extract(doc: Document, page: URL): PageReading | undefined {
   const title = clean(doc.querySelector(".item-page h1.page-header")?.textContent);
@@ -21,7 +27,12 @@ function extract(doc: Document, page: URL): PageReading | undefined {
   const rows = labelledCells(doc, ".item-detail tr > th");
   const publisher = linkedNames(rows.get("サークル名") ?? rows.get("出版社"))[0];
   return {
-    heading: titleStatement(title, undefined, [], linkedNames(rows.get("レーベル"))),
+    heading: titleStatement(
+      melonbooksTitle(title),
+      undefined,
+      [],
+      linkedNames(rows.get("レーベル")),
+    ),
     authors: names(linkedNames(rows.get("作家名"))),
     isbns: [],
     ...optionalField("publisher", clean(publisher?.replace(/\(作品数:\d+\)$/u, ""))),

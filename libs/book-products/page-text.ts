@@ -75,11 +75,11 @@ function personName(item: unknown): string | undefined {
 
 export function names(source: unknown): string[] {
   return (Array.isArray(source) ? source : [source]).flatMap((item: unknown) => {
-    const name = clean(personName(item))?.replace(
-      /\s*(?:\((?:著|著者|Author)\)|（(?:著|著者)）| 著)$/u,
-      "",
-    );
-    return name ? [name] : [];
+    const name = clean(personName(item))
+      ?.replace(/\s*(?:\((?:著|著者|Author)\)|（(?:著|著者)）| 著)$/u, "")
+      // `山田/他` names 山田 and leaves the others out; a lone `他` names nobody.
+      .replace(/\s*[/／]\s*(?:他|ほか)$/u, "");
+    return name && !/^(?:他|ほか)$/u.test(name) ? [name] : [];
   });
 }
 
@@ -121,6 +121,24 @@ const presentationNote = new RegExp(
   "gu",
 );
 const presentationOnly = new RegExp(`^(?:${presentation})$`, "u");
+
+// What a shop of self-published books writes about the sale rather than the work, as `メロン限定特典付`,
+// `再販版` or `C109新刊・予約`. A set, as `新刊セット`, is another product, so its note stays.
+const saleNote =
+  /^(?:(?:[^\s【】]{1,12}限定)?特典(?:付き?|つき|あり)?|(?:再販|重版)(?:版|分)?|(?:C\d{2,3}|コミケ\d{2,3})?(?:新刊|既刊)|予約(?:受付中|商品)?)$/iu;
+
+/** The title without the `【】` notes at either end that speak only of the sale; whole when nothing else is left. */
+export function withoutSaleNotes(title: string): string {
+  const stripped = title.replace(/^\s*【([^【】]*)】|【([^【】]*)】\s*$/gu, (note, start, end) =>
+    String(start ?? end)
+      .normalize("NFKC")
+      .split(/[・/&+\s]+/u)
+      .every((part) => saleNote.test(part))
+      ? ""
+      : note,
+  );
+  return clean(stripped) ?? title;
+}
 
 type PageEdition = { title: string; label?: string };
 /** A recognized book: what its page states, with the title and label the reader reconciled. */

@@ -7,8 +7,10 @@ import { names, withoutSaleNotes } from "../../../libs/book-products/page-text.t
 import {
   surugayaBook,
   surugayaCodes,
+  surugayaCredits,
   surugayaTitle,
 } from "../../../libs/book-products/surugaya.ts";
+import { toranoanaCredits } from "../../../libs/book-products/toranoana.ts";
 
 void test("BOOTH's mixed categories count as books only when the product says it is one", () => {
   const trpg = "204";
@@ -108,6 +110,30 @@ void test("駿河屋's ISBN comes from the page's own product, and its own stock
     isbns: [],
     identifiers: [{ kind: "ean", value: "4910000000008" }],
   });
+});
+
+void test("とらのあな's one credit line of a trade book names each person with the role", () => {
+  for (const [line, credits] of [
+    ["今泉忠明/監修 田草川史彦/監修", ["今泉忠明/監修", "田草川史彦/監修"]],
+    ["大林 太良/監修 青木 周平/〔ほか〕編", ["大林 太良/監修", "青木 周平/編"]],
+    ["深谷圭助/監修 百人一首研究会", ["深谷圭助/監修", "百人一首研究会"]],
+    ["夏目 漱石", ["夏目 漱石"]],
+  ]) {
+    assert.deepEqual(toranoanaCredits(line), credits);
+  }
+});
+
+void test("every row 駿河屋 repeats for one role names a person, authors before artists", () => {
+  assert.deepEqual(
+    surugayaCredits([
+      ["出版社", "砂上の空論"],
+      ["画", "久瀬まつり"],
+      ["画", "egoやん"],
+      ["著", "島人"],
+      ["カテゴリ", "同人誌"],
+    ]),
+    ["島人", "久瀬まつり", "egoやん"],
+  );
 });
 
 void test("駿河屋's own notes leave the title, but words the details do not repeat stay", () => {

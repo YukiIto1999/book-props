@@ -28,15 +28,20 @@ export function direct(element: Element | null): string | undefined {
   );
 }
 
-/** The cell beside each label `selector` finds in a detail table, by the label's text. */
-export function labelledCells(doc: Document, selector: string): ReadonlyMap<string, Element> {
-  const cells = new Map<string, Element>();
+/** Each label `selector` finds in a detail table with the cell beside it, in the page's order. */
+export function labelledRows(doc: Document, selector: string): [label: string, cell: Element][] {
+  const rows: [string, Element][] = [];
   for (const label of doc.querySelectorAll(selector)) {
     const name = clean(label.textContent);
     const value = label.nextElementSibling;
-    if (name && value?.localName === "td") cells.set(name, value);
+    if (name && value?.localName === "td") rows.push([name, value]);
   }
-  return cells;
+  return rows;
+}
+
+/** The cell beside each label, for a table that writes each label once. */
+export function labelledCells(doc: Document, selector: string): ReadonlyMap<string, Element> {
+  return new Map(labelledRows(doc, selector));
 }
 
 /** The names detail cells link, each once and without their buttons; a cell's own text when it links none. */

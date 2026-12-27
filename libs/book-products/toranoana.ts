@@ -7,9 +7,17 @@ import {
   optionalField,
   sharedImage,
   titleStatement,
+  withoutSaleNotes,
   type PageReading,
 } from "./page-text.ts";
 import { querySearch, type Store } from "./store.ts";
+
+/** Each person of a trade book's one credit line, as in `大林太良/監修 青木周平/〔ほか〕編`, with the role. */
+export function toranoanaCredits(line: string): string[] {
+  return line
+    .split(/(?<=[/／]\S+)\s+/u)
+    .map((credit) => credit.replace(/(?<=[/／])(?:〔ほか〕|ほか)(?=\S)/u, ""));
+}
 
 function extract(doc: Document, page: URL): PageReading | undefined {
   const title = clean(doc.querySelector(".product-detail-desc-title")?.textContent);
@@ -17,16 +25,19 @@ function extract(doc: Document, page: URL): PageReading | undefined {
   const rows = labelledCells(doc, ".product-detail-spec-table tr > td:first-child");
   const row = (...labels: string[]) =>
     labels.map((label) => rows.get(label)).find((value) => value !== undefined);
-  // The store writes the kind before the size, as in `同人誌 - 小説/ 文庫 184p` or `書籍 - コミック/ B6`.
+  // The store writes the kind before the size, as in `同人誌 - 小説/ 文庫 184p` or `ムック - その他/ その他`.
   if (
     !title ||
-    !/^(?:同人誌|書籍)/u.test(clean(row("種別/サイズ", "Type/Size")?.textContent) ?? "")
+    !/^(?:同人誌|書籍|ムック)/u.test(clean(row("種別/サイズ", "Type/Size")?.textContent) ?? "")
   ) {
     return undefined;
   }
   return {
-    heading: titleStatement(title),
-    authors: names(linkedNames(row("作家", "著者", "Creator", "Author"))),
+    heading: titleStatement(withoutSaleNotes(title)),
+    authors: names([
+      ...linkedNames(row("作家", "Creator")),
+      ...linkedNames(row("著者", "Author")).flatMap(toranoanaCredits),
+    ]),
     isbns: [],
     ...optionalField(
       "publisher",

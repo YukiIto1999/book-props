@@ -4,7 +4,7 @@ import {
   clean,
   date,
   direct,
-  labelledCells,
+  labelledRows,
   linkedNames,
   names,
   optionalField,
@@ -54,17 +54,26 @@ export function surugayaTitle(heading: string, stated: readonly string[]): strin
   return parts.join(" / ");
 }
 
+const roles = ["著", "作", "原作", "漫画", "画", "編"];
+
+/** The cells naming the book's people, by role. The store repeats a role's row for each person. */
+export function surugayaCredits<Cell>(rows: readonly (readonly [string, Cell])[]): Cell[] {
+  return roles.flatMap((role) =>
+    rows.filter(([label]) => label === role).map(([, person]) => person),
+  );
+}
+
 function extract(doc: Document, page: URL, id: string): PageReading | undefined {
   const heading = clean(doc.querySelector("#item_title")?.textContent);
   if (!heading) return undefined;
-  const rows = labelledCells(doc, ".tbl_product_info th");
+  const table = labelledRows(doc, ".tbl_product_info th");
+  const rows = new Map(table);
   const categories = [...(rows.get("カテゴリ")?.querySelectorAll("li") ?? [])].flatMap(
     (step) => clean(step.textContent) ?? [],
   );
   const codes = surugayaCodes(doc.querySelectorAll(jsonLdSelector), id);
   if (!codes.publicationCode() && !surugayaBook(categories, heading)) return undefined;
-  const roles = ["著", "作", "原作", "漫画", "画", "編"];
-  const authors = names(linkedNames(...roles.map((role) => rows.get(role))));
+  const authors = names(linkedNames(...surugayaCredits(table)));
   const publisher = linkedNames(rows.get("出版社") ?? rows.get("メーカー"))[0];
   const cover = sharedImage(doc, page.href);
   return {

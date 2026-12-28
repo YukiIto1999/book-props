@@ -7,6 +7,18 @@ use unicode_normalization::UnicodeNormalization;
 use crate::bibliography::{author_keys, supporting, tidy, tidy_title};
 use crate::model::{AuthorRole, Edition, EditionIdentifier, IdentifierKind};
 
+/// The words that end the name of a collection a publisher files books under.
+pub(crate) const COLLECTIONS: &[&str] = &[
+    "文庫",
+    "新書",
+    "選書",
+    "叢書",
+    "双書",
+    "ブックス",
+    "ライブラリー",
+    "ライブラリ",
+];
+
 /// A label or other short text compared without width, case, or spacing differences.
 pub(crate) fn normalized(text: &str) -> String {
     let mut result = String::with_capacity(text.len());

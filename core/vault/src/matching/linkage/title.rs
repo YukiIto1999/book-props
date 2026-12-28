@@ -4,8 +4,8 @@ mod parse;
 mod score;
 
 use super::text::{
-    Format, KINDS, alike, counts, digit_runs, kana_sound, key, latin_sound, length, retargets,
-    roman, spelled, spelled_from, spelling, yearly,
+    Format, KINDS, alike, collection, counts, digit_runs, kana_sound, key, latin_sound, length,
+    retargets, roman, spelled, spelled_from, spelling, yearly,
 };
 use crate::matching::text::similar;
 pub(super) use comparison::{CORE, Overlap, telling};
@@ -690,14 +690,9 @@ impl Title {
             .collect()
     }
 
-    /// Whether the title is the other, or the other followed only by the name of a paperback
-    /// collection and its number, as `設計入門 北文庫 12`.
+    /// Whether the title is the other, or the other followed only by the name of a collection and
+    /// its number, as `設計入門 北文庫 12`.
     pub(super) fn reissues(&self, other: &Self) -> bool {
-        let collection = |name: &str| {
-            ["文庫", "新書", "選書"]
-                .iter()
-                .any(|kind| name.len() > kind.len() && name.contains(kind))
-        };
         if self.volumes != other.volumes
             || incompatible(self, other, numbers(self, other), same_volume(self, other))
             || self
@@ -714,7 +709,8 @@ impl Title {
             return false;
         };
         let mut names = telling(&self.words[end..]);
-        names.next().is_some_and(|name| collection(name)) && names.next().is_none()
+        names.next().is_some_and(|name| collection(name))
+            && names.all(|code| code.ends_with(|c: char| c.is_ascii_digit()))
     }
 
     /// The words a listing puts before and after the whole of the other title.

@@ -464,25 +464,21 @@ fn year_label(label: &str) -> Option<&str> {
 }
 
 /// Another publisher's later release of the only edition, which a year names. A store may add the
-/// name of its paperback collection to the title, and a new commentator to the writers.
+/// name of its collection to the title, and a new commentator to the writers.
 pub(super) fn reissued(product: &Product, book: &Book) -> bool {
     let mut active = book.editions.iter().filter(|e| e.archived_at.is_none());
     let (Some(edition), None) = (active.next(), active.next()) else {
         return false;
     };
     let page = Page::new(product);
+    let label = edition.label.as_deref().map(normalized);
     page.label.as_deref().is_none_or(str::is_empty)
-        && !(product.isbns.is_empty() && product.identifiers.is_empty())
-        && page.date.as_deref().is_some_and(|date| {
-            edition
-                .label
-                .as_deref()
-                .map(normalized)
-                .as_deref()
-                .and_then(year_label)
-                .is_some_and(|year| year < &date[..4])
-        })
-        && imprint(&page.publishers, edition) == Imprint::Different
+        && released_later(
+            &page,
+            product,
+            edition,
+            label.as_deref().and_then(year_label),
+        )
         && matches!(
             authors(
                 &page.writers,
@@ -495,20 +491,59 @@ pub(super) fn reissued(product: &Product, book: &Book) -> bool {
             || super::linkage::reissues_title(product, book))
 }
 
-/// The only book the product [reissues](reissued) under a title that adds a collection name.
-pub(super) fn reissue<'a>(
+/// Whether another publisher released the product in a later year than the one given.
+fn released_later(page: &Page, product: &Product, edition: &Edition, year: Option<&str>) -> bool {
+    !(product.isbns.is_empty() && product.identifiers.is_empty())
+        && page
+            .date
+            .as_deref()
+            .is_some_and(|date| year.is_some_and(|year| year < &date[..4]))
+        && imprint(&page.publishers, edition) == Imprint::Different
+}
+
+/// The only book whose title the product gives with nothing but a collection name added. A new
+/// writer, or a series recorded for the book, which may be another collection, needs another
+/// publisher to have released the product in a later year. This tells the book only: the edition
+/// is compared as if the title had no collection name.
+pub(super) fn collected<'a>(
     books: &'a [Book],
     product: &Product,
     reasons: &mut Vec<R>,
 ) -> Option<&'a Book> {
-    let mut found = books
-        .iter()
-        .filter(|book| book.archived_at.is_none() && reissued(product, book));
-    let book = found.next().filter(|_| found.next().is_none())?;
-    let writers = authors(
-        &writer_keys(&product.authors, &product.roles),
-        &writer_keys(&book.authors, &book.author_roles),
-    );
+    let page = Page::new(product);
+    let mut found = books.iter().filter_map(|book| {
+        if book.archived_at.is_some() || !super::linkage::reissues_title(product, book) {
+            return None;
+        }
+        let writers = authors(
+            &page.writers,
+            &writer_keys(&book.authors, &book.author_roles),
+        );
+        let mut active = book.editions.iter().filter(|e| e.archived_at.is_none());
+        let known = match writers {
+            Agreement::Same if active.clone().all(|e| e.series.is_empty()) => true,
+            Agreement::Same | Agreement::Partial => {
+                reissued(product, book)
+                    || active.next().is_some_and(|edition| {
+                        let details = &edition.details;
+                        let date = details
+                            .published_on
+                            .as_deref()
+                            .or(details.published_month.as_deref());
+                        active.next().is_none()
+                            && released_later(
+                                &page,
+                                product,
+                                edition,
+                                date.and_then(|d| d.get(..4)),
+                            )
+                    })
+            }
+            _ => false,
+        };
+        known.then_some((book, writers))
+    });
+    let (book, writers) = found.next().filter(|_| found.next().is_none())?;
     reasons.extend([
         R::ListingTitle,
         if writers == Agreement::Same {

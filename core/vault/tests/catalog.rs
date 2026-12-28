@@ -6377,8 +6377,14 @@ fn a_reissue_in_a_paperback_collection_is_another_edition_of_the_book() {
             "2023-10-10",
             "unowned",
         ),
-        ("図録 北学芸文庫", &one, "北社", "1970-10-10", "unowned"),
-        ("図録 北学芸文庫", &one, "南社", "2023-10-10", "unowned"),
+        ("図録 北学芸文庫", &two, "北社", "1970-10-10", "unowned"),
+        (
+            "図録 アニメコミックス",
+            &one,
+            "北社",
+            "2023-10-10",
+            "unowned",
+        ),
     ] {
         let mut page = page(title, authors.clone(), publisher, date);
         let found = request("inspect", page.clone(), books.clone());
@@ -6409,6 +6415,10 @@ fn a_listing_with_its_own_name_after_the_maker_and_title_is_another_book() {
         ("北出版 架空RPG ルールブック", "undetermined"),
         ("北出版 架空RPG 日本語版", "undetermined"),
         ("北出版 架空RPG ボードゲーム", "undetermined"),
+        ("北出版 架空RPG 多面体ダイス付き", "undetermined"),
+        ("北出版 架空RPG 完全日本語", "undetermined"),
+        ("北出版 架空RPG 第2刷", "undetermined"),
+        ("北出版 架空RPG 黒い街 日本語版", "unowned"),
         ("北出版 架空RPG HJ1234", "undetermined"),
         ("北出版 架空RPG", "undetermined"),
         ("南出版 架空RPG ブラック・クローム", "undetermined"),
@@ -6441,5 +6451,58 @@ fn a_reference_admits_a_collection_name_after_the_subtitle_of_the_same_volume() 
             "workReferences":[{"kind":"ean","value":"9780306406157"}]});
         let found = request("inspect", page, books.clone());
         assert_eq!(found["bookId"], expected, "{title} {found}");
+    }
+}
+
+#[test]
+fn a_collection_name_after_the_title_leaves_the_edition_to_the_other_facts() {
+    let books = |label: Value, details: Value| {
+        json!([{"id":"work","title":"図録","authors":["山田太郎"],"wanted":false,"editions":[
+            {"id":"old","label":label,"owned":true,"isbns":[],"details":details}]}])
+    };
+    let page = |title: &str, authors: Value, publisher: &str| {
+        json!({"title":title,"authors":authors,"isbns":["9780306406157"],
+            "details":{"publisher":publisher,"publishedOn":"2023-10-10"}})
+    };
+    let one = json!(["山田太郎"]);
+    let dated = json!({"publisher":"南社","publishedOn":"1972-05-01"});
+    for (label, details) in [
+        (json!("1972年版"), json!({"publisher":"南社"})),
+        (Value::Null, dated.clone()),
+        (Value::Null, json!({"publisher":"南社"})),
+    ] {
+        for publisher in ["北社", "南社"] {
+            let books = books(label.clone(), details.clone());
+            let plain = request(
+                "inspect",
+                page("図録", one.clone(), publisher),
+                books.clone(),
+            );
+            for name in [
+                "北学芸文庫",
+                "北新書",
+                "北選書",
+                "北叢書",
+                "北ブックス",
+                "北ライブラリー",
+            ] {
+                for title in [
+                    format!("図録 {name}"),
+                    format!("図録 ({name})"),
+                    format!("図録 {name} 12"),
+                ] {
+                    let page = page(&title, one.clone(), publisher);
+                    let found = request("inspect", page, books.clone());
+                    assert_eq!(found["bookId"], "work", "{title} {publisher} {found}");
+                    assert_eq!(found["ownership"], plain["ownership"], "{title} {found}");
+                }
+            }
+        }
+    }
+    let two = json!(["山田太郎", "佐藤花子"]);
+    for (publisher, expected) in [("北社", json!("work")), ("南社", Value::Null)] {
+        let page = page("図録 北ライブラリー", two.clone(), publisher);
+        let found = request("inspect", page, books(Value::Null, dated.clone()));
+        assert_eq!(found["bookId"], expected, "{publisher} {found}");
     }
 }

@@ -64,9 +64,25 @@ fn stored_title(book: &Book) -> Title {
     )
 }
 
-/// Whether the product has the title of the book, or adds only the name of a paperback collection.
+/// Whether the product has the title of the book, or adds only the name of a collection.
 pub(super) fn reissues_title(product: &Product, book: &Book) -> bool {
-    Title::of(product).reissues(&stored_title(book))
+    let stored = stored_title(book);
+    // A number after the name is the code of the book in the collection, not a volume.
+    if let Some((title, code)) = product.title.trim_end().rsplit_once(char::is_whitespace)
+        && code.ends_with(|c: char| c.is_ascii_digit())
+        && title
+            .split_whitespace()
+            .next_back()
+            .is_some_and(|name| text::collection(&text::key(name)))
+    {
+        return Title::new(
+            title,
+            product.volume.as_deref(),
+            product.part_title.as_deref(),
+        )
+        .reissues(&stored);
+    }
+    Title::of(product).reissues(&stored)
 }
 
 /// The maker of the recorded editions heads the listing and a name of its own follows the title,
@@ -95,11 +111,8 @@ pub(super) fn names_sibling(product: &Product, book: &Book) -> bool {
         })
         && !rest.iter().any(|word| CORE.contains(&word.as_str()))
         && rest.iter().any(|word| {
-            // Latin words may be a model number, and these say only what the goods are.
-            !word.is_ascii()
-                && length(word) >= 3
-                && !word.ends_with('版')
-                && !["ゲーム", "書籍"].iter().any(|kind| word.ends_with(kind))
+            // Latin words may be a model number.
+            !word.is_ascii() && length(word) >= 3 && !text::describes_goods(word)
         })
 }
 

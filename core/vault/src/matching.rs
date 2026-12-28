@@ -627,7 +627,7 @@ fn locate_book<'a>(
     }
     if resolved.is_none()
         && inspect_only
-        && let Some(book) = resolution::reissue(books, product, reasons)
+        && let Some(book) = resolution::collected(books, product, reasons)
     {
         return Ok(Some((book, Route::Direct)));
     }

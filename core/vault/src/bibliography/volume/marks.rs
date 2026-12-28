@@ -1,7 +1,7 @@
 //! Read marks at the top level only. Parentheses around a series, an
 //! edition, or a bonus can themselves contain numbers and parentheses.
 use super::{Mark, SEPARATOR, ambiguous, number};
-use crate::identity::title_edition;
+use crate::identity::{COLLECTIONS, title_edition};
 
 const SERIES_WORDS: &[&str] = &["文庫", "新書", "シリーズ", "ブックス", "叢書"];
 
@@ -15,15 +15,14 @@ fn series(text: &str) -> bool {
 // These endings only identify a separate phrase before a code. Inside a
 // title, words like コミックス say nothing about a following volume.
 fn imprint(word: &str) -> bool {
-    SERIES_WORDS
+    COLLECTIONS
         .iter()
         .chain(&[
+            "シリーズ",
             "コミックス",
             "ノベルス",
             "ノベルズ",
             "ノベル",
-            "双書",
-            "選書",
             "KC",
         ])
         .any(|suffix| word.ends_with(suffix))

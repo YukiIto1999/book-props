@@ -1,5 +1,6 @@
 //! Folding, tokenization and readings shared by titles, credits and publication data.
 use super::forms;
+use crate::identity::COLLECTIONS;
 use book_props_edition::{edition_number, names_revision};
 use unicode_normalization::UnicodeNormalization;
 
@@ -552,6 +553,46 @@ pub(super) fn split_statement(word: &str) -> (&str, Option<&str>) {
         .map(|(at, _)| word.split_at(at))
         .find(|(_, tail)| *tail != "新版" && statement(tail))
         .map_or((word, None), |(head, tail)| (head, Some(tail)))
+}
+
+/// Whether a folded word names a collection a publisher files books under, with or without the
+/// code of the book in it, as `北学芸文庫` or `北ライブラリー123`. `コミックス` is left out: after a
+/// title it may name an adaptation.
+pub(super) fn collection(word: &str) -> bool {
+    COLLECTIONS.iter().any(|kind| {
+        word.rsplit_once(kind).is_some_and(|(name, code)| {
+            !name.is_empty() && (code.is_empty() || code.ends_with(|c: char| c.is_ascii_digit()))
+        })
+    })
+}
+
+/// Whether a folded word of a listing says what the goods are rather than names them: what comes
+/// with them, the language, the printing, the state or the kind.
+pub(super) fn describes_goods(word: &str) -> bool {
+    [
+        "付き",
+        "付",
+        "入り",
+        "入",
+        "同梱",
+        "セット",
+        "語",
+        "語訳",
+        "対応",
+        "版",
+        "刷",
+        "品",
+        "開封",
+        "無料",
+        "ゲーム",
+        "トーク",
+        "書籍",
+        "本",
+        "カバー",
+        "製",
+    ]
+    .iter()
+    .any(|kind| word.ends_with(kind))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

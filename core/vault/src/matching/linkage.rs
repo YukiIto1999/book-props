@@ -15,12 +15,12 @@ use super::text;
 use credits::Credit;
 use listing::Page;
 use publication::{When, labels_conflict, when};
-use text::{folded, format, ordinal, same_statement, spelled};
-use title::{Overlap, Title, TitleSignals};
+use text::{folded, format, length, ordinal, same_statement, spelled};
+use title::{CORE, Overlap, Title, TitleSignals};
 
 use super::{EditionMatch, Evidence, main_heading, unarchived_ids};
 use crate::identity::{is_isbn_key, normalized};
-use crate::model::{Book, Decision, Edition, MatchReason as R, Product};
+use crate::model::{Book, Decision, Edition, IdentifierKind, MatchReason as R, Product};
 use book_props_edition::{distinct_editions, names_revision, same_label};
 
 /// Five-fold validation grouped by heading. Scores below OFFER do not compete;
@@ -45,11 +45,7 @@ impl Title {
 /// explicit references. Credits alone cannot corroborate a format link.
 pub(super) fn supports_reference(product: &Product, book: &Book) -> bool {
     let listing = Title::of(product);
-    let stored = Title::new(
-        &main_heading(&book.title),
-        book.volume.as_deref(),
-        book.part_title.as_deref(),
-    );
+    let stored = stored_title(book);
     listing.supports_reference(&stored)
         && !matches!(
             credits::credit(
@@ -58,6 +54,53 @@ pub(super) fn supports_reference(product: &Product, book: &Book) -> bool {
             ),
             Credit::Conflict
         )
+}
+
+fn stored_title(book: &Book) -> Title {
+    Title::new(
+        &main_heading(&book.title),
+        book.volume.as_deref(),
+        book.part_title.as_deref(),
+    )
+}
+
+/// Whether the product has the title of the book, or adds only the name of a paperback collection.
+pub(super) fn reissues_title(product: &Product, book: &Book) -> bool {
+    Title::of(product).reissues(&stored_title(book))
+}
+
+/// The maker of the recorded editions heads the listing and a name of its own follows the title,
+/// as `北社 架空RPG 黒い街` beside `架空RPG`. Every edition must already have an ASIN of its own:
+/// without one, the listing may be the book under a longer name.
+pub(super) fn names_sibling(product: &Product, book: &Book) -> bool {
+    let listing = Title::of(product);
+    let stored = stored_title(book);
+    let Some((lead, rest)) = listing.around(&stored) else {
+        return false;
+    };
+    let maker = [lead.concat()];
+    let mut active = book
+        .editions
+        .iter()
+        .filter(|edition| edition.archived_at.is_none())
+        .peekable();
+    !maker[0].is_empty()
+        && active.peek().is_some()
+        && active.all(|edition| {
+            imprint(&maker, edition) == Imprint::Same
+                && edition
+                    .identifiers
+                    .iter()
+                    .any(|id| id.kind == IdentifierKind::AmazonAsin)
+        })
+        && !rest.iter().any(|word| CORE.contains(&word.as_str()))
+        && rest.iter().any(|word| {
+            // Latin words may be a model number, and these say only what the goods are.
+            !word.is_ascii()
+                && length(word) >= 3
+                && !word.ends_with('版')
+                && !["ゲーム", "書籍"].iter().any(|kind| word.ends_with(kind))
+        })
 }
 
 /// What the product and one stored book share, field by field.

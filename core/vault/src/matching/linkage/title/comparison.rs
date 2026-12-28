@@ -415,7 +415,16 @@ pub(super) fn incompatible(
                 .key
                 .strip_prefix(other.proper.as_str())
                 .is_some_and(|subtitle| !subtitle.is_empty() && title.part.contains(subtitle));
-        if !title.part.is_empty() && !omission && !named && !cut && !extended {
+        // A store may add the name of a collection to the subtitle of the same volume, as
+        // `選集(上) 街の話 物語ファイル` for `選集 : 街の話 (上)`.
+        let collected = volumes == Some(true)
+            && other.part.is_empty()
+            && !title.part_words.iter().any(|word| accompanies(word))
+            && other.subtitle().is_some_and(|subtitle| {
+                title.part.strip_prefix(subtitle.as_str()).is_some()
+                    && title.unnumbered().starts_with(&other.unnumbered())
+            });
+        if !title.part.is_empty() && !omission && !named && !cut && !extended && !collected {
             return true;
         }
         title.required.iter().any(|need| {

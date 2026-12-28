@@ -6326,3 +6326,120 @@ fn a_publication_confirms_neither_another_editions_title_nor_a_title_ending_alik
         );
     }
 }
+
+#[test]
+fn a_reissue_in_a_paperback_collection_is_another_edition_of_the_book() {
+    let books = json!([{"id":"work","title":"図録","authors":["山田太郎"],"wanted":false,"editions":[
+        {"id":"old","label":"1972年版","owned":true,"isbns":[],"details":{"publisher":"南社"}}]}]);
+    let page = |title: &str, authors: Value, publisher: &str, date: &str| {
+        json!({"title":title,"authors":authors,"isbns":["9780306406157"],
+            "details":{"publisher":publisher,"publishedOn":date}})
+    };
+    let one = json!(["山田 太郎"]);
+    let two = json!(["山田 太郎", "佐藤花子"]);
+    for (title, authors, publisher, date, expected) in [
+        ("図録", &one, "北社", "2023-10-10", "otherEdition"),
+        ("図録", &two, "北社", "2023-10-10", "otherEdition"),
+        (
+            "図録 北学芸文庫",
+            &one,
+            "北社",
+            "2023-10-10",
+            "otherEdition",
+        ),
+        (
+            "図録 (北学芸文庫)",
+            &one,
+            "北社",
+            "2023-10-10",
+            "otherEdition",
+        ),
+        (
+            "図録 （北学芸文庫 ア34-3）",
+            &two,
+            "北社",
+            "2023-10-10",
+            "otherEdition",
+        ),
+        (
+            "図録 続編 北学芸文庫",
+            &one,
+            "北社",
+            "2023-10-10",
+            "unowned",
+        ),
+        ("図録 (発展編)", &one, "北社", "2023-10-10", "unowned"),
+        ("図録 2 北学芸文庫", &one, "北社", "2023-10-10", "unowned"),
+        (
+            "図録 北学芸文庫",
+            &json!(["別人"]),
+            "北社",
+            "2023-10-10",
+            "unowned",
+        ),
+        ("図録 北学芸文庫", &one, "北社", "1970-10-10", "unowned"),
+        ("図録 北学芸文庫", &one, "南社", "2023-10-10", "unowned"),
+    ] {
+        let mut page = page(title, authors.clone(), publisher, date);
+        let found = request("inspect", page.clone(), books.clone());
+        assert_eq!(found["ownership"], expected, "{title} {found}");
+        page["workReferences"] = json!([{"kind":"amazonAsin","value":"B0TESTREF1"}]);
+        let found = request("inspect", page, books.clone());
+        assert_eq!(
+            found["ownership"], expected,
+            "{title} with a reference {found}"
+        );
+    }
+    let found = request("purchase", page("図録", two, "北社", "2023-10-10"), books);
+    assert_eq!(found["decision"]["kind"], "chooseBook");
+}
+
+#[test]
+fn a_listing_with_its_own_name_after_the_maker_and_title_is_another_book() {
+    let books = |identifiers: Value| {
+        json!([{"id":"core","title":"架空RPG","authors":[],"wanted":false,"editions":[
+            {"id":"copy","label":"日本語版","owned":true,"isbns":[],"identifiers":identifiers,
+             "details":{"publisher":"北出版"}}]}])
+    };
+    let known = json!([{"kind":"amazonAsin","value":"B0TESTCORE"}]);
+    let page = |title: &str| json!({"title":title,"identifiers":[{"kind":"amazonAsin","value":"B0TESTNEW1"}]});
+    for (title, expected) in [
+        ("北出版 架空RPG ブラック・クローム", "unowned"),
+        ("北出版 架空RPG 上級ルールブック", "unowned"),
+        ("北出版 架空RPG ルールブック", "undetermined"),
+        ("北出版 架空RPG 日本語版", "undetermined"),
+        ("北出版 架空RPG ボードゲーム", "undetermined"),
+        ("北出版 架空RPG HJ1234", "undetermined"),
+        ("北出版 架空RPG", "undetermined"),
+        ("南出版 架空RPG ブラック・クローム", "undetermined"),
+    ] {
+        let found = request("inspect", page(title), books(known.clone()));
+        assert_eq!(found["ownership"], expected, "{title} {found}");
+    }
+    let title = "北出版 架空RPG ブラック・クローム";
+    let found = request("inspect", page(title), books(json!([])));
+    assert_eq!(found["ownership"], "undetermined");
+    let found = request("purchase", page(title), books(known));
+    assert_eq!(found["decision"]["kind"], "chooseBook");
+}
+
+#[test]
+fn a_reference_admits_a_collection_name_after_the_subtitle_of_the_same_volume() {
+    let books = json!([{"id":"first","title":"架空選集 : 物語の街 (上)","volume":"上","authors":["山田太郎"],
+        "wanted":false,"editions":[{"id":"paper","owned":false,"wanted":true,"isbns":["9780306406157"]}]}]);
+    for (title, expected) in [
+        (
+            "架空選集(上) ―物語の街― 物語ファイル (北文庫)",
+            json!("first"),
+        ),
+        ("架空選集(下) ―物語の街― 物語ファイル (北文庫)", Value::Null),
+        ("架空選集(上) ―海の街― 物語ファイル (北文庫)", Value::Null),
+        ("架空選集(上) ―物語の街― ガイドブック (北文庫)", Value::Null),
+    ] {
+        let page = json!({"title":title,"authors":["山田 太郎"],
+            "identifiers":[{"kind":"amazonAsin","value":"B0TESTNEW1"}],
+            "workReferences":[{"kind":"ean","value":"9780306406157"}]});
+        let found = request("inspect", page, books.clone());
+        assert_eq!(found["bookId"], expected, "{title} {found}");
+    }
+}

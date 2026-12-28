@@ -671,6 +671,60 @@ impl Title {
             || stored.holds_words(self)
     }
 
+    /// The words without the volumes.
+    fn unnumbered(&self) -> String {
+        self.without_volumes(0)
+    }
+
+    /// The words of the subtitles without the volumes, if any tells the title apart.
+    fn subtitle(&self) -> Option<String> {
+        let start = self.parts.iter().copied().find(|&start| start > 0)?;
+        Some(self.without_volumes(start)).filter(|text| length(text) >= 2 && tells(text))
+    }
+
+    fn without_volumes(&self, start: usize) -> String {
+        self.words[start..]
+            .iter()
+            .filter(|word| !self.volumes.contains(word))
+            .map(String::as_str)
+            .collect()
+    }
+
+    /// Whether the title is the other, or the other followed only by the name of a paperback
+    /// collection and its number, as `設計入門 北文庫 12`.
+    pub(super) fn reissues(&self, other: &Self) -> bool {
+        let collection = |name: &str| {
+            ["文庫", "新書", "選書"]
+                .iter()
+                .any(|kind| name.len() > kind.len() && name.contains(kind))
+        };
+        if self.volumes != other.volumes
+            || incompatible(self, other, numbers(self, other), same_volume(self, other))
+            || self
+                .notes
+                .iter()
+                .any(|note| !other.notes.contains(note) && !collection(note))
+        {
+            return false;
+        }
+        if self.same_words(other) {
+            return true;
+        }
+        let Some(end) = spelled_from(&self.words, 0, &other.key) else {
+            return false;
+        };
+        let mut names = telling(&self.words[end..]);
+        names.next().is_some_and(|name| collection(name)) && names.next().is_none()
+    }
+
+    /// The words a listing puts before and after the whole of the other title.
+    pub(super) fn around(&self, other: &Self) -> Option<(&[String], &[String])> {
+        (0..self.words.len()).find_map(|start| {
+            let end = spelled_from(&self.words, start, &other.key)?;
+            Some((&self.words[..start], &self.words[end..]))
+        })
+    }
+
     /// The same words, in any order.
     pub(super) fn same_words(&self, other: &Self) -> bool {
         self.key == other.key || self.key.len() == other.key.len() && self.atoms == other.atoms

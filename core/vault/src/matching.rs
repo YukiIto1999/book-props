@@ -627,6 +627,12 @@ fn locate_book<'a>(
     }
     if resolved.is_none()
         && inspect_only
+        && let Some(book) = resolution::reissue(books, product, reasons)
+    {
+        return Ok(Some((book, Route::Direct)));
+    }
+    if resolved.is_none()
+        && inspect_only
         && references.keys.is_empty()
         && codes.keys.iter().any(|key| is_isbn_key(key))
     {

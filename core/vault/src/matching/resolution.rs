@@ -379,6 +379,12 @@ pub(super) fn resolve<'a>(
             };
             (title, writers)
         };
+        if action == Action::Inspect
+            && title == Heading::Listing
+            && super::linkage::names_sibling(product, book)
+        {
+            continue;
+        }
         let exact = title == Heading::Full && writers == Agreement::Same;
         if archived && !exact {
             continue;
@@ -398,6 +404,8 @@ pub(super) fn resolve<'a>(
         let (support, rank) =
             if needs_choice || unresolved_number(&page, book, unmatched_reference, numbered) {
                 (None, Confidence::Candidate)
+            } else if writers == Agreement::Partial && reissued(product, book) {
+                (None, Confidence::Strong)
             } else {
                 let complete = primary == Some(TitleMatch::Complete);
                 page.support(book, title, writers, complete, numbered)
@@ -455,6 +463,64 @@ fn year_label(label: &str) -> Option<&str> {
     .then_some(year)
 }
 
+/// Another publisher's later release of the only edition, which a year names. A store may add the
+/// name of its paperback collection to the title, and a new commentator to the writers.
+pub(super) fn reissued(product: &Product, book: &Book) -> bool {
+    let mut active = book.editions.iter().filter(|e| e.archived_at.is_none());
+    let (Some(edition), None) = (active.next(), active.next()) else {
+        return false;
+    };
+    let page = Page::new(product);
+    page.label.as_deref().is_none_or(str::is_empty)
+        && !(product.isbns.is_empty() && product.identifiers.is_empty())
+        && page.date.as_deref().is_some_and(|date| {
+            edition
+                .label
+                .as_deref()
+                .map(normalized)
+                .as_deref()
+                .and_then(year_label)
+                .is_some_and(|year| year < &date[..4])
+        })
+        && imprint(&page.publishers, edition) == Imprint::Different
+        && matches!(
+            authors(
+                &page.writers,
+                &writer_keys(&book.authors, &book.author_roles)
+            ),
+            Agreement::Same | Agreement::Partial
+        )
+        && (same_title(book, product, &product_key(product), &stored_key(book))
+            == Some(TitleMatch::Complete)
+            || super::linkage::reissues_title(product, book))
+}
+
+/// The only book the product [reissues](reissued) under a title that adds a collection name.
+pub(super) fn reissue<'a>(
+    books: &'a [Book],
+    product: &Product,
+    reasons: &mut Vec<R>,
+) -> Option<&'a Book> {
+    let mut found = books
+        .iter()
+        .filter(|book| book.archived_at.is_none() && reissued(product, book));
+    let book = found.next().filter(|_| found.next().is_none())?;
+    let writers = authors(
+        &writer_keys(&product.authors, &product.roles),
+        &writer_keys(&book.authors, &book.author_roles),
+    );
+    reasons.extend([
+        R::ListingTitle,
+        if writers == Agreement::Same {
+            R::Authors
+        } else {
+            R::PartialAuthors
+        },
+        R::InferredBook,
+    ]);
+    Some(book)
+}
+
 impl<'a> Evidence<'a> {
     pub(super) fn publication_match(
         &self,
@@ -465,8 +531,12 @@ impl<'a> Evidence<'a> {
         if !self.inspect_only || self.product.title.is_empty() || self.label.is_some() {
             return None;
         }
+        if reissued(self.product, self.book) {
+            reasons.extend([R::Reissue, R::InferredEdition]);
+            return Some(EditionMatch::New);
+        }
         let page = Page::new(self.product);
-        let date = page.date.as_deref()?;
+        page.date.as_ref()?;
         if same_title(
             self.book,
             self.product,
@@ -484,18 +554,6 @@ impl<'a> Evidence<'a> {
         for &stored in active.iter().filter(|e| self.selectable(e)) {
             let facts = page.compare(stored);
             let label = stored.label.as_deref().map(normalized);
-            if active.len() == 1
-                && !self.codes.keys.is_empty()
-                && writers == Agreement::Same
-                && facts.publisher == Imprint::Different
-                && label
-                    .as_deref()
-                    .and_then(year_label)
-                    .is_some_and(|year| year < &date[..4])
-            {
-                reasons.extend([R::Reissue, R::InferredEdition]);
-                return Some(EditionMatch::New);
-            }
             let companion = matches!(label.as_deref(), Some("特別版" | "限定版" | "通常版"))
                 && writers == Agreement::Same
                 && facts.corroboration()

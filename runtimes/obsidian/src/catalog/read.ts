@@ -1,12 +1,11 @@
 import type { BookRecord } from "../adapters/note-format/book-record.ts";
 import { BookNoteError } from "../adapters/note-format/error.ts";
 import type { NoteFormat } from "../adapters/note-format/note-format.ts";
+import type { BookContext } from "./book-change.ts";
 import type { Result, StoredBook } from "./catalog.ts";
 import type { BookFiles } from "./ports.ts";
-import { assertUnchanged, CatalogChanged, Refuse } from "./purchase.ts";
+import { assertUnchanged, CatalogChanged } from "./purchase.ts";
 
-/** 書籍の保存範囲の本ページと、それを読む本ページの書式。 */
-type NoteSource = Readonly<{ files: Pick<BookFiles, "versions" | "read">; notes: NoteFormat }>;
 /** 一覧が読み取りの間に変わらなかった試行の値と、その一覧の更新情報。 */
 export type StableRead<T> = Readonly<{ value: T; versions: ReadonlyMap<string, string> }>;
 
@@ -32,26 +31,6 @@ export function readFailure(error: unknown): Extract<Result, { kind: "unreadable
   if (error instanceof UnreadableNote)
     return { kind: "unreadable", path: error.path, reason: error.message };
   return undefined;
-}
-
-export async function readEntries(
-  { files, notes }: NoteSource,
-  paths: Iterable<string>,
-  signal?: AbortSignal,
-): Promise<StoredBook[]> {
-  const sorted = [...paths].sort();
-  const ids = new Set<string>();
-  const books: StoredBook[] = [];
-  for (const path of sorted) {
-    signal?.throwIfAborted();
-    const book = readEntry(notes, path, await files.read(path));
-    signal?.throwIfAborted();
-    if (!book) continue;
-    if (ids.has(book.id)) throw new Refuse("unavailable");
-    ids.add(book.id);
-    books.push({ path, book });
-  }
-  return books;
 }
 
 /**
@@ -85,6 +64,9 @@ export async function readStable<T>(
   }
 }
 
-export function readCatalog(source: NoteSource, signal?: AbortSignal) {
-  return readStable(source.files, (versions) => readEntries(source, versions.keys(), signal));
+export function readCatalog(
+  { files, index }: Pick<BookContext, "files" | "index">,
+  signal?: AbortSignal,
+): Promise<StableRead<StoredBook[]>> {
+  return readStable(files, (versions) => index.entries(versions, signal));
 }

@@ -3,10 +3,12 @@ import type { BookRecord, EditionRecord } from "../adapters/note-format/book-rec
 import type { NoteFormat } from "../adapters/note-format/note-format.ts";
 import type { Action, BookOptions, CatalogCore, IsbnList, Outcome } from "../core/catalog-core.ts";
 import { optionalField } from "../shared/optional-field.ts";
+import { BookIndex } from "./book-index.ts";
 import { LibraryLookups, type TitleConflict } from "./bibliography.ts";
 import type { BookContext, Serial } from "./book-change.ts";
+import { followClassifications } from "./classification.ts";
 import { missingMoveCopies, settledShelf, type MissingCopy } from "./edition-recovery.ts";
-import { importNotes, maintainBooks, type ImportResult } from "./maintenance.ts";
+import { exportNotes, importNotes, maintainBooks, type ImportResult } from "./maintenance.ts";
 import { manageBooks, type Management, type ManagementResult } from "./management.ts";
 import { noteNaming, NoteNames } from "./note-name.ts";
 import type { BibliographyLookup, BookFiles } from "./ports.ts";
@@ -15,14 +17,13 @@ import {
   assertUnchanged,
   CatalogChanged,
   confirmedWrite,
-  hasPendingMove,
   inputHash,
   Refuse,
   type Write,
   type WriteProgress,
 } from "./purchase.ts";
-import { InspectionIndex } from "./inspection.ts";
-import { readCatalog, readEntries, readEntry, readFailure, readStable } from "./read.ts";
+import { readCatalog, readEntry, readFailure } from "./read.ts";
+import { previewOperation } from "./preview.ts";
 import { ReadingRecords } from "./reading-records.ts";
 import { bookUpdate, newBookRecord } from "./book-write.ts";
 import { CatalogRules, type Commit, type Stamp } from "./rules.ts";
@@ -64,12 +65,11 @@ type Request = Pick<Write, "operation" | "signal" | "hash">;
 export class Catalog {
   private tail: Promise<unknown> = Promise.resolve();
   private accepting = true;
-  private readonly inspections: InspectionIndex;
 
   private readonly core: CatalogCore;
   private readonly context: BookContext;
   private readonly portable: PortableLibrary;
-  /** 国立国会図書館サーチでの照会と、表記をそろえる案と、手で書き換えた分類の番号への名前の追従。 */
+  /** 国立国会図書館サーチでの照会と、表記をそろえる案。 */
   readonly bibliography: LibraryLookups;
   /** 本ページの名前を、いまの書名と本IDから決まる名前に合わせる操作。 */
   readonly noteNames: NoteNames;
@@ -85,8 +85,13 @@ export class Catalog {
   ) {
     this.core = core;
     const rules = new CatalogRules(core, notes);
-    this.context = { files, notes, rules, active: () => this.accepting };
-    this.inspections = new InspectionIndex(this.context);
+    this.context = {
+      files,
+      index: new BookIndex(files, notes),
+      notes,
+      rules,
+      active: () => this.accepting,
+    };
     this.portable = new PortableLibrary(core, notes);
     const serial: Serial = (work) => this.serial(work);
     this.bibliography = new LibraryLookups(this.context, library, serial, onTitleConflict);
@@ -109,7 +114,7 @@ export class Catalog {
     return this.serial(async () => {
       if (!this.accepting) throw new Refuse("unavailable");
       const versions = this.context.files.versions();
-      const entries = await readEntries(this.context, versions.keys());
+      const entries = await this.context.index.entries(versions);
       assertUnchanged(versions, this.context.files.versions());
       return settledShelf(this.context, entries);
     });
@@ -121,7 +126,7 @@ export class Catalog {
   }
 
   preview(operation: Operation): Promise<Result> {
-    return this.inspections.preview(operation);
+    return previewOperation(this.context, operation);
   }
 
   validIdentifiers(identifiers: readonly EditionIdentifier[]): boolean {
@@ -167,15 +172,7 @@ export class Catalog {
   }
 
   exportLibrary(): Promise<string> {
-    return this.serial(async () => {
-      if (!this.accepting) throw new Refuse("unavailable");
-      const { value: markdown } = await readStable(this.context.files, async (versions) => {
-        const entries = await readEntries(this.context, versions.keys());
-        if (hasPendingMove(entries)) throw new Refuse("conflict");
-        return Promise.all(entries.map(({ path }) => this.context.files.read(path)));
-      });
-      return this.portable.encode(markdown);
-    });
+    return this.serial(async () => this.portable.encode(await exportNotes(this.context)));
   }
 
   importLibrary(json: string): Promise<ImportResult> {
@@ -185,7 +182,16 @@ export class Catalog {
 
   maintain(): Promise<void> {
     const maintained = this.serial(() => maintainBooks(this.context));
-    return maintained.then(() => this.bibliography.request());
+    return maintained
+      .then(() => this.followClassifications())
+      .then(() => this.bibliography.request());
+  }
+
+  /** 手で書き換えた分類の番号に名前を合わせる。`paths`がなければ、すべての本ページを調べる。 */
+  async followClassifications(paths?: Iterable<string>): Promise<void> {
+    if (!this.accepting) return;
+    const found = paths ?? (await this.entries().catch(() => [])).map(({ path }) => path);
+    await followClassifications(this.context, (work) => this.serial(work), found);
   }
 
   stop(): Promise<unknown> {
@@ -251,10 +257,7 @@ export class Catalog {
   /** 判定を二度読み、変わっていなければ書き込む内容を決める。書き込まない場合は結果を返す。 */
   private async prepare(request: Request): Promise<Result | Write> {
     const { operation, signal, hash } = request;
-    const entries =
-      operation.action === "inspect"
-        ? await this.inspections.entries(signal)
-        : (await readCatalog(this.context, signal)).value;
+    const { value: entries } = await readCatalog(this.context, signal);
     if (this.halted(signal)) return { kind: "notSaved" };
     const stamp: Stamp = {
       now: Date.now(),

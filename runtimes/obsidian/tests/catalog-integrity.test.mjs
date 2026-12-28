@@ -181,15 +181,18 @@ void test("inspection does not report unowned when a move completes in the middl
 
 void test("purchase follows an in-scope rename before the second scan can read the old path", async () => {
   const { files, notes, catalog } = scope(original);
-  const read = files.read;
   const renamed = "Books/renamed.md";
-  let reads = 0;
-  files.read = async (path) => {
-    if (path === row && ++reads === 2) {
+  await catalog.entries();
+  // Each scan of notes already read lists the folder twice: before and after.
+  const versions = files.versions;
+  let lists = 0;
+  files.versions = () => {
+    const listed = versions();
+    if (++lists === 3) {
       notes.set(renamed, notes.get(row));
       notes.delete(row);
     }
-    return read(path);
+    return listed;
   };
   assert.equal(
     (await catalog.execute({ action: "purchase", product, purchase: key() })).kind,

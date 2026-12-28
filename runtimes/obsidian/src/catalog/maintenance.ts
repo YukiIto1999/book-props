@@ -1,6 +1,5 @@
 import type { AppliedPurchase } from "../adapters/note-format/book-record.ts";
 import type { PortableNote, PresentNote } from "../core/catalog-core.ts";
-import { followClassifications } from "./bibliography.ts";
 import type { BookContext } from "./book-change.ts";
 import type { StoredBook } from "./catalog.ts";
 import { manageBooks } from "./management.ts";
@@ -12,6 +11,18 @@ export type ImportResult = {
   status: "saved" | "pending" | "conflict" | "unavailable";
   count: number;
 };
+
+/** 入出力の記録に書く、すべての本ページの全文。版の移動が終わっていなければ例外。 */
+export async function exportNotes(context: BookContext): Promise<string[]> {
+  const { active, files, index } = context;
+  if (!active()) throw new Refuse("unavailable");
+  const { value } = await readStable(files, async (versions) => {
+    const entries = await index.entries(versions);
+    if (hasPendingMove(entries)) throw new Refuse("conflict");
+    return Promise.all(entries.map(({ path }) => files.read(path)));
+  });
+  return value;
+}
 
 /** 書籍の保存範囲の本ページを読み、まだない本の本IDを、取り込むかどうかとともにcoreに決めさせる。 */
 function importSnapshot(context: BookContext, desired: readonly PortableNote[]) {
@@ -124,7 +135,7 @@ async function pruneReceipts(
 
 /**
  * 終わっていない版の移動を再開し、移動がなければ保存期間を過ぎた購入の記録を取り除く。
- * 番号と合わない分類の名前も直す。失敗したら何も返さず、次の機会に回す。
+ * 失敗したら何も返さず、次の機会に回す。
  */
 export async function maintainBooks(context: BookContext): Promise<void> {
   if (!context.active()) return;
@@ -139,10 +150,6 @@ export async function maintainBooks(context: BookContext): Promise<void> {
     const now = Date.now();
     if (!hasPendingMove(entries))
       await pruneReceipts(context, entries, (receipts) => context.rules.expired(receipts, now));
-    await followClassifications(
-      context,
-      entries.map(({ path }) => path),
-    );
   } catch {
     return;
   }

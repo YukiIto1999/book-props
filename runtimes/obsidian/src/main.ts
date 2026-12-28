@@ -95,7 +95,7 @@ export default class BookProps extends Plugin {
   private readonly modified = (file: TAbstractFile): void => {
     this.fileVersions.delete(file);
     if (file instanceof TFile && file.extension === "md" && file.path.startsWith(`${this.folder}/`))
-      void this.catalog?.bibliography.followClassification(file.path);
+      void this.catalog?.followClassifications([file.path]);
   };
 
   override async onload(): Promise<void> {

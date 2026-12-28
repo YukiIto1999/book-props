@@ -148,3 +148,69 @@ void test("a body edit to the target during a catalog refresh is preserved", asy
   );
   assert.ok(notes.get(row).endsWith("追記\n"));
 });
+
+void test("a purchase in a large library reads only the changed notes", async () => {
+  const { catalog, notes, files } = scope(original);
+  for (let index = 0; index < 40; index++) {
+    const book = { id: crypto.randomUUID(), title: `別の本${index}`, authors: [], wanted: false };
+    notes.set(`Books/${index}.md`, createBookNote({ ...book, editions: [], appliedPurchases: [] }));
+  }
+  await catalog.maintain();
+  const read = files.read;
+  const reads = new Set();
+  files.read = async (path) => {
+    reads.add(path);
+    return read(path);
+  };
+  assert.equal(
+    (await catalog.execute({ action: "purchase", product, purchase: key() })).kind,
+    "saved",
+  );
+  assert.deepEqual([...reads], [row]);
+});
+
+void test("a purchase does not wait for the classification check of every note", async () => {
+  const { catalog, notes, files } = scope(original);
+  await catalog.entries();
+  const read = files.read;
+  const blocked = Promise.withResolvers();
+  const checking = Promise.withResolvers();
+  let first = true;
+  files.read = async (path) => {
+    if (first) {
+      first = false;
+      checking.resolve();
+      await blocked.promise;
+    }
+    return read(path);
+  };
+  const maintained = catalog.maintain();
+  await checking.promise;
+  assert.equal(
+    (await catalog.execute({ action: "purchase", product, purchase: key() })).kind,
+    "saved",
+  );
+  blocked.resolve();
+  await maintained;
+  assert.equal(readBookNote(notes.get(row)).book.wanted, false);
+});
+
+void test("a purchase that ran out of time leaves the notes it read for the next try", async () => {
+  const { catalog, notes, files } = scope(original);
+  notes.set("Books/z-memo.md", "# Unrelated note");
+  const read = files.read;
+  const deadline = new AbortController();
+  const reads = [];
+  files.read = async (path) => {
+    reads.push(path);
+    const raw = await read(path);
+    if (path === row) deadline.abort();
+    return raw;
+  };
+  const purchase = { action: "purchase", product, purchase: key() };
+  assert.deepEqual(await catalog.execute(purchase, deadline.signal), { kind: "notSaved" });
+  assert.equal(notes.get(row), original);
+  reads.length = 0;
+  assert.equal((await catalog.preview({ action: "inspect", product: first })).kind, "observed");
+  assert.deepEqual(reads, []);
+});

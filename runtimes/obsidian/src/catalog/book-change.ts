@@ -1,13 +1,15 @@
 import type { BookRecord } from "../adapters/note-format/book-record.ts";
 import type { NoteFormat } from "../adapters/note-format/note-format.ts";
 import type { BookStep } from "../core/catalog-core.ts";
+import type { BookIndex } from "./book-index.ts";
 import type { StoredBook } from "./catalog.ts";
 import type { BookFiles } from "./ports.ts";
 import type { CatalogRules } from "./rules.ts";
 
-/** 書籍の保存範囲の本ページを読み書きする手段、本ページの書式、判定するcore、操作を受け付けているか。 */
+/** 書籍の保存範囲の本ページを読み書きする手段、それを読んだ結果、本ページの書式、判定するcore、操作を受け付けているか。 */
 export type BookContext = Readonly<{
   files: BookFiles;
+  index: BookIndex;
   notes: NoteFormat;
   rules: CatalogRules;
   active: () => boolean;

@@ -102,11 +102,11 @@ void test("手で書き換えた分類の番号に要目と細目の名前を合
     /^book-ndc: "007\.64"\nbook-ndc-section: 007 情報科学\nbook-ndc-subsection: 007\.6 情報科学--データ処理．情報処理\n/m,
   );
   notes.set(path, original);
-  await catalog.bibliography.followClassification(path);
+  await catalog.followClassifications([path]);
   assert.equal(notes.get(path), original);
 
   notes.set(path, original.replace('book-ndc: "007.64"', "book-ndc: 913.6"));
-  await catalog.bibliography.followClassification(path);
+  await catalog.followClassifications([path]);
   assert.match(
     notes.get(path),
     /^book-ndc: 913\.6\nbook-ndc-section: "913 日本文学--小説．物語"\nbook-ndc-subsection: "913\.6 日本文学--小説．物語--近代：明治以後"\n/m,
@@ -114,7 +114,7 @@ void test("手で書き換えた分類の番号に要目と細目の名前を合
 
   // NDC9に細目のないNDC10の798.4(ロールプレイングゲーム)は、細目に要目の名前を置く。
   notes.set(path, notes.get(path).replace("book-ndc: 913.6", 'book-ndc: "798.4"'));
-  await catalog.bibliography.followClassification(path);
+  await catalog.followClassifications([path]);
   assert.match(
     notes.get(path),
     /^book-ndc: "798\.4"\nbook-ndc-section: "798 室内娯楽"\nbook-ndc-subsection: "798 室内娯楽"\n/m,

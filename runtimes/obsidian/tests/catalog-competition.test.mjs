@@ -195,6 +195,32 @@ void test("a purchase does not wait for the classification check of every note",
   assert.equal(readBookNote(notes.get(row)).book.wanted, false);
 });
 
+void test("scans at the same time share one read of each note, even when one runs out of time", async () => {
+  const { catalog, notes, files } = scope(original);
+  for (let index = 0; index < 40; index++) notes.set(`Books/memo-${index}.md`, "# Unrelated note");
+  const read = files.read;
+  const reads = [];
+  const blocked = Promise.withResolvers();
+  files.read = async (path) => {
+    reads.push(path);
+    await blocked.promise;
+    return read(path);
+  };
+  const deadline = new AbortController();
+  const purchase = { action: "purchase", product, purchase: key() };
+  const expired = catalog.execute(purchase, deadline.signal);
+  while (!reads.length) await new Promise((resolve) => setImmediate(resolve));
+  const inspected = catalog.preview({ action: "inspect", product: first });
+  deadline.abort();
+  assert.deepEqual(await expired, { kind: "notSaved" });
+  assert.equal(notes.get(row), original);
+  blocked.resolve();
+  assert.equal((await inspected).kind, "observed");
+  assert.equal((await catalog.entries()).length, 1);
+  assert.equal(reads.length, notes.size);
+  assert.deepEqual(new Set(reads), new Set(notes.keys()));
+});
+
 void test("a purchase that ran out of time leaves the notes it read for the next try", async () => {
   const { catalog, notes, files } = scope(original);
   notes.set("Books/z-memo.md", "# Unrelated note");

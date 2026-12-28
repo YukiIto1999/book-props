@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { LocalMoveCopies } from "../src/adapters/local-move-copies.ts";
+import { Catalog } from "../src/catalog/catalog.ts";
 import { PortableLibrary } from "../src/catalog/portable-library.ts";
 import { first, key, original, product, row, scope } from "./catalog-fixture.mjs";
 import { core, notes as noteFormat } from "./core.mjs";
@@ -161,15 +162,17 @@ void test("a failed recovery copy leaves both book pages unchanged", async () =>
 });
 
 void test("inspection does not report unowned when a move completes in the middle of a scan", async () => {
-  const { files, notes, catalog } = scope(original);
+  const { files, notes, lookup, catalog } = scope(original);
   notes.set(destinationPath, destination);
+  // The scan waits for the move here, so the mover must not wait for the same scan's reads.
+  const mover = new Catalog(files, core, noteFormat, lookup);
   const read = files.read;
   let moved = false;
   files.read = async (path) => {
     const raw = await read(path);
     if (path === destinationPath && !moved) {
       moved = true;
-      assert.equal(await catalog.manage(move), "saved");
+      assert.equal(await mover.manage(move), "saved");
     }
     return raw;
   };

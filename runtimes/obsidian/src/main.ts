@@ -213,6 +213,7 @@ export default class BookProps extends Plugin {
       this.config = next;
       this.folder = folder;
       this.catalog = this.openCatalog(folder, runtime);
+      void this.catalog.maintain();
       await this.link.release(grant, saved);
       return true;
     } finally {

@@ -5,22 +5,39 @@ import type { BookFiles } from "./ports.ts";
 import { Refuse } from "./purchase.ts";
 import { readEntry } from "./read.ts";
 
-type Parsed = Readonly<{ version: string; book: BookRecord | undefined }>;
+type Read = Readonly<{ version: string; book: Promise<BookRecord | undefined> }>;
 
 /** 同時に読む本ページの数。最初の読み取りと、まとめて取り込んだ後の読み取りにだけ効く。 */
 const concurrentReads = 12;
 
+/** `signal`が中断したら、`work`の終わりを待たずに例外にする。`work`は止めない。 */
+async function untilAborted<T>(work: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (!signal) return work;
+  const aborted = Promise.withResolvers<never>();
+  const abort = () => aborted.reject(signal.reason);
+  signal.addEventListener("abort", abort, { once: true });
+  try {
+    return await Promise.race([aborted.promise, work]);
+  } finally {
+    signal.removeEventListener("abort", abort);
+  }
+}
+
 /**
  * 書籍の保存範囲の本ページを読んだ結果。更新情報が変わった本ページだけを読み直す。
  * 本が千冊あると全件の読み取りに数秒かかり、保存のたびに読むと拡張の待ち時間を超える。
+ * 読み取りは本ページごとに一つで、同時に求めた操作が分け合う。求めた操作が時間切れになっても
+ * 最後まで読み、次の操作に使う。
  * 書き換える本ページの最新の内容は、書くときに`BookFiles.process`が渡す全文から読む。
  */
 export class BookIndex {
-  private parsed: ReadonlyMap<string, Parsed> = new Map();
-  private readonly files: Pick<BookFiles, "versions" | "read">;
+  private readonly reads = new Map<string, Read>();
+  private readonly waiting: (() => void)[] = [];
+  private running = 0;
+  private readonly files: Pick<BookFiles, "read">;
   private readonly notes: NoteFormat;
 
-  constructor(files: Pick<BookFiles, "versions" | "read">, notes: NoteFormat) {
+  constructor(files: Pick<BookFiles, "read">, notes: NoteFormat) {
     this.files = files;
     this.notes = notes;
   }
@@ -31,26 +48,17 @@ export class BookIndex {
     signal?: AbortSignal,
   ): Promise<StoredBook[]> {
     signal?.throwIfAborted();
-    const paths = [...versions.keys()].sort();
-    const found = new Map<string, Parsed>();
-    const pending: [path: string, version: string][] = [];
-    for (const path of paths) {
-      const version = versions.get(path) ?? "";
-      const known = this.parsed.get(path);
-      if (known?.version === version) found.set(path, known);
-      else pending.push([path, version]);
-    }
-    if (pending.length) {
-      try {
-        await this.load(pending, found, signal);
-      } finally {
-        this.keep(found);
-      }
-    }
+    for (const path of this.reads.keys()) if (!versions.has(path)) this.reads.delete(path);
+    const listed = [...versions].sort(([a], [b]) => (a < b ? -1 : 1));
+    const found = await untilAborted(
+      Promise.all(
+        listed.map(async ([path, version]) => ({ path, book: await this.book(path, version) })),
+      ),
+      signal,
+    );
     const ids = new Set<string>();
     const books: StoredBook[] = [];
-    for (const path of paths) {
-      const book = found.get(path)?.book;
+    for (const { path, book } of found) {
       if (!book) continue;
       if (ids.has(book.id)) throw new Refuse("unavailable");
       ids.add(book.id);
@@ -59,26 +67,31 @@ export class BookIndex {
     return books;
   }
 
-  private async load(
-    pending: readonly [path: string, version: string][],
-    found: Map<string, Parsed>,
-    signal: AbortSignal | undefined,
-  ): Promise<void> {
-    const next = pending.values();
-    const work = async () => {
-      for (const [path, version] of next) {
-        signal?.throwIfAborted();
-        const book = readEntry(this.notes, path, await this.files.read(path));
-        found.set(path, { version, book });
-      }
-    };
-    await Promise.all(Array.from({ length: Math.min(concurrentReads, pending.length) }, work));
-    signal?.throwIfAborted();
+  /** 同じ更新情報の読み取りがあればその結果を返す。失敗した読み取りは残さず、次に読み直す。 */
+  private book(path: string, version: string): Promise<BookRecord | undefined> {
+    const known = this.reads.get(path);
+    if (known?.version === version) return known.book;
+    const read = { version, book: this.load(path) };
+    this.reads.set(path, read);
+    read.book.catch(() => {
+      if (this.reads.get(path) === read) this.reads.delete(path);
+    });
+    return read.book;
   }
 
-  /** 途中で中断しても、読む間に変わらなかった本ページの結果は次の読み取りに使う。 */
-  private keep(found: ReadonlyMap<string, Parsed>): void {
-    const now = this.files.versions();
-    this.parsed = new Map([...found].filter(([path, { version }]) => now.get(path) === version));
+  private async load(path: string): Promise<BookRecord | undefined> {
+    if (this.running < concurrentReads) this.running++;
+    else {
+      const turn = Promise.withResolvers<void>();
+      this.waiting.push(turn.resolve);
+      await turn.promise;
+    }
+    try {
+      return readEntry(this.notes, path, await this.files.read(path));
+    } finally {
+      const next = this.waiting.shift();
+      if (next) next();
+      else this.running--;
+    }
   }
 }

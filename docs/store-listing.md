@@ -211,7 +211,7 @@ Chrome Web Store と同じパッケージと文面を使う。Edge では Chrome
 
 名前と短い説明はパッケージの `manifest.json` と `_locales/ja/messages.json` から入り、Partner Center では変えられない。`default_locale` が `ja` なので、掲載の言語は日本語になる。0.17.0 までは `default_locale` がなく、掲載の言語が English (United States) だけだったため、その欄に日本語の説明文を入れていた。0.17.1 のパッケージに差し替えると、Store listings の言語は Japanese だけになり、説明、ロゴ、スクリーンショット、プロモーション タイルが空の状態から入れ直しになる（2026-12-25 に確認）。
 
-0.14.3 を 2026-12-04 に申請した。審査は 7 営業日ほどかかる。Store ID は `0RDCKGGKDVKH`、Edge での拡張 ID は `cdlonibcchipnjamcpjpipacapdimjmb`。0.17.1 は 2026-12-26 に日本語の掲載情報で申請し、翌日には公開されていた。0.18.0 は 2026-12-27 に申請した。
+0.14.3 を 2026-12-04 に申請した。審査は 7 営業日ほどかかる。Store ID は `0RDCKGGKDVKH`、Edge での拡張 ID は `cdlonibcchipnjamcpjpipacapdimjmb`。0.17.1 は 2026-12-26 に日本語の掲載情報で申請し、翌日には公開されていた。0.18.0 も 2026-12-27 に申請し、翌日には公開されていた。
 
 認定の担当者への説明は、申請のたびに入れ直す（前回の文は残らない）。「Does a tester need credentials…」は Yes にして、次を入れる。
 

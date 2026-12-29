@@ -1,4 +1,5 @@
 import { siteOf } from "@book-props/book-products";
+import type { FollowPage } from "../extension/badge.ts";
 import type { PageAnswer } from "../extension/outcomes.ts";
 import type { PageTabs } from "../extension/worker-operations.ts";
 import { readPage } from "./page-reading.ts";
@@ -21,6 +22,20 @@ async function askTab(tabId: number): Promise<PageAnswer> {
     ...(typeof url === "string" && siteOf(url) ? { url } : {}),
   };
 }
+
+/**
+ * Follows a page through a port to its content script, which closes when the document goes away. A tab's "loading"
+ * status cannot tell: Chrome also reports it when a page only updates its history, as Amazon's product pages do.
+ */
+export const followPage: FollowPage = (tabId, documentId, left) => {
+  const port = chrome.tabs.connect(tabId, documentId === undefined ? topFrame : { documentId });
+  port.onDisconnect.addListener(() => {
+    // A tab without a content script refuses the port; reading the refusal keeps it off the extension's error list.
+    void chrome.runtime.lastError;
+    left();
+  });
+  return () => port.disconnect();
+};
 
 /** Reaches product page content scripts from the worker. */
 export const pageTabs: PageTabs = {

@@ -33,6 +33,15 @@ void test("a saved change marks its tab from a check afterwards, unless the tab 
   assert.deepEqual(await wish, { kind: "saved" });
   assert.equal(moved.tones.has(1), false);
 
+  // The tab goes to another page while the save is on its way.
+  const left = worker();
+  const unwish = left.operations.change("clearWish", await left.key());
+  await until(() => left.saves.length);
+  left.leave(1);
+  left.saves[0].resolve({ kind: "saved" });
+  assert.deepEqual(await unwish, { kind: "saved" });
+  assert.equal(left.answers.length, 0);
+
   // Consent is withdrawn while the save is on its way, and the marks are cleared.
   const withdrawn = worker();
   withdrawn.tones.set(1, "wanted");
@@ -136,21 +145,39 @@ void test("each tone draws its own colour, cut free from the glyph by a transpar
   }
 });
 
-void test("a check marks its tab, and an answer that a page load overtook marks nothing", async () => {
-  const { operations, tones, answers } = worker();
+void test("a check marks its tab, and an answer that a move off the book or another page overtook marks nothing", async () => {
+  const { operations, tones, answers, leave } = worker();
   const checked = operations.check(book, 1);
   await settle();
   answers[0].resolve(observed("sameEdition", false));
   await checked;
   assert.equal(tones.get(1), "owned");
 
-  // The tab starts loading another page while the next answer is on its way.
+  // The page moves off the book while the next answer is on its way.
   const late = operations.check(book, 1);
   await settle();
   await operations.unmark(1);
   answers[1].resolve(observed("unowned", true));
   await late;
   assert.equal(tones.has(1), false);
+
+  // The tab goes to another page while the next answer is on its way.
+  const stale = operations.check(book, 1);
+  await settle();
+  leave(1);
+  answers[2].resolve(observed("unowned", true));
+  await stale;
+  assert.equal(tones.has(1), false);
+
+  // A newer check of the same page wins over an older one that answers last.
+  const older = operations.check(book, 1);
+  const newer = operations.check(book, 1);
+  await settle();
+  answers[4].resolve(observed("sameEdition", false));
+  await newer;
+  answers[3].resolve(observed("unowned", true));
+  await older;
+  assert.equal(tones.get(1), "owned");
 });
 
 void test("withdrawing consent removes every dot and drops answers still on their way", async () => {

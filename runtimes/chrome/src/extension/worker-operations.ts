@@ -27,8 +27,8 @@ export type PageTabs = {
 /** What each extension context may ask the worker for. */
 export type WorkerOperations = {
   consented(): Promise<boolean>;
-  /** Checks the book a product page in `tabId` reads, and marks the tab's toolbar icon with the answer. */
-  check(book: Product, tabId: number): Promise<Reply>;
+  /** Checks the book the product page `documentId` in `tabId` reads, and marks the tab's toolbar icon with the answer. */
+  check(book: Product, tabId: number, documentId: string | undefined): Promise<Reply>;
   inspect(): Promise<PageState>;
   /** Opens the book of the page named `page` in Obsidian; `page` is what `inspect` gave, and undefined names no page. */
   open(page: string | undefined): Promise<Reply>;
@@ -41,7 +41,7 @@ export type WorkerOperations = {
   disconnect(): Promise<Reply>;
   /** Checks the book in a tab again and shows the answer there, if it still shows `url`. */
   recheck(tabId: number, url: string): Promise<void>;
-  /** Removes a tab's mark, because the tab started loading a page or its page no longer shows a book. */
+  /** Removes a tab's mark, because its page no longer shows a book. */
   unmark(tabId: number): Promise<void>;
   /** Tells open pages that consent changed, and removes every mark once it is withdrawn. */
   consentChanged(): Promise<void>;
@@ -92,8 +92,8 @@ export function workerOperations({
     await claim?.mark(book ? reply : undefined);
     return reply;
   };
-  const inspectTab = (tabId: number | undefined, book: Product | undefined) =>
-    inspectFor(tabId === undefined ? undefined : badges.claim(tabId), book);
+  const inspectTab = (tabId?: number, book?: Product, documentId?: string) =>
+    inspectFor(tabId === undefined ? undefined : badges.claim(tabId, documentId), book);
   const agreed = async <T>(work: () => Promise<T>, refusal: T): Promise<T> =>
     (await consent.given()) ? work() : refusal;
   // Reads the active tab again: an action runs only on the page and book the popup showed.
@@ -103,7 +103,8 @@ export function workerOperations({
   };
   return {
     consented: consent.given,
-    check: (book, tabId) => agreed(() => inspectTab(tabId, book), refusedReply),
+    check: (book, tabId, documentId) =>
+      agreed(() => inspectTab(tabId, book, documentId), refusedReply),
     inspect: () =>
       agreed(async () => {
         const active = await tabs.active();
@@ -118,7 +119,7 @@ export function workerOperations({
         return client.send({ action: "open", product: active.product ?? {} });
       }, refusedReply),
     // A saved change re-marks the tab even if the popup closes before it asks again. The tab is claimed when the
-    // change starts, so a page load, a move off the book or a withdrawn consent meanwhile skips that check and
+    // change starts, so leaving the page, a move off the book or a withdrawn consent meanwhile skips that check and
     // keeps the old book's dot off; the change's outcome stands whether or not the check gets an answer.
     change: (kind, page) =>
       agreed(async () => {

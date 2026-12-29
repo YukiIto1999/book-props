@@ -17,12 +17,13 @@ function isProductPage(sender: chrome.runtime.MessageSender): boolean {
 async function productPageRequest(
   operations: WorkerOperations,
   tabId: number,
+  documentId: string | undefined,
   kind: string,
   message: unknown,
 ): Promise<unknown> {
   if (kind !== "check") return unavailable;
   const book = await readPage(messageField(message, "reading"));
-  if (book) return operations.check(book, tabId);
+  if (book) return operations.check(book, tabId, documentId);
   // A mark for what the page showed before no longer applies.
   await operations.unmark(tabId);
   return noBook;
@@ -69,7 +70,7 @@ async function receive(
   // A page that moved within itself off its product may only take its own tab's mark away.
   if (kind === "unmark" && tabId !== undefined) return operations.unmark(tabId);
   if (isProductPage(sender) && tabId !== undefined)
-    return productPageRequest(operations, tabId, kind, message);
+    return productPageRequest(operations, tabId, sender.documentId, kind, message);
   if (sender.url === chrome.runtime.getURL("options.html"))
     return optionsRequest(operations, kind, message);
   if (sender.url === chrome.runtime.getURL("popup.html"))

@@ -30,6 +30,8 @@ export function answerWorker(page: {
   showRecheck(url: string, reply: Reply): void;
   refresh(): Promise<void>;
 }): void {
+  // The worker's port to this page carries nothing: it only has to be accepted, and closes with the document.
+  chrome.runtime.onConnect.addListener(() => undefined);
   chrome.runtime.onMessage.addListener((message: unknown, sender, reply) => {
     if (sender.id !== chrome.runtime.id) return;
     const kind = messageField(message, "kind");

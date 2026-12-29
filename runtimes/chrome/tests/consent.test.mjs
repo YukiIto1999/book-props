@@ -125,7 +125,7 @@ void test("the worker refuses every page and Vault operation until consent, then
   const operations = workerOperations({
     client,
     tabs,
-    badges: new TabBadges(icon),
+    badges: new TabBadges(icon, () => () => {}),
     consent,
     disclose: async () => void disclosed++,
   });

@@ -41,6 +41,7 @@ function toolbar() {
  * The worker over a Vault whose answers and saves the test releases one by one, or, with `reply`, answers every
  * check with it and every change with `changed`. Consent is set by the test, and so is the active tab, through
  * `tab.active`. `sent` lists the Vault actions asked for, and `key` names the page the popup would show now.
+ * `leave` replaces the page a tab shows, as the browser does: the tab's icon is reset and those following are told.
  */
 export function stubWorker({
   active = { tabId: 1, url: productUrl, product: book },
@@ -48,6 +49,17 @@ export function stubWorker({
   changed = { kind: "saved" },
 } = {}) {
   const icon = toolbar();
+  const followers = new Map();
+  const follow = (tabId, _documentId, left) => {
+    const tab = followers.get(tabId) ?? new Set();
+    followers.set(tabId, tab.add(left));
+    return () => tab.delete(left);
+  };
+  const leave = (tabId) => {
+    icon.tones.delete(tabId);
+    for (const left of followers.get(tabId) ?? []) left();
+    followers.delete(tabId);
+  };
   const answers = [];
   const saves = [];
   const sent = [];
@@ -77,12 +89,12 @@ export function stubWorker({
       show: async () => {},
       consentChanged: async () => {},
     },
-    badges: new TabBadges(icon),
+    badges: new TabBadges(icon, follow),
     consent,
     disclose: async () => {},
   });
   const key = () => pageKey(tab.active);
-  return { operations, tones: icon.tones, answers, saves, sent, consent, tab, key };
+  return { operations, tones: icon.tones, answers, saves, sent, consent, tab, key, leave };
 }
 
 /** A consent the user has already given. */

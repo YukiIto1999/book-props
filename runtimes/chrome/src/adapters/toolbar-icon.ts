@@ -74,10 +74,3 @@ export function toolbarIcon(paint: MarkPainter): ToolbarIcon {
     },
   };
 }
-
-/** Calls `loading` with a tab's id whenever the tab starts loading a page; needs no tabs permission. */
-export function followTabLoads(loading: (tabId: number) => void): void {
-  chrome.tabs.onUpdated.addListener((tabId, change) => {
-    if (change.status === "loading") loading(tabId);
-  });
-}

@@ -204,6 +204,9 @@ jobs:
           cd "$RUNNER_TEMP/assets"
           printf '%s\n' "$ASSET_HASHES" | sha256sum --check --strict -
 
+      # 長期の署名鍵を運用せずに公開工程を検証できるよう、GitHub の OIDC で署名する。
+      # 署名の記録は Sigstore の公開の透明性ログに残る。公開ログに記録を残せない配布先を足すか、
+      # GitHub の証明で公開工程と配布物を照合できなくなったら見直す
       - name: Attest the release assets and SPDX with GitHub Actions
         id: provenance
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2

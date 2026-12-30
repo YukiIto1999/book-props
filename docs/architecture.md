@@ -37,7 +37,7 @@ flowchart LR
 
 Chromeの拡張と表示、およびそれを動かすホストには、標準が定める [TypeScript](https://github.com/YukiIto1999/architecture-standard/blob/main/languages/README.md#言語と役割) と [Chromium Manifest V3](https://github.com/YukiIto1999/architecture-standard/blob/main/languages/typescript/chromium.md) を使う。商品ページに触れる処理と資格情報付きの通信は、Chromeの異なる実行コンテキストに置く。
 
-現行標準は、拡張が接続する `core` にRustまたはC#を割り当てており、プラグインの実装言語に合わせて `core` をTypeScriptにする案は、この割当を置き換える逸脱となる。
+Obsidianのプラグインも TypeScript で、`core` は Rust で書く。`core` は WebAssembly に変換し、プラグインと拡張から呼び出す。
 
 既存の公式Web Clipperは記事や単語の取り込みに使い続ける。
 書籍用の照合と登録を既存のClipper設定へ組み込まず、その取り込み経路も変更しない。
@@ -69,8 +69,6 @@ Chrome 拡張（[`runtimes/chrome`](../runtimes/chrome)）の `src/` では、`c
 
 ## Obsidianへの組み込み
 
-[標準のruntime一覧](https://github.com/YukiIto1999/architecture-standard/blob/main/structure/runtimes/README.md#構成)に、Obsidianのような外部アプリのプラグインホストはない。既存の区分に当てはめず、どの規律を適用するかを[標準の例外管理](https://github.com/YukiIto1999/architecture-standard/blob/main/README.md#標準の単一性と例外の管理)に従って記録する。[埋め込みsurface](https://github.com/YukiIto1999/architecture-standard/blob/main/structure/surfaces/embedded/layout.md#組み立てと起動)が定める子プロセスまたはネイティブライブラリを使っても、このホスト区分の判断は残る。
-
 組み込み方式は、Obsidian 1.13.7 から 1.15.1 で次の三つを試して選んだ。
 
 | 方式                           | 試した結果                                                                                   | 判断                                                              |
@@ -94,7 +92,7 @@ Rust から作った Wasm と、wasm-bindgen が生成する呼び出し口（Ja
 
 Chrome 拡張も同じリポジトリにあるため、審査は拡張のソースも Obsidian のプラグインの規則で調べる。拡張にない Obsidian の API（`activeDocument`、`createEl`、`Node.instanceOf()`、`requestUrl`）を勧める警告は拡張では従えないので、理由とともに [`accepted-findings.json`](../tools/obsidian-review/accepted-findings.json) に載せ、それ以外の指摘は残さない。例外は `manifest.json` の説明の 1 件で、日本語の説明を「。」で終えると、審査の句読点の検査が `.` `!` `?` しか認めないため警告になる。利用者に読ませる文を優先してこの警告を残し、`obsidian-review` ではこの検査を外している。
 
-掲載されれば、対応する端末のObsidian内で検索・インストール・更新確認ができ、配布ファイルを手で置く必要がなくなる。[更新は自動ではない](https://help.obsidian.md/community-plugins#update-plugins)。[Obsidian Syncでのプラグイン同期](https://help.obsidian.md/sync/settings#selective-syncing)は掲載とは別の機能で、インストール済み・有効なプラグインの同期を端末ごとに設定する。
+コミュニティプラグインからは、対応する端末のObsidian内で検索・インストール・更新確認ができ、配布ファイルを手で置く必要がない。[更新は自動ではない](https://help.obsidian.md/community-plugins#update-plugins)。Chrome Web Store から入れた拡張は[自動で更新される](https://developer.chrome.com/docs/extensions/develop/concepts/extensions-update-lifecycle)。GitHub Releases の ZIP から入れた場合は、どちらも自動では更新されず、利用者が[両方を同じ版に差し替える](installation.md#更新と切り戻し)。[Obsidian Syncでのプラグイン同期](https://help.obsidian.md/sync/settings#selective-syncing)はコミュニティプラグインとは別の機能で、インストール済み・有効なプラグインの同期を端末ごとに設定する。
 
 ### Wasmでの非同期実行
 
@@ -215,7 +213,7 @@ Obsidian 1.15.1で追加確認したところ、未保存の文字列はエデ�
 
 版ごとの希望に対応する前と後では照合結果の意味が異なる。拡張とプラグインの片方だけを更新した場合は、照合結果を解釈せず、版の変更も受け付けない。購入、希望の追加・解除、操作を指定してObsidianで開く要求には、要求側の封筒に `editionWishes: true` を付ける。ペアリング、接続状態の確認、購入結果の再確認（`reconcile`）の契約は変えない。
 
-Obsidian は IPv4 ループバックにだけ待ち受けを開く。Chrome 拡張は割り当て済みの固有の `.localhost` 名とポートにだけ WebSocket を開く。外側の WebSocket は TLS のバイナリを運ぶだけで、承認コード、資格情報、業務データは TLS 1.3 の中でやり取りする。待ち受けは接続元アドレス、`Host`、拡張の `Origin`、経路を確認する。これらを相手の認証とは扱わず、[標準の暗号化経路](https://github.com/YukiIto1999/architecture-standard/blob/main/concerns/security/standard-cryptography.md#標準の暗号に任せる)に従い、暗号化前の業務入力や資格情報は送らない。平文や旧版の HTTPS に切り替えない。
+Obsidian は IPv4 ループバックにだけ待ち受けを開く。Chrome 拡張は割り当て済みの固有の `.localhost` 名とポートにだけ WebSocket を開く。外側の WebSocket は TLS のバイナリを運ぶだけで、承認コード、資格情報、業務データは TLS 1.3 の中でやり取りする。拡張で TLS を担う Wasm（[`runtimes/chrome/tls`](../runtimes/chrome/tls)）はバイト列だけを扱い、操作や書籍の型を持たない。待ち受けは接続元アドレス、`Host`、拡張の `Origin`、経路を確認する。これらを相手の認証とは扱わず、[標準の暗号化経路](https://github.com/YukiIto1999/architecture-standard/blob/main/concerns/security/standard-cryptography.md#標準の暗号に任せる)に従い、暗号化前の業務入力や資格情報は送らない。平文や旧版の HTTPS に切り替えない。
 
 拡張は WebSocket を開く前に、同じ名前とポートへ何も載せない HTTP 要求を送り、待ち受けがあるかだけを確かめる。待ち受けはこれに 404 を返す。Chrome は接続できなかった WebSocket を拡張のエラーとして一覧に残すが、接続できなかった `fetch` は残さない。そのため、Obsidian を閉じている間に商品ページを開いても、拡張のエラーは増えず、照合結果は「確認不可」となる。拡張は裏で接続を試し直さず、照合や設定画面の確認のたびに接続し直すので、Obsidian が同じポートで待ち受けを再開すれば次の照合から元に戻る。
 
@@ -419,34 +417,3 @@ v0.1.0（2026-11-23）の公開前に、Linux（Obsidian 1.15.1、Chromium 154�
 | 購入を保存に渡す前と、渡した後に取消またはプラグイン停止を起こす                                                                                                                        | 前者はVaultが変わらず、後者は確定済みか結果不明を区別し、未保存と断定しない                                                                                                          |
 
 通信契約と依存方向は契約・構造の検査で、版の同一性と状態遷移は公開業務操作の検査で押さえる。対応サイト、実店舗からの登録、本棚、版の移動、入出力、アーカイブと復元は[要件の受入条件](requirements.md#受入条件)に従って確認する。
-
-## 標準にない採用と逸脱
-
-準拠の基準は[CONTRIBUTING](../CONTRIBUTING.md#アーキテクチャの標準)が案内する現在の標準本文である。
-Obsidian上の保持・記録とブラウザの確認・登録の分担は、利用者が承認した変更先として採用する。
-Obsidianには[標準のホスト区分](https://github.com/YukiIto1999/architecture-standard/blob/main/structure/runtimes/README.md#構成)を流用せず、プラグインが組み立て・受付・Vault操作を担う。Obsidian側に限り、[標準の別プロセス・ネイティブライブラリによる組み込み](https://github.com/YukiIto1999/architecture-standard/blob/main/structure/skeleton.md#自己ホストと被ホスト)を、[同一成果物で配布できるWasmの組み込み](#配布条件)に置き換える。標準に沿う方式で別添バイナリや追加インストールなしに同じ運用と配布を満たせるようになった場合、またはWasmで必要な動作と停止の保証が成立しない場合は、この選定を見直す。Chrome拡張内に `core` を組み込まない規律は変えない。
-
-Wasm境界では、[Rustの非同期実行をTokioに固定する規律](https://github.com/YukiIto1999/architecture-standard/blob/main/languages/rust/tokio.md#runtime)に対し、Obsidianの非同期I/Oをプラグイン側で実行する。[実行試験](#wasmでの非同期実行)で、対象のWasm環境ではTokioのタイマーと、タスクが実行可能になるまで待つ使い方が成立しなかったためである。業務判断はプラグインへ複製せず、[Rustの副作用境界](https://github.com/YukiIto1999/architecture-standard/blob/main/languages/rust/connection.md#効果を言語の効果型で表す)との対応を製品の契約で示す。単一成果物のまま標準の実行機構で期限・取消・停止時の回収を保てる場合、またはプラグインへの委譲でこれらを保てない場合は、方式を見直す。
-
-アプリからの書き込みは一つの経路に集める。一方、Obsidianでの直接編集や利用者が選ぶ同期経由の書き込みまで同じ競合制御に通すことは必須にしない。これは、同じ集約へ書く全経路に同じ制御を求める[「整合性を一つの書き込みパスに閉じる」](https://github.com/YukiIto1999/architecture-standard/blob/main/concerns/transaction/single-write-path.md#整合性を一つの書き込みパスに閉じる)に対する例外である。[外部書き込みの実測](#照合と保存)では `Vault.process` が外部更新を上書きした。直接編集と同期方式の自由を維持したまま、外部更新も最終確認から確定まで同じ競合制御に通せるようになれば見直す。
-
-手動導入では、GitHub Releases で配る ZIP を[配布要件](requirements.md#公開と配布)に従って利用者が差し替える。
-GitHub Releases は新版を配布するが、展開済みの Chrome 拡張と Obsidian プラグインを同じ版に入れ替える機能は持たない。
-初版では[標準の署名検証付き自動更新の規律](https://github.com/YukiIto1999/architecture-standard/blob/main/structure/deploy/layout.md#配備対象と配備先)に対して手動更新を採り、配布物の署名とその検証は省かない。
-Obsidian のコミュニティプラグインと Chrome Web Store に掲載すると、両方がそれぞれの仕組みで自動更新される。その場合も Release の添付ファイルを正本とし、ストアには同じファイルを出す。
-利用者や更新頻度が増えて手動の差し替えを維持できなくなったとき、または両方を署名検証後に同じ版へ更新できる配布経路を採れるようになったときに見直す。
-
-[CI](../.github/workflows/ci.yml)はブランチの変更と PR に対してルートの `verify` を実行する。
-[Release ワークフロー](../.github/workflows/release.yml)は両コンポーネントを一度だけビルドし、手動導入用の ZIP、Obsidian が取得する `main.js` と `manifest.json`、Chrome Web Store に出す拡張の ZIP、依存のライセンスを作る。ZIP 以外は ZIP の中身と同じバイト列であることを梱包後に照合する。
-版タグは `0.5.0` のように `v` を付けない。Obsidian が版と同じ名前のタグの Release からプラグインを取得するためである。
-ZIP の SPDX SBOM を OSV-Scanner で検査し、Windows・Linux が同じ SHA-256 の ZIP で新規導入、再接続と Vault 保存を確認する。Windows では v0.1.0 の未確定な購入を保持したまま更新し、元の書籍フォルダだけで再照会できることも確認する。
-手動起動は受け入れまでで止まり、証明を発行しない。
-版タグからの起動では、同じ走行で受け入れた添付ファイルと SBOM を対象に GitHub Actions が署名付きビルド証明を発行する。
-証明と添付ファイルのハッシュの照合が通った場合だけ公開し、Immutable Releases が公開版と添付ファイルを証明する。
-
-[標準の Cosign 規定](https://github.com/YukiIto1999/architecture-standard/blob/main/tools/build/cosign.md)に対し、GitHub 上で公開する添付ファイルには、長期の署名鍵を運用せず公開工程を検証できる OIDC 署名を採る。
-公開リポジトリの GitHub Actions の署名記録は [Sigstore の公開透明性ログ](https://docs.github.com/en/actions/concepts/security/artifact-attestations#how-github-generates-artifact-attestations)にも残る。
-公開ログへの記録を許容できない配布先を追加する場合、または GitHub の証明で公開工程と配布物を照合できなくなった場合は見直す。
-運用手順は [CONTRIBUTING](../CONTRIBUTING.md#配布版の準備) に置く。
-
-Chrome と Obsidian は TLS 内の書籍操作に同じ TypeScript の検証スキーマを使う。TLS の Wasm アダプターはバイト列だけを扱い、操作や書籍の型を持たない。TypeScript 以外の利用主体を追加し、同じスキーマを直接使えなくなった場合は、公開契約の供給方法を見直す。

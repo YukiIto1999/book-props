@@ -50,6 +50,9 @@ export class VaultFiles implements BookFiles {
     update: (raw: string, currentPath: string) => string,
   ): Promise<string> {
     const file = this.file(path);
+    // 最新の内容を受け取った後にObsidianの外から書き換えられると、この保存が上書きする。利用者が
+    // 直接の編集と同期の方法を自由に選べるように、外部の書き込みには同じ競合の確認を求めない。
+    // その自由を保ったまま、確定まで同じ確認に通せるようになったら見直す。
     await this.app.vault.process(file, (latest) => {
       if (this.file(file.path) !== file) throw new Error("対象の本ページが置き換わりました。");
       return update(latest, file.path);

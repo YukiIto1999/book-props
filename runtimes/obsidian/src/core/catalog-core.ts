@@ -1,3 +1,7 @@
+// 子プロセスやネイティブライブラリにせず、Wasmとして`main.js`に同梱する。どちらもOSごとのファイルを
+// 別に配る必要があるが、コミュニティプラグインとして取得されるのは`main.js`、`manifest.json`、
+// `styles.css`だけである。どちらかを別添のファイルや追加の導入なしに配れるようになるか、Wasmで
+// 必要な動作と停止を保てなくなったら見直す。
 import wasm from "../../../../pkg/book-props-vault/book_props_vault_bg.wasm";
 import {
   admits,

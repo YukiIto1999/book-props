@@ -8,6 +8,9 @@ publish = false
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+# 非同期の実行機構を入れず、Obsidian の非同期 I/O はプラグインが待つ。wasm32-unknown-unknown の Tokio は、
+# タイマーと、実行できるタスクが無いときの待機で止まる。成果物を増やさずに期限、取消、停止時の回収を
+# Tokio で保てるようになるか、プラグインで保てなくなったら見直す
 [dependencies]
 book-props-statement = { path = "../statement" }
 serde = { version = "1", features = ["derive"] }

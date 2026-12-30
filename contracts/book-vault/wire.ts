@@ -1,3 +1,6 @@
+// The contract is TypeScript source because both ends, the Chrome extension and the Obsidian
+// plugin, validate with these schemas directly. Reconsider how it is supplied when a consumer that
+// cannot use them directly is added.
 import { z } from "zod";
 
 export const endpoint = "/book-props/v1";

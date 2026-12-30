@@ -194,4 +194,4 @@ CI が終わっていないか取り消されていた場合は、その CI の�
 
 ## アーキテクチャの標準
 
-[architecture-standard](https://github.com/YukiIto1999/architecture-standard)を使用する。準拠を判断するときは作業環境の現行の標準本文と適用手順を参照する。標準から外れている箇所は[アーキテクチャ](docs/architecture.md#標準にない採用と逸脱)に記す。
+[architecture-standard](https://github.com/YukiIto1999/architecture-standard)を使用する。準拠を判断するときは作業環境の現行の標準本文と適用手順を参照する。

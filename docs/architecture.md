@@ -31,11 +31,11 @@ flowchart LR
 
 本・版・所有・購入希望は、購入時に同時に変更するため、一つの蔵書コンテキストで扱う。本棚と読書記録は同じ本を使う。ブラウザとObsidianの数だけ業務コンテキストや正本を作らない。
 
-上の責務と依存方向を、現行 `architecture-standard` の [skeleton](https://github.com/YukiIto1999/architecture-standard/blob/main/structure/skeleton.md)、[ブラウザ拡張の runtime](https://github.com/YukiIto1999/architecture-standard/blob/main/structure/runtimes/browser-extension/layout.md)、[core](https://github.com/YukiIto1999/architecture-standard/blob/main/structure/core/layout.md)、[公開契約](https://github.com/YukiIto1999/architecture-standard/blob/main/structure/contracts/layout.md) に対応付ける。
+上の責務と依存方向を、現行 `architecture-standard` の [skeleton](https://github.com/YukiIto1999/architecture-standard/blob/main/means/skeleton/README.md)、[ブラウザ拡張の runtime](https://github.com/YukiIto1999/architecture-standard/blob/main/means/skeleton/runtimes/browser-extension/layout.md)、[core](https://github.com/YukiIto1999/architecture-standard/blob/main/means/skeleton/core/layout.md)、[公開契約](https://github.com/YukiIto1999/architecture-standard/blob/main/means/skeleton/contracts/layout.md) に対応付ける。
 
 ### 実行単位と言語
 
-Chromeの拡張と表示、およびそれを動かすホストには、標準が定める [TypeScript](https://github.com/YukiIto1999/architecture-standard/blob/main/languages/README.md#言語と役割) と [Chromium Manifest V3](https://github.com/YukiIto1999/architecture-standard/blob/main/languages/typescript/chromium.md) を使う。商品ページに触れる処理と資格情報付きの通信は、Chromeの異なる実行コンテキストに置く。
+Chromeの拡張と表示、およびそれを動かすホストには、標準が定める [TypeScript](https://github.com/YukiIto1999/architecture-standard/blob/main/means/languages.md#実装単位の役割と接続の要件で言語を選ぶ) と [Chromium Manifest V3](https://github.com/YukiIto1999/architecture-standard/blob/main/means/typescript/chromium.md) を使う。商品ページに触れる処理と資格情報付きの通信は、Chromeの異なる実行コンテキストに置く。
 
 Obsidianのプラグインも TypeScript で、`core` は Rust で書く。`core` は WebAssembly に変換し、プラグインと拡張から呼び出す。
 
@@ -183,7 +183,7 @@ Obsidian 1.15.1で追加確認したところ、未保存の文字列はエデ�
 未確定の移動は本棚から案内し、管理画面で再開する。
 本棚の読み取り中に一覧が変わった場合は、異なる時点の本ページを混ぜて表示しない。
 
-確定の範囲、拒否、結果不明の分類は、[applicationのトランザクション](https://github.com/YukiIto1999/architecture-standard/blob/main/structure/core/application.md#トランザクション)に従い、ファイル操作や通信の実装ではなく業務操作が決める。
+確定の範囲、拒否、結果不明の分類は、[applicationのトランザクション](https://github.com/YukiIto1999/architecture-standard/blob/main/means/skeleton/core/application.md#コミットの範囲の抽象は-application-が-port-として宣言しinfrastructure-が実装する)に従い、ファイル操作や通信の実装ではなく業務操作が決める。
 
 ## 接続と資格情報
 
@@ -203,7 +203,7 @@ Obsidian 1.15.1で追加確認したところ、未保存の文字列はエデ�
 
 版ごとの希望に対応する前と後では照合結果の意味が異なる。拡張とプラグインの片方だけを更新した場合は、照合結果を解釈せず、版の変更も受け付けない。購入、希望の追加・解除、操作を指定してObsidianで開く要求には、要求側の封筒に `editionWishes: true` を付ける。ペアリング、接続状態の確認、購入結果の再確認（`reconcile`）の契約は変えない。
 
-Obsidian は IPv4 ループバックにだけ待ち受けを開く。Chrome 拡張は割り当て済みの固有の `.localhost` 名とポートにだけ WebSocket を開く。外側の WebSocket は TLS のバイナリを運ぶだけで、承認コード、資格情報、業務データは TLS 1.3 の中でやり取りする。拡張で TLS を担う Wasm（[`runtimes/chrome/tls`](../runtimes/chrome/tls)）はバイト列だけを扱い、操作や書籍の型を持たない。待ち受けは接続元アドレス、`Host`、拡張の `Origin`、経路を確認する。これらを相手の認証とは扱わず、[標準の暗号化経路](https://github.com/YukiIto1999/architecture-standard/blob/main/concerns/security/standard-cryptography.md#標準の暗号に任せる)に従い、暗号化前の業務入力や資格情報は送らない。平文や旧版の HTTPS に切り替えない。
+Obsidian は IPv4 ループバックにだけ待ち受けを開く。Chrome 拡張は割り当て済みの固有の `.localhost` 名とポートにだけ WebSocket を開く。外側の WebSocket は TLS のバイナリを運ぶだけで、承認コード、資格情報、業務データは TLS 1.3 の中でやり取りする。拡張で TLS を担う Wasm（[`runtimes/chrome/tls`](../runtimes/chrome/tls)）はバイト列だけを扱い、操作や書籍の型を持たない。待ち受けは接続元アドレス、`Host`、拡張の `Origin`、経路を確認する。これらを相手の認証とは扱わず、[標準の暗号化経路](https://github.com/YukiIto1999/architecture-standard/blob/main/concerns/cryptography/standard-cryptography.md#暗号は検証済みの標準の実装に任せる)に従い、暗号化前の業務入力や資格情報は送らない。平文や旧版の HTTPS に切り替えない。
 
 拡張は WebSocket を開く前に、同じ名前とポートへ何も載せない HTTP 要求を送り、待ち受けがあるかだけを確かめる。待ち受けはこれに 404 を返す。Chrome は接続できなかった WebSocket を拡張のエラーとして一覧に残すが、接続できなかった `fetch` は残さない。そのため、Obsidian を閉じている間に商品ページを開いても、拡張のエラーは増えず、照合結果は「確認不可」となる。拡張は裏で接続を試し直さず、照合や設定画面の確認のたびに接続し直すので、Obsidian が同じポートで待ち受けを再開すれば次の照合から元に戻る。
 

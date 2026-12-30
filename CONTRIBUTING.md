@@ -110,7 +110,7 @@ global のフックを使わない環境では、`git config core.hooksPath .git
 
 ## コミット
 
-一つのコミットに一つの目的を入れる。件名は `型: 日本語の要約` の一行とし、本文は付けない。変更の目的と文末は、[commit-purpose](https://github.com/YukiIto1999/architecture-standard/blob/main/principles/documentation/commit-purpose.md)と[sentence-endings](https://github.com/YukiIto1999/architecture-standard/blob/main/principles/documentation/sentence-endings.md)に従う。
+一つのコミットに一つの目的を入れる。件名は `型: 日本語の要約` の一行とし、本文は付けない。変更の目的と文末は、[コミットの件名の決まり](https://github.com/YukiIto1999/architecture-standard/blob/main/means/git.md#コミットの件名には変更の対象とそこで成り立つ結果を書く)と[sentence-endings](https://github.com/YukiIto1999/architecture-standard/blob/main/principles/documentation/sentence-endings.md)に従う。
 
 ## 配布版の準備
 

@@ -59,7 +59,8 @@ const undetected = (outcomes?.outcomes ?? [])
       summary: outcome.summary,
       overlaps_changed_lines: overlapped.length > 0,
       overlapped_changed_lines: overlapped,
-      // structure/tests/methods.md「テストの有効性」の原因表の分類。分析の後に人が書く
+      // architecture-standard の principles/verification/coverage-and-mutation-as-leads.md の
+      // 未検出の分類。分析の後に人が書く
       cause: null,
       severity: null,
       note: null,

@@ -6455,6 +6455,33 @@ fn a_reference_admits_a_collection_name_after_the_subtitle_of_the_same_volume() 
 }
 
 #[test]
+fn a_format_link_recognizes_a_complete_subtitle_after_the_volume_without_a_separator() {
+    let print = "架空選集(下) 物語の街 (北文庫 7-18)";
+    let paper = json!([{"id":"print","title":print,"volume":"下","authors":["山田"],
+        "wanted":false,"editions":[{"id":"p","owned":false,"wanted":true,"isbns":["9780306406157"]}]}]);
+    let kindle = json!([{"id":"ebook","title":"架空選集(下) : 物語の街 : 物語ファイル (北文庫)",
+        "volume":"下","partTitle":"物語の街 : 物語ファイル","authors":["山田"],"wanted":false,
+        "editions":[{"id":"e","owned":false,"wanted":true,"isbns":[],
+            "workReferences":[{"kind":"amazonAsin","value":"0306406152"}]}]}]);
+    let page = json!({"title":"架空選集(下) ―物語の街― 物語ファイル (北文庫)","authors":["山田"],
+        "identifiers":[{"kind":"amazonAsin","value":"B0TESTNEW1"}],"workIsbns":["9780306406157"]});
+    let found = request("inspect", page, paper);
+    assert_eq!(found["editionId"], "p", "{found}");
+    assert_eq!(found["wanted"], true);
+    for (title, wanted) in [
+        (print, true),
+        ("架空選集(上) 物語の街 (北文庫 7-17)", false),
+        ("架空選集(下) 物語の海 (北文庫 7-18)", false),
+        ("架空選集(下) 物語の (北文庫 7-18)", false),
+        ("架空選集(下) 物語の街 別冊 (北文庫 7-18)", false),
+    ] {
+        let page = json!({"title":title,"authors":["山田"],"isbns":["9780306406157"]});
+        let found = request("inspect", page, kindle.clone());
+        assert_eq!(found["wanted"], wanted, "{title}: {found}");
+    }
+}
+
+#[test]
 fn a_collection_name_after_the_title_leaves_the_edition_to_the_other_facts() {
     let books = |label: Value, details: Value| {
         json!([{"id":"work","title":"図録","authors":["山田太郎"],"wanted":false,"editions":[

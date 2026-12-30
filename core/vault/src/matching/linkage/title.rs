@@ -677,8 +677,22 @@ impl Title {
     }
 
     /// The words of the subtitles without the volumes, if any tells the title apart.
-    fn subtitle(&self) -> Option<String> {
-        let start = self.parts.iter().copied().find(|&start| start > 0)?;
+    fn subtitle(&self, longer: &Self) -> Option<String> {
+        let start = self
+            .parts
+            .iter()
+            .copied()
+            .find(|&start| start > 0)
+            .or_else(|| {
+                // A printed title can leave just a space after the volume, as `選集(下) 街の話
+                // (北文庫 7-18)`. Borrow the boundaries only if the other heading spells the whole
+                // short title up to a separator, not just the first letters of a different subtitle.
+                let end = spelled_from(&longer.words, 0, &self.key)?;
+                if !longer.parts.contains(&end) {
+                    return None;
+                }
+                spelled_from(&self.words, 0, &longer.proper)
+            })?;
         Some(self.without_volumes(start)).filter(|text| length(text) >= 2 && tells(text))
     }
 

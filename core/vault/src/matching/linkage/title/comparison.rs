@@ -418,10 +418,11 @@ pub(super) fn incompatible(
         // A store may add the name of a collection to the subtitle of the same volume, as
         // `選集(上) 街の話 物語ファイル` for `選集 : 街の話 (上)`.
         let collected = volumes == Some(true)
+            && !title.part.is_empty()
             && other.part.is_empty()
             && !title.part_words.iter().any(|word| accompanies(word))
-            && other.subtitle().is_some_and(|subtitle| {
-                title.part.strip_prefix(subtitle.as_str()).is_some()
+            && other.subtitle(title).is_some_and(|subtitle| {
+                title.part.starts_with(&subtitle)
                     && title.unnumbered().starts_with(&other.unnumbered())
             });
         if !title.part.is_empty() && !omission && !named && !cut && !extended && !collected {

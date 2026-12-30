@@ -232,6 +232,8 @@ export class Connection {
   };
 
   private open(client: WebSocket, origin: string): void {
+    // WebSocketの内側でTLSを終端する。HTTPSで直接受けるにはChromeのプロファイルへの証明書の登録が、
+    // Native MessagingにはOSごとの実行ファイルとその登録が要り、どちらも利用者に求めない。
     const transport = createWebSocketStream(client);
     const tls = new TLSSocket(transport, { isServer: true, secureContext: this.context });
     const disconnected = new AbortController();

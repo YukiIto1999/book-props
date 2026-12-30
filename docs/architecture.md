@@ -69,24 +69,16 @@ Chrome 拡張（[`runtimes/chrome`](../runtimes/chrome)）の `src/` では、`c
 
 ## Obsidianへの組み込み
 
-組み込み方式は、Obsidian 1.13.7 から 1.15.1 で次の三つを試して選んだ。
+デスクトップのObsidianでは、Rustの `core` をWebAssemblyとして `main.js` に同梱する。プラグインがChromeとの接続・認証とVaultの読み書きを持ち、`core` が業務判断と確定の指示を持つ。`core` はObsidian API、ファイルパス、プロセスの標準入出力に依存させない。
 
-| 方式                           | 試した結果                                                                                   | 判断                                                              |
-| ------------------------------ | -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| プラグインが同梱する子プロセス | Rust の実行ファイルを標準入出力でつなぎ、照合から購入の保存まで動いた                        | 別添の実行ファイルが要るため、[配布条件](#配布条件)を満たさない   |
-| Node-API のネイティブライブラリ | `.node` を読み込んで呼び出せた                                                               | OS・アーキテクチャ別の成果物が要る点は子プロセスと同じ            |
-| Rust を WebAssembly に変換     | Wasm を含めた `main.js` と `manifest.json` だけで読み込め、Node API や子プロセスなしで保存できた | 採用する。OS 別の実行ファイルなしで配布できる                     |
+Obsidian 1.13.7 から 1.15.1 では、Wasm を含む `main.js` と `manifest.json` だけで読み込め、Node API や子プロセスなしで保存できた。Linux の Obsidian 1.15.1 と Chromium 154 では、実際の Manifest V3 拡張からループバックで要求を受け、Wasm の `core` で照合と購入の確定を処理できた。製品の受け入れは[実アプリでの観測](#実アプリでの観測)に記す。
 
 ### 配布条件
 
 [配布要件](requirements.md#公開と配布)に従い、GitHub Releases では Chrome 拡張と Obsidian プラグインを同じ版で添付し、両方をまとめた ZIP と、ストアへそのまま出せるファイルを同じビルドから作る。
-ストアに掲載するときにも、業務処理、Vault の保存形式、Chrome との契約や接続方式を変えず、同じプラグイン成果物を使えることを組み込み方式の選定条件にする。
+どの配布先でも同じプラグイン成果物を使い、業務処理、Vault の保存形式、Chrome との契約や接続方式を変えない。
 
-[Community Pluginsの標準配布](https://docs.obsidian.md/plugins/releasing/submit-plugin)でObsidianが取得するのは `main.js`、`manifest.json`、任意の `styles.css` で、個別の実行ファイルや `.node` は含まれない。[公開時の規約](https://docs.obsidian.md/community-directory/developer-policies)では依存の自己インストールも認めていない。別添の子プロセスを前提にすると、そのまま掲載するだけでは動かない。
-
-デスクトップ側の組み込み方式は、Rustの `core` をWebAssemblyとして `main.js` に同梱する方式に絞る。プラグインがChromeとの接続・認証とVaultの読み書きを持ち、`core` が業務判断と確定の指示を持つ。`core` はObsidian API、ファイルパス、プロセスの標準入出力に依存させない。配布先ごとの業務実装や、子プロセスとWasmの二系統は作らない。
-
-Linux の Obsidian 1.15.1 と Chromium 154 で、`main.js` と `manifest.json` だけのプラグインが、実際の Manifest V3 拡張からループバックで要求を受け、Wasm の `core` で照合と購入の確定を処理できることを確かめてから、この方式に絞った。Chrome との接続方式を選んだ根拠は[接続方式の選定](#接続方式の選定)に、製品の受け入れは[実アプリでの観測](#実アプリでの観測)に記す。
+[Community Pluginsの標準配布](https://docs.obsidian.md/plugins/releasing/submit-plugin)でObsidianが取得するのは `main.js`、`manifest.json`、任意の `styles.css` で、個別の実行ファイルや `.node` は含まれない。[公開時の規約](https://docs.obsidian.md/community-directory/developer-policies)では依存の自己インストールも認めていない。
 
 Rust から作った Wasm と、wasm-bindgen が生成する呼び出し口（JavaScript）と型（`.d.ts`）は、生成物としてルートの [`pkg/`](../pkg) に版管理する。Obsidian の審査はリポジトリを素の Node 環境で取り出し、ルートの `package.json` の `build` を動かして Release の `main.js` と比べるが、その環境には Rust も wasm-bindgen もない。`build`（`nx run book-props:build-obsidian`）は `pkg/` から Node と npm の依存（esbuild）だけで `main.js` を作り、Release も同じ手順で作るので、両者は同じバイト列になる。`pkg/` が Rust のソースと食い違っていないことは、`verify` の `wasm-check` が devenv で作り直して 1 バイト単位で照らして確かめる。作り直しても同じバイト列になるように、依存の crate のパスに入る `CARGO_HOME` は固定の名前に置き換えている。
 
@@ -96,9 +88,7 @@ Chrome 拡張も同じリポジトリにあるため、審査は拡張のソー�
 
 ### Wasmでの非同期実行
 
-Obsidian 1.13.7 で試すと、`wasm32-unknown-unknown` 向けの Tokio のタイマーを使う経路と、実行できるタスクがなく通知を待つ経路は、どちらも Wasm の `unreachable` で止まった。[TokioのWasm制約](https://docs.rs/tokio/1.53.1/tokio/#wasm-support)にも、タイマーを持たない環境と待機に関する制限がある。
-
-そのため、Wasm の中で Tokio を起動して Obsidian の非同期 I/O を待つ構成は採らない。プラグインが Vault API を非同期で実行し、Wasm は渡された結果に基づいて業務判断を進める。`core` は非同期の実行機構を持たず、Tokio も `async-trait` も使わない。期限・取消・停止時の扱いと、保存の確定前後で結果を区別することは、プラグインが持つ（[接続と資格情報](#接続と資格情報)）。
+`core` は非同期の実行機構を持たない。プラグインが Vault API を非同期で実行し、Wasm は渡された結果に基づいて業務判断を進める。期限・取消・停止時の扱いと、保存の確定前後で結果を区別することは、プラグインが持つ（[接続と資格情報](#接続と資格情報)）。
 
 ## 記録の表現
 
@@ -249,10 +239,6 @@ v0.3.0 からの更新では、ホーム直下の `Book Props <識別子>` を�
 v0.4.0 からの更新では、保存済みの拡張 ID を使わずに同じ接続用フォルダと識別子で受付を再開するため、フォルダを選び直さない。拡張の再読み込みで切れた許可だけを求め直す。
 保留を手で解除しても購入の結果は確定せず、再登録する前にObsidianの記録を確認するよう案内する。
 拡張は、購入、結果の再確認、保留記録の破棄を同時に実行しない。再確認中に別の画面から操作しても、照会中の保留記録や次の購入の記録を変更しない。
-
-### 接続方式の選定
-
-v0.1.0 の HTTPS は、使う Chrome プロファイルへの証明書の登録が要り、鍵保管を使えない環境では接続を始められなかった。Native Messaging は、OS ごとの実行ファイルと登録の手順が要る。WebSocket の内側で TLS を使う方式は、[Windows](https://github.com/YukiIto1999/book-props/actions/runs/45303968237/job/138143972686) と [Linux](https://github.com/YukiIto1999/book-props/actions/runs/45308569337/job/138158959091) の実 Chrome と Obsidian で、証明書を登録せずに二つの Vault の記録を分けて取得し、別 Vault と未承認・使用済みのコードを拒否した。そのためこの方式に切り替え、中継や旧 HTTPS は併設しない。
 
 ## 書誌取得と対応サイト
 

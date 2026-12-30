@@ -74,13 +74,12 @@ impl Codes {
     /// Follow one edge in either direction. Two references to an absent
     /// third product are not a link between these two editions.
     fn related(&self, references: &Self, edition: &Edition) -> bool {
-        edition.archived_at.is_none()
-            && (!references.keys.is_empty() && references.identify(edition)
-                || edition
-                    .work_references
-                    .iter()
-                    .filter_map(identifier_key)
-                    .any(|key| self.names(&key)))
+        !references.keys.is_empty() && references.identify(edition)
+            || edition
+                .work_references
+                .iter()
+                .filter_map(identifier_key)
+                .any(|key| self.names(&key))
     }
 
     fn into_references(mut self) -> Vec<EditionIdentifier> {
@@ -583,10 +582,9 @@ fn locate_book<'a>(
     if !title.is_empty() && (!references.keys.is_empty() || !codes.keys.is_empty()) {
         let mut related = visible_books().filter(|book| {
             book.archived_at.is_none()
-                && book
-                    .editions
-                    .iter()
-                    .any(|edition| codes.related(references, edition))
+                && book.editions.iter().any(|edition| {
+                    edition.archived_at.is_none() && codes.related(references, edition)
+                })
         });
         if let Some(book) = related.next() {
             if related.next().is_some()
@@ -679,6 +677,17 @@ fn unknown_book(
     let decision = match action {
         _ if !creates_book(action) => Decision::None,
         _ if product.title.trim().is_empty() => insufficient_evidence(&request.books, action),
+        // An archived format cannot identify an active book, but a corroborated link to it
+        // still rules out creating a second book, even after the user picked "new".
+        _ if request.books.iter().any(|book| {
+            book.editions.iter().any(|edition| {
+                (book.archived_at.is_some() || edition.archived_at.is_some())
+                    && codes.related(&references, edition)
+            }) && corroborated(book, product, &product_key(product))
+        }) =>
+        {
+            return Outcome::undetermined(Decision::ConflictingEvidence);
+        }
         _ => Decision::CreateBook,
     };
     Outcome {
@@ -889,15 +898,21 @@ impl<'a> Evidence<'a> {
                 {
                     return Ok(inferred);
                 }
-                return Ok(
-                    if selected == Some("new")
-                        || active.iter().all(|stored| self.distinct_from(stored))
-                    {
-                        EditionMatch::New
-                    } else {
-                        EditionMatch::Uncertain
-                    },
-                );
+                if selected != Some("new")
+                    && !active.iter().all(|stored| self.distinct_from(stored))
+                {
+                    return Ok(EditionMatch::Uncertain);
+                }
+                if creates_book(self.request.action)
+                    && visible().any(|stored| {
+                        stored.archived_at.is_some()
+                            && self.codes.related(&self.references, stored)
+                            && !self.distinct_from(stored)
+                    })
+                {
+                    return Err(Ambiguous);
+                }
+                return Ok(EditionMatch::New);
             };
             if selected == Some("new") {
                 return Err(Ambiguous);

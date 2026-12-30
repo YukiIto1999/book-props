@@ -4024,6 +4024,35 @@ fn an_archived_book_does_not_report_ownership_or_wish_but_still_blocks_duplicate
 }
 
 #[test]
+fn a_format_link_cannot_recreate_an_archived_book_or_edition_in_either_direction() {
+    for (mut page, mut books) in wished_paper_and_kindle("新装版") {
+        books[0]["archivedAt"] = json!("2026-01-01");
+        page["title"] = json!("天体観測 (北文庫)");
+        let hidden = request("inspect", page.clone(), books.clone());
+        assert_eq!(hidden["bookId"], Value::Null);
+        assert_eq!(hidden["wanted"], false);
+        for action in ["purchase", "recordOwnership", "setWish"] {
+            for selection in [None, Some(json!({"bookId":"new"}))] {
+                let result = decide(action, page.clone(), books.clone(), selection);
+                assert_eq!(
+                    result["decision"]["kind"], "conflictingEvidence",
+                    "{result}"
+                );
+            }
+        }
+        books[0]["archivedAt"] = Value::Null;
+        books[0]["editions"][0]["archivedAt"] = json!("2026-01-01");
+        page["label"] = Value::Null;
+        page["title"] = json!("天体観測");
+        let result = request("setWish", page, books);
+        assert_eq!(
+            result["decision"]["kind"], "conflictingEvidence",
+            "{result}"
+        );
+    }
+}
+
+#[test]
 fn an_archived_edition_does_not_hide_an_active_book_or_count_as_another_owned_edition() {
     let mut books = catalog();
     books[0]["editions"][0]["archivedAt"] = json!("2025-01-01T00:00:00Z");

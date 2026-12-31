@@ -415,8 +415,8 @@ fn nameless(name: &str) -> bool {
         .all(|character| matches!(character, '.' | '-' | ' '))
 }
 
-/// Adds a person unless the entry names nobody or the list already names them; a role fills one
-/// the list lacks.
+/// Adds a person unless the entry names nobody. A person the list already names gains the roles it
+/// lacks, as a supervisor listed again among the translators.
 fn add(list: &mut Vec<Person>, name: &str, role: Option<String>) {
     // Without its role a name may end in a long vowel written as a hyphen, as in `キニ-/著`.
     let name = tidy(name);
@@ -424,13 +424,14 @@ fn add(list: &mut Vec<Person>, name: &str, role: Option<String>) {
         return;
     }
     let key = name_key(&name);
-    if let Some(known) = list.iter_mut().find(|person| name_key(&person.name) == key) {
-        if known.role.is_none() {
-            known.role = role;
+    match list.iter_mut().find(|person| name_key(&person.name) == key) {
+        Some(known) => {
+            if let Some(role) = role {
+                add_roles(&mut known.role, &role);
+            }
         }
-        return;
+        None => list.push(Person { name, role }),
     }
-    list.push(Person { name, role });
 }
 
 /// The key that compares two spellings of a name or publisher: width, case, spaces, `・`, and
@@ -580,27 +581,24 @@ fn stated_role(entry: &str) -> (&str, Option<Option<String>>) {
 /// the names it is listed with, even when the entry that carries the role names nobody.
 pub(crate) fn statement_people(statement: &str) -> Vec<Person> {
     let tidied = tidy(statement);
-    let entries: Vec<(&str, Option<Option<String>>)> = tidied
+    let mut entries: Vec<(&str, Option<Option<String>>)> = tidied
         .split([',', ';', '、'])
         .map(str::trim)
         .filter(|entry| !entry.is_empty())
         .map(stated_role)
         .collect();
-    let mut result = Vec::with_capacity(entries.len());
-    let mut following: Option<String> = None;
-    for (name, role) in entries.into_iter().rev() {
-        if let Some(role) = role {
-            following = role;
+    let mut following = None;
+    for (_, role) in entries.iter_mut().rev() {
+        if role.is_some() {
+            following.clone_from(role);
+        } else {
+            role.clone_from(&following);
         }
-        if nameless(name) {
-            continue;
-        }
-        result.push(Person {
-            name: name.to_owned(),
-            role: following.clone(),
-        });
     }
-    result.reverse();
+    let mut result = Vec::with_capacity(entries.len());
+    for (name, role) in entries {
+        add(&mut result, name, role.flatten());
+    }
     result
 }
 
@@ -619,14 +617,10 @@ pub(crate) fn record_people(creators: &[String], statement: Option<&str>) -> Vec
     let mut unmatched = Vec::new();
     for (index, person) in people.iter_mut().enumerate() {
         let key = name_key(&person.name);
-        match stated
-            .iter()
-            .enumerate()
-            .find(|(at, named)| !used[*at] && name_key(&named.name) == key)
-        {
-            Some((at, named)) => {
+        match stated.iter().position(|named| name_key(&named.name) == key) {
+            Some(at) => {
                 used[at] = true;
-                person.role.clone_from(&named.role);
+                person.role.clone_from(&stated[at].role);
             }
             None => unmatched.push(index),
         }
@@ -854,6 +848,41 @@ mod tests {
                 [person("西宮市大谷記念美術館", Some("編"))]
             );
         }
+    }
+
+    #[test]
+    fn a_person_listed_again_keeps_every_role() {
+        assert_eq!(
+            people(&list(&[
+                "岡和田 晃(監修)",
+                "見田 航介",
+                "岡和田晃(翻訳)",
+                "見田 航介(訳・解説)",
+                "岡和田 晃(監修)",
+                "見田 航介(著)"
+            ])),
+            [
+                person("岡和田 晃", Some("監修・訳")),
+                person("見田 航介", Some("訳・解説"))
+            ]
+        );
+        let statement = "山口能迪 監訳,山口能迪, 成田昇司 訳";
+        let translators = [
+            person("山口 能迪", Some("監訳・訳")),
+            person("成田 昇司", Some("訳")),
+        ];
+        assert_eq!(
+            record_people(&list(&["山口, 能迪", "成田, 昇司"]), Some(statement)),
+            translators
+        );
+        // A second mention leaves the names spelled otherwise as many as the catalogue's.
+        assert_eq!(
+            record_people(&list(&["山口, 能迪", "成田, 昇治"]), Some(statement)),
+            [
+                person("山口 能迪", Some("監訳・訳")),
+                person("成田 昇治", Some("訳"))
+            ]
+        );
     }
 
     #[test]

@@ -39,6 +39,37 @@ export function surugayaCodes(scripts: Scripts, id: string): Codes {
 const kind = "(?:(?:基本|拡張)?ルールブック|リプレイ|シナリオ(?:集)?|サプリメント|データ集)";
 const originalNote = new RegExp(`^【オリジナル】\\s*(?:${kind}(?:[＆&・]${kind})*\\s+)?`, "u");
 
+// What the store writes of the copy it sells rather than of the book: its grade, what came with it
+// or is missing, and that a set lacks volumes. Ahead of the title nothing opens the bracket after
+// such a note, so any words of that kind are the store's.
+const leadingNote =
+  /^[☆★■]?(?:ランク[A-Z])?(?:未完)?$|^(?:セット|(?:初版)?限定)$|付き?$|帯付|欠|不備|状態難/u;
+// Brackets behind the title may be its own, as in `月の暦（月の満ち欠け）`, so only the store's
+// phrases count there.
+const closingNote =
+  /\s*[(（](?:ランク[A-ZＡ-Ｚ]|状態：[^()（）]*|[^()（）]*(?:不備|状態難|帯付き?|付録無|欠品|[^ぁ-ん]欠け|切取|書込)(?:有り?|あり)?)(?:[(（][^()（）]*[)）])?[)）]$/u;
+// The volume a note gives, alone or after what makes the copy special, as `限定6` or `初版発行3`.
+const volumeNote = /^(?:限定版?|初版(?:発行)?)?((?:別巻)?\d{1,3}|上下?|中|下)$/u;
+
+/**
+ * The title without the store's notes ahead of it, each closed by a bracket nothing opens, as in
+ * `ランクB)付録付)５）`. A volume moves behind the title, where the store's other headings have it. A
+ * version gets its opening bracket, as only the reader knows which versions are editions.
+ */
+function withoutNotes(heading: string): string {
+  const [note, words = ""] = /^([^()（）]*)[)）]\s*/u.exec(heading) ?? [];
+  if (note === undefined) return heading;
+  const title = withoutNotes(heading.slice(note.length));
+  const written = words.normalize("NFKC");
+  const [, volume] = volumeNote.exec(written) ?? [];
+  if (volume) {
+    const stated = title.normalize("NFKC").includes(`(${volume})`);
+    return stated ? title : `${title} (${volume})`;
+  }
+  if (leadingNote.test(written)) return title;
+  return /版[A-Z]?$/u.test(written) ? `(${words})${title}` : heading;
+}
+
 /**
  * The title and the people of a product page. The heading ends in the book's authors and its
  * circle, each after ` / `. Only names the detail rows repeat are taken for those, so a title that
@@ -60,14 +91,14 @@ export function surugayaWork(
   const known = new Set([key(publisher), ...credits.map(({ name }) => key(name))]);
   const parts = heading
     .replace(/^<<[^<>]+>>\s*/u, "")
-    .replace(originalNote, "")
+    .replace(closingNote, "")
     .split(" / ");
   // The last name first, which leaves a person the heading does not name behind all it does.
   const named: string[] = [];
   while (parts.length > 1 && known.has(key(parts.at(-1)))) named.push(key(parts.pop()));
   const place = ({ name }: Credit) => named.indexOf(key(name));
   return {
-    title: parts.join(" / "),
+    title: withoutNotes(parts.join(" / ")).replace(originalNote, ""),
     credits: credits.toSorted((one, other) => place(other) - place(one)),
   };
 }

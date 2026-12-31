@@ -6,9 +6,14 @@ import { credit, listedCredits } from "../../../libs/book-products/credits.ts";
 import { splitEdition } from "../../../libs/book-products/kinokuniya.ts";
 import { melonbooksTitle } from "../../../libs/book-products/melonbooks.ts";
 import { netoffIsbn, netoffTitle } from "../../../libs/book-products/netoff.ts";
-import { names, publisherName, withoutSaleNotes } from "../../../libs/book-products/page-text.ts";
+import {
+  names,
+  publisherName,
+  titleStatement,
+  withoutSaleNotes,
+} from "../../../libs/book-products/page-text.ts";
 import { surugayaBook, surugayaCodes, surugayaWork } from "../../../libs/book-products/surugaya.ts";
-import { readAuthors } from "./statement-reader.mjs";
+import { readAuthors, readStatement } from "./statement-reader.mjs";
 
 void test("BOOTH's mixed categories count as books only when the product says it is one", () => {
   const trpg = "204";
@@ -137,14 +142,33 @@ void test("every row 駿河屋 repeats for one role names a person, after those 
 });
 
 void test("駿河屋's own notes leave the title, but words the details do not repeat stay", () => {
-  for (const [heading, author, publisher, title] of [
+  for (const [heading, author, publisher, title, label] of [
     ["<<日本文学>> 吾輩は猫である 上 / 夏目漱石", "夏目漱石", "集英社", "吾輩は猫である 上"],
     ["【オリジナル】 ルールブック＆シナリオ 冬の国 / かりん堂", "猫又", "かりん堂", "冬の国"],
     ["<<TRPG>> 卓の記録 / 猫又 / 猫又＆潮屋Ｇ", "猫又", "猫又＆潮屋G", "卓の記録"],
     ["光 / 影", "夏目漱石", "集英社", "光 / 影"],
     ["夏目漱石", "夏目漱石", undefined, "夏目漱石"],
+    // Notes on the copy, ahead of the title and behind the names.
+    ["<<化学>> 冬の国 / 夏目漱石 / 集英社（ランクB）", "夏目漱石", "集英社", "冬の国"],
+    ["<<教育>> ランクB)付録付)冬の国", "夏目漱石", "集英社", "冬の国"],
+    ["☆ランクB未完)冬の国 1～8巻セット / 夏目漱石", "夏目漱石", "集英社", "冬の国 1～8巻セット"],
+    ["状態不備)冬の国(状態：状態難(詳細は備考をご覧ください))", "猫又", "集英社", "冬の国"],
+    // A volume or a version tells the book from others, and only an edition is its label.
+    ["ランクB)５）冬の国 / 夏目漱石", "夏目漱石", "集英社", "冬の国 (5)"],
+    ["特典欠)限定6)冬の国 特装版", "夏目漱石", "集英社", "冬の国 (6)", "特装版"],
+    ["限定１２）冬の国 特装版（１２）", "夏目漱石", "集英社", "冬の国 特装版（１２）"],
+    ["付録付)改訂版)冬の国", "夏目漱石", "集英社", "冬の国", "改訂版"],
+    ["駿河屋限定版）冬の国(5)", "夏目漱石", "集英社", "(駿河屋限定版)冬の国(5)"],
+    ["パンフ)冬の国（完）", "夏目漱石", "集英社", "パンフ)冬の国（完）"],
+    // Brackets of the title's own.
+    ["月の暦（月の満ち欠け） / 夏目漱石", "夏目漱石", "集英社", "月の暦（月の満ち欠け）"],
+    ["熱力学（状態方程式） / 夏目漱石", "夏目漱石", "集英社", "熱力学（状態方程式）"],
   ]) {
-    assert.equal(surugayaWork(heading, [["著", [author]]], publisher).title, title);
+    const work = surugayaWork(heading, [["著", [author]]], publisher);
+    assert.deepEqual(readStatement(titleStatement(work.title)), {
+      title,
+      ...(label && { label }),
+    });
   }
 });
 

@@ -13,10 +13,12 @@ peerDependencyRules:
     eslint-plugin-import>eslint: "10"
     eslint-plugin-react>eslint: "10"
 
-# nx pins minimatch 11.0.8 and @microsoft/eslint-plugin-sdl pins eslint-plugin-n 17.10.3, which uses minimatch 9;
-# neither line has a fix for GHSA-c859-jr93-m5j4 or GHSA-3924-r96c-gp9w.
+# nx pins minimatch 11.0.8 and @isaacs/nonrecursive-glob-match 1.1.0, and @microsoft/eslint-plugin-sdl pins
+# eslint-plugin-n 17.10.3, which uses minimatch 9; none of them has a fix for GHSA-c859-jr93-m5j4,
+# GHSA-3924-r96c-gp9w, GHSA-p9q2-3w37-w9wr, GHSA-x3pc-7mcg-p4r2 or GHSA-69rp-mmxg-f33g.
 overrides:
-  "minimatch@>=7 <11.0.10": ^11.0.10
+  "@isaacs/nonrecursive-glob-match@<1.1.11": ^1.1.11
+  "minimatch@>=7 <11.0.25": ^11.0.25
 
 # esbuild's install script only checks the binary that its platform package already provides.
 allowBuilds:

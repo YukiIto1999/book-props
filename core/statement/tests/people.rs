@@ -185,6 +185,42 @@ fn a_space_parts_the_people_whose_role_follows_a_slash() {
 }
 
 #[test]
+fn a_space_parts_the_people_whose_role_stands_before_the_name() {
+    for (written, named) in [
+        (
+            "漫画 アマヅミ 原作・監修 VIC Game Studios",
+            vec![
+                ("アマヅミ", Some("漫画")),
+                ("VIC Game Studios", Some("原作・監修")),
+            ],
+        ),
+        (
+            "漫画 さかもとびん 原作 小太刀 右京 キャラクターデザイン RAHWIA",
+            vec![
+                ("さかもとびん", Some("漫画")),
+                ("小太刀 右京", Some("原作")),
+                ("RAHWIA", None),
+            ],
+        ),
+        (
+            "監修 ココネ株式会社",
+            vec![("ココネ株式会社", Some("監修"))],
+        ),
+        ("著 監修 山田太郎", vec![("山田太郎", Some("監修"))]),
+        // A role that closes the line is another one of the last person.
+        ("監修 山田太郎 訳", vec![("山田太郎", Some("訳"))]),
+        // A given name spelled like a role may also be a family name.
+        ("文 在寅", vec![("文 在寅", None)]),
+    ] {
+        let named: Vec<Person> = named
+            .into_iter()
+            .map(|(name, role)| person(name, role))
+            .collect();
+        assert_eq!(people(&list(&[written])), named, "{written}");
+    }
+}
+
+#[test]
 fn takes_off_a_role_it_does_not_store() {
     assert_eq!(
         people(&list(&[

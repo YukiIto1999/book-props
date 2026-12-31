@@ -1,8 +1,8 @@
 //! One name of an entry and the roles written with it: in brackets, after a space or a slash,
-//! straight after the name, or before it and a colon or slash.
+//! straight after the name, or before it and a colon, slash or space.
 
 use super::listing::{uncovered, without_others};
-use super::roles::{Roles, is_brief, is_given_name, joined_word, role_apart, role_of};
+use super::roles::{Roles, is_brief, is_given_name, joined_word, role_apart, role_before, role_of};
 use crate::text::{is_japanese, separations};
 
 /// A name and the roles written before and after it: none where the entry says nothing of what the
@@ -178,10 +178,15 @@ fn closing(text: &str, own: impl Fn(&str) -> Option<(&str, Roles)>) -> Option<(&
     slashed.or_else(|| own(text))
 }
 
-/// Splits a role written before a name and a colon or slash off it, as in `協力:Ozy` or `監修/Ozy`.
+/// Splits a role written before a name off it: before a colon or slash, as in `協力:Ozy` or
+/// `監修/Ozy`, or a space, as in `監修 ココネ株式会社`.
 fn led(text: &str) -> Option<(&str, Roles)> {
-    let (name, roles) = separations(text, |character| matches!(character, ':' | '/'))
-        .find_map(|at| Some((&text[at + 1..], role_apart(&text[..at])?)))?;
+    let marked = separations(text, |character| matches!(character, ':' | '/'))
+        .find_map(|at| Some((&text[at + 1..], role_apart(&text[..at])?)));
+    let (name, roles) = marked.or_else(|| {
+        let (word, name) = text.split_once(' ')?;
+        Some((name, role_before(word)?))
+    })?;
     let name = name.trim();
     (!name.is_empty()).then_some((name, roles))
 }

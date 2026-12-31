@@ -1,7 +1,7 @@
 //! The words sources write for what a person did for a book, and the roles Book Props stores for
 //! them.
 
-use crate::text::{is_kanji, is_katakana, tidy};
+use crate::text::{is_japanese, is_kanji, is_katakana, tidy};
 
 /// The roles Book Props stores, each with the other words sources write for it. Picture books and
 /// the catalogue records that transcribe them spell some in kana.
@@ -371,6 +371,15 @@ pub(super) fn role_of(phrase: &str) -> Option<Roles> {
 /// name one or say what one was for, as `昆虫監修`.
 pub(super) fn role_apart(phrase: &str) -> Option<Roles> {
     read(phrase, true)
+}
+
+/// The roles in a word that stands before a name and a space, as in `漫画 アマヅミ`. A word that is
+/// also a name may be one there, as in `文 在寅`.
+pub(super) fn role_before(word: &str) -> Option<Roles> {
+    if is_given_name(word) || !word.chars().any(is_japanese) {
+        return None;
+    }
+    role_of(word)
 }
 
 /// Whether `text` is nothing but role words, as `著`, `(著)` or nothing at all.

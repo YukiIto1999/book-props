@@ -1,7 +1,7 @@
 //! The names one entry writes together: listed with `、`, on one line with the role of each, or joined
 //! with `/` or `&`.
 
-use super::roles::{Roles, only_roles, role_apart};
+use super::roles::{Roles, only_roles, role_apart, role_before};
 use crate::text::{is_japanese, is_katakana, separations};
 
 /// The ways a list says that it leaves out others.
@@ -136,9 +136,22 @@ pub(super) fn slashed(text: &str) -> Option<Vec<(&str, Option<Roles>)>> {
     })
 }
 
-/// The entries of a list written with `、`, as in `朱鷺田 祐介、岡和田 晃 (監修)`.
+/// Whether the space between `before` and `after` parts two people of a `line` that writes the role
+/// before each name, as in `漫画 アマヅミ 原作・監修 VIC Game Studios`. A role that closes the line says
+/// more of the last person, as in `監修 山田太郎 訳`.
+fn before_role(line: &str, before: &str, after: &str) -> bool {
+    before
+        .split_once(' ')
+        .is_some_and(|(word, name)| role_before(word).is_some() && !only_roles(name))
+        && role_before(after).is_some()
+        && !line.rsplit(' ').next().is_some_and(only_roles)
+}
+
+/// The entries of a list written with `、`, as in `朱鷺田 祐介、岡和田 晃 (監修)`, or with the role
+/// before each name.
 pub(super) fn listed(text: &str) -> impl Iterator<Item = &str> {
-    split(text, '、', |before, after| !within_name(before, after))
+    split(text, ' ', |before, after| before_role(text, before, after))
+        .flat_map(|entry| split(entry, '、', |before, after| !within_name(before, after)))
 }
 
 /// Whether Latin `text` reads as a person's or group's name rather than part of one: it has at

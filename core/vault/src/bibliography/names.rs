@@ -342,11 +342,29 @@ fn standalone(text: &str) -> bool {
     words.len() >= 2 && !words.iter().any(|word| COMPANY.contains(&word.as_str()))
 }
 
-/// Splits names written together with `/` or `&` when every part is a name of its own, as in
-/// `菊池 たけし/F.E.A.R.` or `元宮秀介&ワンナップ`; `Simon & Schuster` stays one name. Text without
-/// either mark is its one part, as it is already tidied.
+/// Where `mark` separates `text`. A mark inside brackets or quotes separates nothing.
+fn separations(text: &str, mark: impl Fn(char) -> bool) -> impl Iterator<Item = (usize, char)> {
+    let mut depth = 0_usize;
+    text.char_indices().filter(move |(_, character)| {
+        match character {
+            '(' | '[' | '【' | '〔' | '「' | '『' => depth += 1,
+            ')' | ']' | '】' | '〕' | '」' | '』' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        depth == 0 && mark(*character)
+    })
+}
+
+/// Splits names joined with `/` or `&` when every part is a name of its own, as in
+/// `菊池 たけし/F.E.A.R.` or `元宮秀介&ワンナップ`; `Simon & Schuster` stays one name.
 fn combined(text: &str) -> Vec<&str> {
-    let parts: Vec<&str> = text.split(['/', '&']).map(str::trim).collect();
+    let mut parts = Vec::new();
+    let mut start = 0;
+    for (at, mark) in separations(text, |character| matches!(character, '/' | '&')) {
+        parts.push(text[start..at].trim());
+        start = at + mark.len_utf8();
+    }
+    parts.push(text[start..].trim());
     let japanese = parts.iter().any(|part| part.chars().any(is_japanese));
     let names = parts.iter().all(|part| !part.is_empty())
         && (japanese || parts.iter().all(|part| standalone(part)));
@@ -877,6 +895,24 @@ mod tests {
         assert_eq!(
             people(&list(&["Mark Richards & Neal Ford"])),
             [person("Mark Richards", None), person("Neal Ford", None)]
+        );
+    }
+
+    #[test]
+    fn a_mark_inside_brackets_separates_nothing() {
+        for written in [
+            "「スピン/spin」編集部",
+            "『A&B』制作委員会",
+            "渡辺恒彦(ヒーロー文庫/イマジカインフォス)",
+        ] {
+            assert_eq!(people(&list(&[written])), [person(written, None)]);
+        }
+        assert_eq!(
+            people(&list(&["「スピン/spin」編集部/山田太郎"])),
+            [
+                person("「スピン/spin」編集部", None),
+                person("山田太郎", None)
+            ]
         );
     }
 

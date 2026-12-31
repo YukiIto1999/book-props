@@ -5,7 +5,6 @@ import {
   date,
   httpsImage,
   labelledCells,
-  names,
   optionalField,
   titleStatement,
   type PageReading,
@@ -51,7 +50,7 @@ function extract(doc: Document, page: URL): PageReading | undefined {
   const cover = doc.querySelector(".l-product__image img")?.getAttribute("src");
   return {
     heading: titleStatement(title, edition),
-    authors: names(listedCredits(authors)),
+    credits: listedCredits(authors),
     ...codes.collected(),
     ...optionalField("publisher", row("出版社")),
     ...optionalField("publishedOn", date(row("発売年月日"))),

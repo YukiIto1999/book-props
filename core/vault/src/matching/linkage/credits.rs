@@ -1,7 +1,7 @@
 //! Compare names in like roles, allowing variant spellings across scripts.
 use super::text::{Script, alike, folded, kana_sound, kept, key, latin_sound, length, script};
-use crate::bibliography::supporting;
 use crate::model::AuthorRole;
+use book_props_statement::supporting;
 
 /// What a person credited on a book did.
 #[derive(Clone, Copy, PartialEq, Eq)]

@@ -15,14 +15,14 @@ ROOT = Path(__file__).resolve().parents[2]
 BUNDLES = {
     "obsidian": ("main.js", "manifest.json"),
     "chrome": (
-        "book_props_edition_bg.wasm", "content.js", "icon-128.png", "icon-16.png", "icon-32.png", "icon-48.png",
+        "book_props_statement_bg.wasm", "content.js", "icon-128.png", "icon-16.png", "icon-32.png", "icon-48.png",
         "manifest.json", "options.html", "options.js", "popup.html", "popup.js", "ui.css", "vault_tls_bg.wasm",
         "worker.js", "_locales/ja/messages.json",
     ),
 }
-# Release modules with link maps under target/wasm-link/. Chrome's worker loads the edition reader
+# Release modules with link maps under target/wasm-link/. Chrome's worker loads the statement reader
 # on its own; Obsidian links the same code as part of the Vault.
-WASM_CRATES = {"book-props-vault", "book-props-browser-tls", "book-props-edition"}
+WASM_CRATES = {"book-props-vault", "book-props-browser-tls", "book-props-statement"}
 NOTICE_NAME = re.compile(r"^(licen[cs]e|notice|copying|copyright)([-_.]|$)", re.IGNORECASE)
 VERSION = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)")
 

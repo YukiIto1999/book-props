@@ -21,7 +21,7 @@ use title::{CORE, Overlap, Title, TitleSignals};
 use super::{EditionMatch, Evidence, main_heading, unarchived_ids};
 use crate::identity::{is_isbn_key, normalized};
 use crate::model::{Book, Decision, Edition, IdentifierKind, MatchReason as R, Product};
-use book_props_edition::{distinct_editions, names_revision, same_label};
+use book_props_statement::{distinct_editions, names_revision, same_label};
 
 /// Five-fold validation grouped by heading. Scores below OFFER do not compete;
 /// a strong match must also lead the best reading of every other work.

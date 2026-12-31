@@ -4,8 +4,9 @@
 
 use super::title::{BookHeading, conflicts, record_heading};
 use super::volume::{Heading, heading_key};
-use super::{Described, names, roles, with_roles};
-use crate::model::{Alternate, BibliographyRevision, Book, Edition, Person};
+use super::{Described, roles, with_roles};
+use crate::model::{Alternate, BibliographyRevision, Book, Edition};
+use book_props_statement::{Person, name_key};
 
 /// The text a book has once a revision is written.
 pub(super) struct Settled {
@@ -52,7 +53,7 @@ fn key(heading: &Heading) -> String {
 fn group(people: &[Person]) -> Vec<(String, Option<&str>)> {
     let mut keys: Vec<(String, Option<&str>)> = people
         .iter()
-        .map(|person| (names::name_key(&person.name), person.role.as_deref()))
+        .map(|person| (name_key(&person.name), person.role.as_deref()))
         .collect();
     keys.sort_unstable();
     keys

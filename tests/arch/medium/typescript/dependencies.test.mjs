@@ -69,7 +69,7 @@ const wasm = /^\.\.\/\.\.\/\.\.\/\.\.\/pkg\/book-props-vault\/book_props_vault(?
 /** The extension's worker adapters that load generated Wasm bindings, each with the bindings it loads. */
 const extensionWasm = new Map([
   ["adapters/vault-transport.ts", "../../../../pkg/book-props-browser-tls/vault_tls.js"],
-  ["adapters/page-reading.ts", "../../../../pkg/book-props-edition/book_props_edition.js"],
+  ["adapters/page-reading.ts", "../../../../pkg/book-props-statement/book_props_statement.js"],
 ]);
 /** Packages that only some layers or files of the plugin may use. */
 const confined = new Map([

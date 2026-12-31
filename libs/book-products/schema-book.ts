@@ -1,4 +1,5 @@
 import { Codes } from "./codes.ts";
+import { credit } from "./credits.ts";
 import type { Row } from "./evidence.ts";
 import {
   hasType,
@@ -15,6 +16,7 @@ import {
   httpsImage,
   names,
   optionalField,
+  publisherName,
   titleStatement,
   type PageReading,
 } from "./page-text.ts";
@@ -177,9 +179,9 @@ export function schemaBook(
   for (const [label, value] of rows) codes.row(label, value);
   return {
     heading: titleStatement(name, book.bookEdition),
-    authors: names(book.author),
+    credits: names(book.author).map((author) => credit(author)),
     ...codes.collected(),
-    ...optionalField("publisher", names(book.publisher ?? book.brand)[0]),
+    ...optionalField("publisher", publisherName(book.publisher ?? book.brand)),
     ...optionalField("publishedOn", date(this.released(doc, rows))),
     ...optionalField("cover", httpsImage(book.image, page.href)),
   };

@@ -31,7 +31,7 @@ pub use model::{
     EnrichmentPlan, ExpiryRequest, IdentifierKind, ImportPlan, ImportRequest, IsbnList,
     LookupAnswer, ManagementCommand, ManagementPlan, ManagementRequest, MissingCopies, MoveBackup,
     MoveCopy, MoveMarker, MovePlan, MoveRequest, MoveSource, MoveStage, NewBook, NoteFacts,
-    OptionsRequest, Outcome, Ownership, OwnershipFilter, Person, PortableEnvelope, PortableExport,
+    OptionsRequest, Outcome, Ownership, OwnershipFilter, PortableEnvelope, PortableExport,
     PortableNote, PortableNotes, PortableProblem, PortableVerdict, Predecessor, PresentNote,
     Product, PurchaseKey, RangeKind, Reading, ReadingStatus, Receipt, ReceiptExpiry, ReceiptWrite,
     ReconcileRequest, Reconciliation, RestoreRequest, RestoreTargets, Selection, SeriesEntry,

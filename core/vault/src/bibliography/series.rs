@@ -59,7 +59,7 @@ pub(crate) fn before_known_series<'a>(title: &'a str, series: &str) -> Option<&'
         text.strip_suffix("シリーズ").unwrap_or(text).trim_end()
     }
 
-    let series = super::tidy(series);
+    let series = book_props_statement::tidy(series);
     if let Some(before) = before_numbered_series(title, &series) {
         return Some(before);
     }

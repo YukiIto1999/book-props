@@ -16,7 +16,7 @@ devenv shell -- pnpm verify
 - 利用者から見える契約は[要件](docs/requirements.md)、コードの責務と境界は[アーキテクチャ](docs/architecture.md)を確認する。生成物ではなく正本を変更し、振る舞いを変えた場合は同じ変更で要件と検査を更新する。
 - 整形、lint、型、依存の境界、業務と保存のテストに加え、Obsidian コミュニティの自動審査と同じ設定で版管理しているファイル全体を調べる [`tools/obsidian-review`](tools/obsidian-review/review.mjs) が、警告を含む指摘が一つでもあれば失敗する。Chrome 拡張では従えない Obsidian 向けの警告だけを、理由とともに [`accepted-findings.json`](tools/obsidian-review/accepted-findings.json) に載せる。件数が変わっても失敗するので、拡張の該当箇所を変えたら載せた件数を直す。指摘を減らした変更では同じ変更で件数を減らし、載せる指摘を増やすのは理由を書いた明示の編集だけにする。
 - Rust の `core` と Chrome 拡張の TLS の Wasm、wasm-bindgen が生成する呼び出し口と型は [`pkg/`](pkg) に版管理する。Obsidian の審査が Rust のない環境で `pnpm run build` から `main.js` を作り直すためである。[`core`](core) か [`runtimes/chrome/tls`](runtimes/chrome/tls) を変えたら、`devenv shell -- pnpm wasm` で `pkg/` を作り直し、同じコミットに含める。`verify` の `wasm-check` が作り直した結果と `pkg/` を比べ、違えば失敗する。`pkg/` は手で編集しない。
-- 業務の規則は [`core/vault`](core/vault) に置く。版の読み取りと比較の規則は [`core/edition`](core/edition) に置き、Chrome 拡張も商品の読み取りに使う。TypeScript 側には保存形式、ファイル操作、接続、画面を置く。層と読み込みの向きは[アーキテクチャ](docs/architecture.md#コードの配置と分担)を参照する。
+- 業務の規則は [`core/vault`](core/vault) に置く。版と、本を作った人の名前と役割の表記を読む規則は [`core/statement`](core/statement) に置き、Chrome 拡張も商品の読み取りに使う。書店の著者欄から [`libs/book-products`](libs/book-products) が取り出すのは、名前と、書店が名前と分けて示した役割の語だけにする。TypeScript 側には保存形式、ファイル操作、接続、画面を置く。層と読み込みの向きは[アーキテクチャ](docs/architecture.md#コードの配置と分担)を参照する。
 - 画面や保存経路を変えた場合は、合成データの一時Vaultと別のChromeプロファイルを使い、操作後の表示とMarkdownの両方を確かめる。報告には対象のコミット、OSとアプリの版、操作、期待結果と実際の結果を添える。証明書の秘密鍵、ペアリングコード、資格情報、利用者のVaultの内容は添付しない。
 
 ### 書誌照合の順位付け
@@ -85,11 +85,11 @@ mutation の分析は受入と別の走行で、入口が `nice -n 19` で起動
 
 ### 判定器の変更
 
-テストの置き場（`tests/`、`core/vault/tests/`、`runtimes/*/tests/`）の外にある判定器は、ルートの [`.gitattributes`](.gitattributes) に `judge` 属性で宣言する。
+テストの置き場（`tests/`、`core/*/tests/`、`runtimes/*/tests/`）の外にある判定器は、ルートの [`.gitattributes`](.gitattributes) に `judge` 属性で宣言する。
 同じ変更で変えた判定器は、統合先との分岐点 `$base` の版の宣言で次のように挙げ、期待値の出所を添えて報告する。
 
 ```sh
-git --attr-source="$base" diff --name-status "$base" -- ':(attr:judge)' tests/ core/vault/tests/ runtimes/obsidian/tests/ runtimes/chrome/tests/ .gitattributes ':(exclude,attr:-judge)'
+git --attr-source="$base" diff --name-status "$base" -- ':(attr:judge)' tests/ core/statement/tests/ core/vault/tests/ runtimes/obsidian/tests/ runtimes/chrome/tests/ .gitattributes ':(exclude,attr:-judge)'
 ```
 
 判定器と他の設定が同じファイルにあるものは宣言しない。

@@ -13,7 +13,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "book-props-edition"
+name = "book-props-statement"
 version = "0.1.0"
 dependencies = [
  "serde",
@@ -26,7 +26,7 @@ dependencies = [
 name = "book-props-vault"
 version = "0.1.0"
 dependencies = [
- "book-props-edition",
+ "book-props-statement",
  "serde",
  "serde_json",
  "tsify",

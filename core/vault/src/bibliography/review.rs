@@ -7,21 +7,11 @@ use super::alternate::{self, Answer, Settled};
 use super::lookup::{Statement, add_predecessors, revised_label};
 use super::series::without_series;
 use super::title::{self, BookHeading};
-use super::{Described, describe, names, present, roles, tidy_title, with_roles};
+use super::{Described, credited, describe, present, roles, tidy_title, with_roles};
 use crate::model::{
-    BibliographyRequest, BibliographyRevision, Book, Edition, EditionText, Person, SeriesEntry,
+    BibliographyRequest, BibliographyRevision, Book, Edition, EditionText, SeriesEntry,
 };
 use crate::text::date_key;
-
-/// The people a stored author list names in the stored spelling, with the roles kept beside the
-/// list and those written into its entries.
-fn normalized_people(book: &Book) -> Vec<Person> {
-    let mut people = Vec::with_capacity(book.authors.len());
-    for person in with_roles(&book.authors, &book.author_roles) {
-        names::add_people(&mut people, &person.name, person.role.as_deref());
-    }
-    people
-}
 
 /// The editions in the order their records speak for the book: unarchived ones first.
 fn speaking_order(book: &Book) -> impl Iterator<Item = &Edition> {
@@ -173,7 +163,7 @@ pub fn plan_review(request: &BibliographyRequest) -> BibliographyRevision {
     let primary = spoken(book, &records)
         .map(|(_, found)| found)
         .find(|found| !stored.contradicted_by(found));
-    let mut people = normalized_people(book);
+    let mut people = credited(&book.authors, &book.author_roles);
     let mut revision = BibliographyRevision::default();
     match primary {
         Some(found) if !found.title.is_empty() => {

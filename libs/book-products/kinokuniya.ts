@@ -2,7 +2,6 @@ import { Codes } from "./codes.ts";
 import { listedCredits } from "./credits.ts";
 import {
   clean,
-  names,
   optionalField,
   sharedImage,
   titleStatement,
@@ -33,7 +32,7 @@ function extract(doc: Document, page: URL, id: string): PageReading | undefined 
   const publisher = doc.querySelector('.infobox a[href*="publisher-key="]');
   return {
     heading: titleStatement(title, edition, [], lines),
-    authors: names(listedCredits(authors)),
+    credits: listedCredits(authors),
     ...codes.collected(),
     ...optionalField("publisher", clean(publisher?.textContent)),
     ...optionalField("cover", sharedImage(doc, page.href)),

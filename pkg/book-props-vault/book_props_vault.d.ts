@@ -189,11 +189,15 @@ export interface ShelfValue {
 export type ManagementCommand = { action: "editEdition"; bookId: string; baseline: Edition; value: Edition } | { action: "addEdition"; bookId: string; value: Edition } | { action: "updateCustomField"; bookId: string; baseline?: CustomField; value?: CustomField } | { action: "setReading"; bookId: string; baseline: Reading; value: Reading } | { action: "archive"; bookId: string; editionId?: string } | { action: "restore"; bookId: string; editionId?: string } | { action: "move"; bookId: string; editionId: string; destinationId: string } | { action: "restoreMoveCopy"; bookId: string; editionId: string } | { action: "recoverMove"; bookId: string } | { action: "cancelMove"; bookId: string };
 
 /**
- * A person named on a book, and the role they played when it is not plain authorship.
+ * A name as a page writes it, and the words the page sets beside it for what the person did.
  */
-export interface Person {
+export interface PageCredit {
     name: string;
     role?: string;
+    /**
+     * Whether the page turns names around, as `Thomas,David` or `雅章, 村上`.
+     */
+    inverted?: boolean;
 }
 
 /**
@@ -1320,6 +1324,14 @@ export function normalizeIsbns(values: string[]): IsbnList;
 export function openShelf(request: string): OpenShelf;
 
 /**
+ * [`page_authors`] for a runtime.
+ *
+ * # Errors
+ * Throws when a value is no `PageCredit`.
+ */
+export function pageAuthors(credits: PageCredit[]): string[];
+
+/**
  * [`page_edition`] for a runtime.
  *
  * # Errors
@@ -1456,6 +1468,7 @@ export interface InitOutput {
     readonly settleShelf: (a: number, b: number) => [number, number, number];
     readonly validIdentifiers: (a: number, b: number) => number;
     readonly validWorkReferences: (a: number, b: number) => number;
+    readonly pageAuthors: (a: number, b: number) => [number, number, number, number];
     readonly pageEdition: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number];
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;

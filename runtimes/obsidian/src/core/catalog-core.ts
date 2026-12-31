@@ -20,6 +20,7 @@ import {
   ndcSubsection,
   normalizeIsbns,
   openShelf,
+  pageAuthors,
   pageEdition,
   planChange,
   planEnrichment,
@@ -106,6 +107,7 @@ export type {
 export type CatalogCore = Readonly<{
   inspect: typeof inspect;
   pageEdition: typeof pageEdition;
+  pageAuthors: typeof pageAuthors;
   normalizeIsbns: typeof normalizeIsbns;
   isCanonicalIsbnList: typeof isCanonicalIsbnList;
   validIdentifiers: typeof validIdentifiers;
@@ -143,6 +145,7 @@ export function startCatalogCore(): CatalogCore {
   return {
     inspect,
     pageEdition,
+    pageAuthors,
     normalizeIsbns,
     isCanonicalIsbnList,
     validIdentifiers,

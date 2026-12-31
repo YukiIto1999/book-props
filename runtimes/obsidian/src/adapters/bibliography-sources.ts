@@ -48,8 +48,11 @@ export type BibliographySources = Readonly<{
   productPage(url: URL, signal: AbortSignal): Promise<Product | undefined>;
 }>;
 
-/** 書誌を保存する表記にし、ISBNを比べるcoreの規則。 */
-type SourceRules = Pick<CatalogCore, "describeRecord" | "normalizeIsbns" | "pageEdition">;
+/** 書誌と商品ページの記載を保存する表記にし、ISBNを比べるcoreの規則。 */
+type SourceRules = Pick<
+  CatalogCore,
+  "describeRecord" | "normalizeIsbns" | "pageAuthors" | "pageEdition"
+>;
 
 /**
  * 応答を待つ上限。国立国会図書館サーチは、キャッシュにない問い合わせに答えるまで2秒から45秒かかり
@@ -220,13 +223,13 @@ export function chooseRecord(
 async function lookupProduct(
   url: URL,
   signal: AbortSignal,
-  read: SourceRules["pageEdition"],
+  rules: SourceRules,
 ): Promise<Product | undefined> {
   const address = productAddress(url.href);
   if (!address) return undefined;
   const html = await publicText(address, "text/html", signal, "interactive");
   const reading = extractProduct(new DOMParser().parseFromString(html, "text/html"), address.href);
-  const parsed = product.safeParse(reading && readProduct(reading, read));
+  const parsed = product.safeParse(reading && readProduct(reading, rules));
   return parsed.success ? parsed.data : undefined;
 }
 
@@ -258,7 +261,7 @@ export function bibliographySources(rules: SourceRules): BibliographySources & B
         throw error;
       }
     },
-    productPage: (url, signal) => lookupProduct(url, signal, rules.pageEdition),
+    productPage: (url, signal) => lookupProduct(url, signal, rules),
     async record(isbn, signal) {
       const items = await pacer.ask(() => ndlItems({ isbn }, 5, signal, "background"), signal);
       return chooseRecord(items, isbn, rules);

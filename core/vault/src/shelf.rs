@@ -15,13 +15,14 @@ use std::fmt;
 use unicode_normalization::UnicodeNormalization;
 
 use self::field::{EDITION_TEXTS, Field, STANDARD, Value};
-use crate::bibliography::{author_key, author_keys, name_key};
+use crate::bibliography::{author_key, author_keys};
 use crate::identity::isbn13;
 use crate::model::{
     CustomField, Edition, OwnershipFilter, RangeKind, ShelfField, ShelfOverview, ShelfQuery,
     ShelfRange, ShelfRecord, ShelfRequest, ShelfSelection, ShelfTag, ShelfView, WishFilter,
 };
-use crate::text::{code_unit_order, fold, is_space, trim};
+use crate::text::{code_unit_order, fold, trim};
+use book_props_statement::{is_space, name_key};
 
 /// Books that tie on the sort field are ordered by this field's ranks, then by path.
 const TITLE: &str = "title";

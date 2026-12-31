@@ -1,10 +1,10 @@
 import { Codes, type BookCodes } from "./codes.ts";
+import { credit } from "./credits.ts";
 import { countsPages, type Row } from "./evidence.ts";
 import {
   clean,
   date,
   direct,
-  names,
   optionalField,
   sharedImage,
   titleStatement,
@@ -37,15 +37,15 @@ function extract(doc: Document, page: URL): PageReading | undefined {
     return label && value ? [[label, value] as const] : [];
   });
   const fields = new Map(rows);
-  const authors = names(
-    [...heading.querySelectorAll(".authorLink a")].map((a) => clean(a.textContent)),
+  const authors = [...heading.querySelectorAll(".authorLink a")].flatMap(
+    (link) => clean(link.textContent) ?? [],
   );
   const codes = rakutenBook({ rows, authors: authors.length });
   if (!codes) return undefined;
   return {
     heading: titleStatement(name),
     ...codes,
-    authors,
+    credits: authors.map((author) => credit(author)),
     // 楽天は出版社を「発行元」と表示する商品がある。「発売元」は販売を担う別の会社なので使わない。
     ...optionalField("publisher", fields.get("出版社") ?? fields.get("発行元")),
     ...optionalField("publishedOn", date(fields.get("発売日"))),

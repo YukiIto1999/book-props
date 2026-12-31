@@ -4,6 +4,7 @@ import { bookoff, bookoffCredits } from "../../../libs/book-products/bookoff.ts"
 import { mainBook } from "../../../libs/book-products/schema-book.ts";
 import { productOf } from "../../../libs/book-products/store.ts";
 import { valuebooks, valuebooksCredits } from "../../../libs/book-products/valuebooks.ts";
+import { readAuthors } from "./statement-reader.mjs";
 
 const page = "https://shopping.bookoff.co.jp/used/123?source=list";
 const other = { "@type": "Book", name: "関連本", url: "/used/456" };
@@ -84,41 +85,43 @@ void test("an inline main book and BOOKOFF's unlinked workExample each stand on 
 });
 
 void test("バリューブックス's one text for all of a book's people names each with the role", () => {
-  for (const [text, credits] of [
-    ["マイク・ジュリアン 著,松浦隼人 訳", ["マイク・ジュリアン(著)", "松浦隼人(訳)"]],
-    ["中川李枝子 さく,山脇百合子（絵本作家） え", ["中川李枝子(作)", "山脇百合子(絵)"]],
-    ["アルノー・ロレ 〔著〕,クイープ 訳／監修", ["アルノー・ロレ(著)", "クイープ(訳・監修)"]],
-    ["ジーン・ウェブスター，岩本 正恵（翻訳）", ["ジーン・ウェブスター", "岩本 正恵（翻訳）"]],
+  for (const [text, authors] of [
+    ["マイク・ジュリアン 著,松浦隼人 訳", ["マイク・ジュリアン", "松浦隼人 (訳)"]],
+    ["中川李枝子 さく,山脇百合子（絵本作家） え", ["中川李枝子 (作)", "山脇百合子 (絵)"]],
+    ["アルノー・ロレ 〔著〕,クイープ 訳／監修", ["アルノー・ロレ", "クイープ (訳・監修)"]],
+    ["ジーン・ウェブスター，岩本 正恵（翻訳）", ["ジーン・ウェブスター", "岩本 正恵 (訳)"]],
+    // The note that tells the person from others of the same name is no part of the name.
+    ["上野誠（文学） 著", ["上野誠"]],
     // A word that is no role is a part of the name.
     ["茨木のり子,CANACANA family", ["茨木のり子", "CANACANA family"]],
-    // Only the Vault can tell the given name of 水原 文 from a role.
     ["水原 文", ["水原 文"]],
-    ["谷川俊太郎 文,和田誠 絵", ["谷川俊太郎 文", "和田誠 絵"]],
-    ["著:山田太郎, 翻訳:島田浩二", ["山田太郎(著)", "島田浩二(翻訳)"]],
-    ["著:山田太郎,協力者:佐藤一郎", ["山田太郎(著)", "佐藤一郎(協力者)"]],
+    ["谷川俊太郎 文,和田誠 絵", ["谷川俊太郎 (文)", "和田誠 (絵)"]],
+    ["著:山田太郎, 翻訳:島田浩二", ["山田太郎", "島田浩二 (訳)"]],
+    // The label is the role, so the name keeps the word that would be one after it.
+    ["著:佐々木 文,協力者:佐藤一郎", ["佐々木 文 (著)", "佐藤一郎 (協力)"]],
     [
       "著:レイチェル カーソン,原著:Carson,Rachel,翻訳:簗一, 青樹",
-      ["レイチェル カーソン(著)", "Rachel Carson(原著)", "青樹 簗一(翻訳)"],
+      ["レイチェル カーソン", "Rachel Carson (原著)", "青樹 簗一 (訳)"],
     ],
     [
       "著:マーチン,Jr.,ビル,イラスト:カール,エリック,原著:O’Reilly,Charles A.,3",
-      ["ビル・マーチン Jr.(著)", "エリック・カール(イラスト)", "Charles A. O’Reilly 3(原著)"],
+      ["ビル・マーチン Jr.", "エリック・カール (イラスト)", "Charles A. O’Reilly 3 (原著)"],
     ],
     ["Unknown:喜一郎, 長谷川,出演:七海ひろき", ["長谷川 喜一郎", "七海ひろき"]],
   ]) {
-    assert.deepEqual(valuebooksCredits(text), credits);
+    assert.deepEqual(readAuthors(valuebooksCredits(text)), authors);
   }
 });
 
 void test("BOOKOFF notes a role once for the people it closes, or for each person alone", () => {
-  for (const [people, credits] of [
+  for (const [people, authors] of [
     [
       [
         ["ダスティンボズウェル", ""],
-        ["トレバーフォシェ", "【著】"],
+        ["トレバーフォシェ", "【編】"],
         ["角征典", "【訳】"],
       ],
-      ["ダスティンボズウェル(著)", "トレバーフォシェ(著)", "角征典(訳)"],
+      ["ダスティンボズウェル (編)", "トレバーフォシェ (編)", "角征典 (訳)"],
     ],
     [
       [
@@ -126,10 +129,10 @@ void test("BOOKOFF notes a role once for the people it closes, or for each perso
         ["柳田理科雄", "(著者)"],
         ["田中芳樹", "(原作)"],
       ],
-      ["藤嶋マル", "柳田理科雄(著者)", "田中芳樹(原作)"],
+      ["藤嶋マル", "柳田理科雄", "田中芳樹 (原作)"],
     ],
   ]) {
-    assert.deepEqual(bookoffCredits(people), credits);
+    assert.deepEqual(readAuthors(bookoffCredits(people)), authors);
   }
 });
 
@@ -150,11 +153,11 @@ void test("BOOKOFF's page names the people with their roles, and its JSON-LD whe
       querySelector: () => null,
       querySelectorAll: (selector) => parts[selector] ?? [],
     };
-    return bookoff.extract(doc, url, productOf(bookoff, url)).authors;
+    return readAuthors(bookoff.extract(doc, url, productOf(bookoff, url)).credits);
   };
   assert.deepEqual(authors([link("ダスティンボズウェル", "【著】, "), link("角征典", "【訳】")]), [
     "ダスティンボズウェル",
-    "角征典(訳)",
+    "角征典 (訳)",
   ]);
   assert.deepEqual(authors([]), ["ダスティンボズウェル", "角征典"]);
 });

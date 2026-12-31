@@ -9,7 +9,7 @@ mod shelf;
 
 pub use bibliography::{
     Alternate, AuthorRole, BibliographyRequest, BibliographyRevision, CatalogueRecord,
-    DescribedRecord, EditionText, EnrichmentPlan, LookupAnswer, Person, Predecessor, SeriesEntry,
+    DescribedRecord, EditionText, EnrichmentPlan, LookupAnswer, Predecessor, SeriesEntry,
     StatedNdc,
 };
 pub use management::{

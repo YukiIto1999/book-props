@@ -4,9 +4,9 @@
 //! and authors the user keeps stay as they are, with the record's spelling kept beside them.
 
 mod alternate;
+mod authors;
 mod classification;
 mod lookup;
-mod names;
 mod review;
 mod series;
 mod text;
@@ -14,21 +14,21 @@ mod title;
 mod volume;
 pub(crate) use volume::heading_key;
 
+pub(crate) use authors::{author_key, author_keys, credited};
 pub(crate) use classification::ndc_number;
 pub use classification::{ndc_classes, ndc_section, ndc_subsection};
 pub use lookup::plan_enrichment;
 pub(crate) use lookup::{WrittenEdition, pending_lookup};
-pub(crate) use names::{author_key, author_keys, name_key, supporting};
 pub use review::plan_review;
 pub(crate) use series::before_known_series;
-pub(crate) use text::{tidy, tidy_title};
+pub(crate) use text::tidy_title;
 
 use std::cmp::Reverse;
 
+use book_props_statement::{Person, entry, people, record_people, tidy};
+
 use crate::identity::title_edition;
-use crate::model::{
-    AuthorRole, CatalogueRecord, DescribedRecord, Details, Person, Product, StatedNdc,
-};
+use crate::model::{AuthorRole, CatalogueRecord, DescribedRecord, Details, Product, StatedNdc};
 use crate::text::valid_month;
 
 fn present(value: Option<&str>) -> Option<String> {
@@ -60,16 +60,21 @@ fn issuers(statements: &[String], publisher: Option<&str>) -> Vec<String> {
     kept
 }
 
+/// The role stated beside an author list for one of its names.
+fn stated_role<'a>(stated: &'a [AuthorRole], name: &str) -> Option<&'a str> {
+    stated
+        .iter()
+        .find(|role| role.name == name)
+        .map(|role| role.role.as_str())
+}
+
 /// The people an author list names, each with the role stated beside the list for that name.
 fn with_roles(names: &[String], stated: &[AuthorRole]) -> Vec<Person> {
     names
         .iter()
         .map(|name| Person {
             name: name.clone(),
-            role: stated
-                .iter()
-                .find(|role| role.name == *name)
-                .map(|role| role.role.clone()),
+            role: stated_role(stated, name).map(str::to_owned),
         })
         .collect()
 }
@@ -91,7 +96,7 @@ impl Product {
     /// off the title when the product states that series, and, without a stated label, the edition
     /// a word of the title names.
     pub(crate) fn normalized(&self) -> Self {
-        let people = names::people(&self.authors);
+        let people = people(&self.authors);
         let series = present(self.series.as_deref());
         let title = series::source_title(&self.title, series.as_deref());
         let label = present(self.label.as_deref()).or_else(|| title_edition(&title));
@@ -185,7 +190,7 @@ pub(crate) fn describe(record: &CatalogueRecord) -> Described {
         title: heading.title,
         volume: heading.volume,
         part_title: heading.part_title,
-        people: names::record_people(&record.creators, record.statement.as_deref()),
+        people: record_people(&record.creators, record.statement.as_deref()),
         issuers: issuers(&record.publishers, publisher.as_deref()),
         published_month: record.published_month.as_deref().and_then(published_month),
         publisher,
@@ -200,7 +205,7 @@ pub(crate) fn describe(record: &CatalogueRecord) -> Described {
 /// screen: a name carries the role the book is saved with, as in `島田 浩二 (訳)`.
 #[must_use]
 pub fn author_entries(authors: &[String]) -> Vec<String> {
-    names::people(authors).iter().map(names::entry).collect()
+    people(authors).iter().map(entry).collect()
 }
 
 /// A National Diet Library record in the stored spelling, for the registration screen.
@@ -211,7 +216,7 @@ pub fn describe_record(record: &CatalogueRecord) -> DescribedRecord {
         title: described.title,
         volume: described.volume,
         part_title: described.part_title,
-        authors: described.people.iter().map(names::entry).collect(),
+        authors: described.people.iter().map(entry).collect(),
         publisher: described.publisher,
         issuers: described.issuers,
         published_month: described.published_month,

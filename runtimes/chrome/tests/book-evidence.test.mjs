@@ -4,7 +4,7 @@ import { amazonBook, amazonEdition } from "../../../libs/book-products/amazon-bo
 import { Codes } from "../../../libs/book-products/codes.ts";
 import { titleStatement, withoutImprint } from "../../../libs/book-products/page-text.ts";
 import { rakutenBook } from "../../../libs/book-products/rakuten.ts";
-import { readStatement } from "./edition-reader.mjs";
+import { readStatement } from "./statement-reader.mjs";
 
 const titleEvidence = (...page) => readStatement(titleStatement(...page));
 

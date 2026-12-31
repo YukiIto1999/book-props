@@ -2,18 +2,18 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { boothBook, boothTitle, shopName } from "../../../libs/book-products/booth.ts";
 import { bookwalkerCredit } from "../../../libs/book-products/bookwalker.ts";
-import { listedCredits } from "../../../libs/book-products/credits.ts";
+import { credit, listedCredits } from "../../../libs/book-products/credits.ts";
 import { splitEdition } from "../../../libs/book-products/kinokuniya.ts";
 import { melonbooksTitle } from "../../../libs/book-products/melonbooks.ts";
 import { netoffIsbn, netoffTitle } from "../../../libs/book-products/netoff.ts";
-import { names, withoutSaleNotes } from "../../../libs/book-products/page-text.ts";
+import { names, publisherName, withoutSaleNotes } from "../../../libs/book-products/page-text.ts";
 import {
   surugayaBook,
   surugayaCodes,
   surugayaCredits,
   surugayaTitle,
 } from "../../../libs/book-products/surugaya.ts";
-import { toranoanaCredits } from "../../../libs/book-products/toranoana.ts";
+import { readAuthors } from "./statement-reader.mjs";
 
 void test("BOOTH's mixed categories count as books only when the product says it is one", () => {
   const trpg = "204";
@@ -75,34 +75,11 @@ void test("notes about the sale leave a title, but a set, a system or a volume s
   assert.equal(melonbooksTitle("【小説】"), "【小説】");
 });
 
-void test("the others a store leaves out of a list are no name", () => {
-  assert.deepEqual(names(["もっちー/他", "他", "ほか(翻訳)", "すきま書房/すきま", "其他"]), [
-    "もっちー",
-    "すきま書房/すきま",
-    "其他",
-  ]);
-});
-
-void test("a mark a store writes in place of an author is no name", () => {
-  assert.deepEqual(
-    names([
-      ".",
-      "． (著)",
-      ".(編集)",
-      ". （編集）",
-      "-",
-      "スクウェア・エニックス(編集)",
-      "F.E.A.R.",
-    ]),
-    ["スクウェア・エニックス(編集)", "F.E.A.R."],
-  );
-});
-
-void test("a store's note of authorship leaves a name, except one the Vault would misread alone", () => {
-  assert.deepEqual(
-    names(["夏目漱石 (著)", "森鷗外（著者）", "幸田露伴 著", "佐々木 文 (著)", "水原 文"]),
-    ["夏目漱石", "森鷗外", "幸田露伴", "佐々木 文 (著)", "水原 文"],
-  );
+void test("a mark a store writes in place of a name is neither a person nor a publisher", () => {
+  const listed = names(["-", "．", " ", {}, { name: "夏目漱石　(著)" }, "F.E.A.R."]);
+  assert.deepEqual(readAuthors(listed.map((name) => credit(name))), ["夏目漱石", "F.E.A.R."]);
+  assert.equal(publisherName(["―", { name: "集英社" }]), "集英社");
+  assert.equal(publisherName("-"), undefined);
 });
 
 void test("駿河屋's departments decide what is a book, and 卓上ゲーム only by its title", () => {
@@ -141,51 +118,22 @@ void test("駿河屋's ISBN comes from the page's own product, and its own stock
   });
 });
 
-void test("とらのあな's one credit line of a trade book names each person with the role", () => {
-  for (const [line, credits] of [
-    ["今泉忠明/監修 田草川史彦/監修", ["今泉忠明/監修", "田草川史彦/監修"]],
-    ["大林 太良/監修 青木 周平/〔ほか〕編", ["大林 太良/監修", "青木 周平/編"]],
-    ["深谷圭助/監修 百人一首研究会", ["深谷圭助/監修", "百人一首研究会"]],
-    ["夏目 漱石", ["夏目 漱石"]],
-    ["夏目漱石/〔著〕 南條竹則/編訳", ["夏目漱石/著", "南條竹則/編訳"]],
-    ["〔文化社/翻訳協力〕", ["文化社/協力"]],
-    ["エミヤ〔オルタ〕", ["エミヤ〔オルタ〕"]],
-    ["〔架空〕太郎/〔著〕", ["〔架空〕太郎/著"]],
-    ["山田太郎/ぶん 佐藤花子/さく・え", ["山田太郎/文", "佐藤花子/作・絵"]],
-    [
-      "山田太郎/番組総合監修 佐藤花子/カバー・本文イラスト",
-      ["山田太郎/総合監修", "佐藤花子/カバー・イラスト"],
-    ],
-    // A character's designer did not draft the story.
-    ["あき/キャラクター原案 佐藤花子/脚本原案", ["あき/キャラクター原案", "佐藤花子/原案"]],
-    ["あおくろ/倉咲葵", ["あおくろ/倉咲葵"]],
-    ["鈴木銀一郎/翔企画 佐藤花子/編集企画", ["鈴木銀一郎/翔企画", "佐藤花子/編集・企画"]],
-  ]) {
-    assert.deepEqual(toranoanaCredits(line), credits);
-  }
-});
-
 void test("every row 駿河屋 repeats for one role names a person, authors before artists", () => {
   const credits = surugayaCredits([
-    ["出版社", ["砂上の空論"]],
     ["監", ["今泉忠明"]],
     ["画", ["久瀬まつり"]],
     ["画", ["ｅｇｏやん", "島人"]],
     ["著", ["島人"]],
     ["原作", ["原作：りぃん"]],
     ["監", ["りぃん"]],
-    ["カテゴリ", ["同人誌"]],
   ]);
-  assert.deepEqual(
-    [...credits],
-    [
-      ["島人", "島人(著・画)"],
-      ["りぃん", "りぃん(原作・監修)"],
-      ["久瀬まつり", "久瀬まつり(画)"],
-      ["egoやん", "ｅｇｏやん(画)"],
-      ["今泉忠明", "今泉忠明(監修)"],
-    ],
-  );
+  assert.deepEqual(readAuthors(credits), [
+    "島人 (画)",
+    "りぃん (原作・監修)",
+    "久瀬まつり (画)",
+    "egoやん (画)",
+    "今泉忠明 (監修)",
+  ]);
 });
 
 void test("駿河屋's own notes leave the title, but words the details do not repeat stay", () => {
@@ -224,46 +172,46 @@ void test("ネットオフ's ISBN-13s get back the 978 the store leaves off", ()
   }
 });
 
-void test("BOOK☆WALKER's credits keep the roles the Vault knows and drop the others", () => {
-  for (const [credit, expected] of [
-    ["川原礫(原作)", "川原礫(原作)"],
-    ["春園ショウ(イラスト・漫画)", "春園ショウ(イラスト・漫画)"],
-    ["磁石(口絵・本文イラスト)", "磁石(イラスト)"],
-    ["川原礫(原作・脚本)", "川原礫(原作)"],
+void test("BOOK☆WALKER's closing brackets hold the role, whatever the name ends with", () => {
+  for (const [text, author] of [
+    ["川原礫(原作)", "川原礫 (原作)"],
+    ["春園ショウ(イラスト・漫画)", "春園ショウ (イラスト・漫画)"],
+    ["磁石(口絵・本文イラスト)", "磁石 (イラスト)"],
     ["みっつばー(その他)", "みっつばー"],
     ["abec(キャラクターデザイン)", "abec"],
+    ["佐々木 文(グラフィックス)", "佐々木 文 (著)"],
     ["編集部", "編集部"],
   ]) {
-    assert.equal(bookwalkerCredit(credit), expected);
+    assert.deepEqual(readAuthors([bookwalkerCredit(text)]), [author]);
   }
 });
 
 void test("a list that turns names around and shares a role names each person as the book does", () => {
-  for (const [entries, credits] of [
+  for (const [entries, authors] of [
     [
       [
         "ボズウェル，ダスティン〈Ｂｏｓｗｅｌｌ，Ｄｕｓｔｉｎ〉",
-        "フォシェ，トレバー【著】〈Ｆｏｕｃｈｅｒ〉",
+        "フォシェ，トレバー【編】〈Ｆｏｕｃｈｅｒ〉",
         "角 征典【訳】",
       ],
-      ["ダスティン・ボズウェル(著)", "トレバー・フォシェ(著)", "角 征典(訳)"],
+      ["ダスティン・ボズウェル (編)", "トレバー・フォシェ (編)", "角 征典 (訳)"],
     ],
-    [["マーチン，ロバート・Ｃ．【著】"], ["ロバート・Ｃ・マーチン(著)"]],
-    [["ローリング，Ｊ．Ｋ．【作】"], ["Ｊ．Ｋ．ローリング(作)"]],
+    [["マーチン，ロバート・Ｃ．【著】"], ["ロバート・C・マーチン"]],
+    [["ローリング，Ｊ．Ｋ．【作】"], ["J.K.ローリング (作)"]],
     [
       ["Martin, Robert", "Pree，Wolfgang"],
       ["Robert Martin", "Wolfgang Pree"],
     ],
     [
       ["じゅげむ編集部【編】", "畔上能力"],
-      ["じゅげむ編集部(編)", "畔上能力"],
+      ["じゅげむ編集部 (編)", "畔上能力"],
     ],
     [
       ["五味太郎【絵と文】", "岡和田 晃【監修、翻訳】"],
-      ["五味太郎(絵・文)", "岡和田 晃(監修・翻訳)"],
+      ["五味太郎 (絵・文)", "岡和田 晃 (監修・訳)"],
     ],
   ]) {
-    assert.deepEqual(listedCredits(entries), credits);
+    assert.deepEqual(readAuthors(listedCredits(entries)), authors);
   }
 });
 

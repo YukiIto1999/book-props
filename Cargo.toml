@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["core/edition", "core/vault", "runtimes/chrome/tls"]
+members = ["core/statement", "core/vault", "runtimes/chrome/tls"]
 
 [workspace.lints.clippy]
 cognitive_complexity = "deny"

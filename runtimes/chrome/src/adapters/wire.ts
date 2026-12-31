@@ -24,12 +24,18 @@ export type TabMessage =
 // Within a heading, the title and each statement, added work and imprint are bounded as the Vault bounds a title.
 const headingText = product.shape.title.unwrap();
 const headingTexts = z.array(headingText).max(32);
+// A store may write what someone did without saying who, so a credit's name may be empty, or everyone in one line.
+const credit = z.strictObject({
+  name: z.string().max(4096),
+  role: headingText.exactOptional(),
+  inverted: z.literal(true).exactOptional(),
+});
 /**
  * A product page as its content script reads it. The facts are bounded as the Vault bounds a product's; the worker
- * makes the title and label of the heading.
+ * makes the title and label of the heading, and the authors of the credits.
  */
-export const pageReading = product.omit({ title: true, label: true }).extend({
-  authors: product.shape.authors.unwrap(),
+export const pageReading = product.omit({ title: true, label: true, authors: true }).extend({
+  credits: z.array(credit).max(1024),
   isbns: product.shape.isbns.unwrap(),
   heading: z.strictObject({
     title: headingText,

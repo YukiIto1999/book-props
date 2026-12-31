@@ -433,6 +433,26 @@ export function openShelf(request) {
 }
 
 /**
+ * [`page_authors`] for a runtime.
+ *
+ * # Errors
+ * Throws when a value is no `PageCredit`.
+ * @param {PageCredit[]} credits
+ * @returns {string[]}
+ */
+export function pageAuthors(credits) {
+    const ptr0 = passArrayJsValueToWasm0(credits, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.pageAuthors(ptr0, len0);
+    if (ret[3]) {
+        throw takeFromExternrefTable0(ret[2]);
+    }
+    var v2 = getArrayJsValueFromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+    return v2;
+}
+
+/**
  * [`page_edition`] for a runtime.
  *
  * # Errors

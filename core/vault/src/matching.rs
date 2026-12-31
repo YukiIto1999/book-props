@@ -15,7 +15,7 @@ use crate::model::{
     Action, AuthorRole, Book, CatalogRequest, Decision, Details, Edition, EditionIdentifier,
     EditionPatch, IdentifierKind, Outcome, Ownership, Product, Selection, SeriesEntry,
 };
-use book_props_edition::{distinct_editions, edition_number, names_revision, same_label};
+use book_props_statement::{distinct_editions, edition_number, names_revision, same_label};
 use std::borrow::Cow;
 
 /// The product's ISBNs and other identifiers in canonical form, and the keys they name editions

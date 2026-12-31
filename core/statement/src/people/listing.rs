@@ -1,0 +1,167 @@
+//! The names one entry writes together: listed with `、`, on one line with the role of each, or joined
+//! with `/` or `&`.
+
+use super::roles::{Roles, only_roles, role_apart};
+use crate::text::{is_japanese, is_katakana, separations};
+
+/// The ways a list says that it leaves out others.
+const OTHERS: [&str; 11] = [
+    "[ほか]",
+    "〔ほか〕",
+    "(ほか)",
+    "[他]",
+    "(他)",
+    "その他",
+    "ほか",
+    "他",
+    "[et al.]",
+    "et al.",
+    "et al",
+];
+
+/// The names without the others a list leaves out, written after them as in `山田太郎ほか`,
+/// `山田太郎、他` or `山田太郎 [ほか]`, and without the mark a role left behind.
+pub(super) fn without_others(names: &str) -> &str {
+    let mut names = names.trim_start().trim_end_matches([' ', ',', '/']);
+    while let Some(rest) = OTHERS.iter().find_map(|others| names.strip_suffix(others)) {
+        names = rest.trim_end_matches([' ', '、', ',', '/']);
+    }
+    names
+}
+
+/// An entry without the brackets around the whole of it, which mark what the book itself does not
+/// state, as in `〔文化社/翻訳協力〕`. Ones around a part belong to the name, as in `エミヤ〔オルタ〕`.
+pub(super) fn uncovered(text: &str) -> &str {
+    text.strip_prefix('〔')
+        .and_then(|text| text.strip_suffix('〕'))
+        .filter(|text| !text.contains(['〔', '〕']))
+        .unwrap_or(text)
+}
+
+const COMPANY: [&str; 13] = [
+    "inc",
+    "inc.",
+    "ltd",
+    "ltd.",
+    "llc",
+    "co",
+    "co.",
+    "corp",
+    "corp.",
+    "company",
+    "corporation",
+    "press",
+    "books",
+];
+
+/// Whether `text` is the initials of given names and any roles after them, as `D.E.` or
+/// `J.R.R. (著)`. More of them are a group's, as `F.E.A.R.`
+fn initials(text: &str) -> bool {
+    let initial =
+        |character: char| character.is_ascii_alphabetic() || matches!(character, '.' | ' ');
+    let end = text.find(|character| !initial(character));
+    let (letters, roles) = text.split_at(end.unwrap_or(text.len()));
+    let letters = || {
+        letters
+            .split(['.', ' '])
+            .filter(|letter| !letter.is_empty())
+    };
+    (1..=3).contains(&letters().count())
+        && letters().all(|letter| letter.len() == 1)
+        && only_roles(roles)
+}
+
+/// Whether a `、` between `before` and `after` belongs to one name: the name ends with it, as in
+/// `藤岡弘、(著)`, or a foreign name is written with the family name first, as in `クヌース、D.E.`.
+/// The others a list leaves out are entries of their own, as in `山田太郎(監修)、ほか訳`.
+fn within_name(before: &str, after: &str) -> bool {
+    only_roles(after) && !OTHERS.iter().any(|others| after.starts_with(others))
+        || !before.is_empty() && before.chars().all(is_katakana) && initials(after)
+}
+
+/// The entries of `text` between the marks that `part` two of them, given the entry before a mark
+/// and what stands between it and the next.
+fn split(text: &str, mark: char, part: impl Fn(&str, &str) -> bool) -> impl Iterator<Item = &str> {
+    let mut marks = separations(text, move |character| character == mark).peekable();
+    let mut start = Some(0);
+    std::iter::from_fn(move || {
+        let from = start?;
+        while let Some(at) = marks.next() {
+            let after = at + mark.len_utf8();
+            let end = marks.peek().copied().unwrap_or(text.len());
+            let entry = text[from..at].trim();
+            if part(entry, text[after..end].trim()) {
+                start = Some(after);
+                return Some(entry);
+            }
+        }
+        start = None;
+        Some(text[from..].trim())
+    })
+}
+
+/// The name and the words that the last slash of an entry parts, as in `今泉忠明/監修`.
+fn slash(entry: &str) -> Option<(&str, &str)> {
+    let entry = uncovered(entry);
+    let at = separations(entry, |character| character == '/').last()?;
+    Some((entry[..at].trim(), entry[at + 1..].trim()))
+}
+
+/// Whether the space between `before` and `after` parts two people of a line that writes the role
+/// behind each name and a slash: a word closes the first, and `after` is not another role of theirs.
+fn behind_role(before: &str, after: &str) -> bool {
+    slash(before).is_some_and(|(name, words)| !words.is_empty() && !only_roles(name))
+        && !only_roles(after)
+}
+
+/// The people of a line that writes the role behind each name and a slash, as in
+/// `三条陸/脚本 寺田克也/クリーチャーデザイン`. A slash also joins names, as in `あおくろ/倉咲葵`, so one of
+/// the roles must be known. The others are roles as well then, and stand beside their names here.
+pub(super) fn slashed(text: &str) -> Option<Vec<(&str, Option<Roles>)>> {
+    text.find('/')?;
+    let entries: Vec<&str> = split(text, ' ', behind_role).collect();
+    let known = |words: &str| role_apart(words).is_some();
+    let line = entries.len() > 1
+        && entries
+            .iter()
+            .any(|entry| slash(entry).is_some_and(|(_, words)| known(words)));
+    line.then(|| {
+        entries
+            .into_iter()
+            .map(|entry| match slash(entry) {
+                Some((name, words)) if !known(words) => (name, Some(Roles::worded(words))),
+                _ => (entry, None),
+            })
+            .collect()
+    })
+}
+
+/// The entries of a list written with `、`, as in `朱鷺田 祐介、岡和田 晃 (監修)`.
+pub(super) fn listed(text: &str) -> impl Iterator<Item = &str> {
+    split(text, '、', |before, after| !within_name(before, after))
+}
+
+/// Whether Latin `text` reads as a person's or group's name rather than part of one: it has at
+/// least two words, none of which names a company.
+fn standalone(text: &str) -> bool {
+    text.contains(' ')
+        && !text
+            .split(' ')
+            .any(|word| COMPANY.contains(&word.to_lowercase().as_str()))
+}
+
+/// Splits names joined with `/` or `&` when every part is a name of its own, as in
+/// `菊池 たけし/F.E.A.R.` or `元宮秀介&ワンナップ`; `Simon & Schuster` stays one name.
+pub(super) fn combined(text: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut start = 0;
+    for at in separations(text, |character| matches!(character, '/' | '&')) {
+        parts.push(text[start..at].trim());
+        start = at + 1;
+    }
+    parts.push(text[start..].trim());
+    let names = parts.len() > 1
+        && parts.iter().all(|part| !part.is_empty())
+        && (text.chars().any(is_japanese) || parts.iter().all(|part| standalone(part)));
+    if names { parts } else { vec![text] }
+}

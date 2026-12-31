@@ -1,5 +1,5 @@
-import { credited, listedCredits } from "./credits.ts";
-import { clean, direct, names } from "./page-text.ts";
+import { credit, listedCredits, type Credit } from "./credits.ts";
+import { clean, direct } from "./page-text.ts";
 import { schemaAttributes, schemaBook, schemaParts, type SchemaStore } from "./schema-book.ts";
 import { pathSearch } from "./store.ts";
 
@@ -18,10 +18,10 @@ function detailTable(doc: Document): [string, string][] {
  */
 export function bookoffCredits(
   people: readonly (readonly [name: string, note: string])[],
-): string[] {
+): Credit[] {
   return people.some(([, note]) => note.startsWith("【"))
     ? listedCredits(people.map(([name, note]) => name + note))
-    : people.map(([name, note]) => credited(name, note.replace(/[()]/g, "")));
+    : people.map(([name, note]) => credit(name, note));
 }
 
 function linkedPeople(doc: Document): [name: string, note: string][] {
@@ -39,9 +39,7 @@ export const bookoff: SchemaStore = {
   extract(doc, page, id) {
     const reading = schemaBook.call(this, doc, page, id);
     const people = linkedPeople(doc);
-    return reading && people.length
-      ? { ...reading, authors: names(bookoffCredits(people)) }
-      : reading;
+    return reading && people.length ? { ...reading, credits: bookoffCredits(people) } : reading;
   },
   search: pathSearch("search/keyword/"),
   name: "BOOKOFF",

@@ -1,14 +1,9 @@
-//! The one spelling Book Props stores bibliographic text in: one width, one spacing, one long
-//! vowel mark, one wave dash, and one subtitle separator.
-//!
-//! Full NFKC is not applied to stored text: it would also rewrite characters a title means, such
-//! as circled numbers or `㈱`. Only the width variants that sites spell differently are folded.
+//! The stored spelling of a title: the text spelling every statement takes, with one mark between
+//! the title and its subtitle.
 
 use std::num::NonZeroUsize;
 
-use unicode_normalization::UnicodeNormalization;
-
-use crate::text::is_space;
+use book_props_statement::tidy;
 
 /// The subtitle separator stored between a title and its subtitle, as the National Diet Library
 /// writes it.
@@ -16,123 +11,6 @@ pub(crate) const SEPARATOR: &str = " : ";
 
 /// Stands for a full-width colon until the subtitle pass, which always reads it as a separator.
 const WIDE_COLON: char = '\u{e000}';
-
-pub(crate) const fn is_katakana(character: char) -> bool {
-    matches!(character, '\u{30a1}'..='\u{30fa}' | 'ー')
-}
-
-pub(crate) const fn is_kanji(character: char) -> bool {
-    matches!(character, '\u{4e00}'..='\u{9fff}' | '々')
-}
-
-/// Kana, ideographs, and Japanese punctuation: characters only Japanese text uses.
-pub(crate) const fn is_japanese(character: char) -> bool {
-    matches!(
-        character,
-        '\u{3000}'..='\u{30ff}' | '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}' | '\u{f900}'..='\u{faff}'
-    )
-}
-
-const fn is_half_width_kana(character: char) -> bool {
-    matches!(character, '\u{ff61}'..='\u{ff9f}')
-}
-
-/// One character in its stored width, or `None` when the character is dropped.
-fn narrow(character: char) -> Option<char> {
-    match character {
-        '\u{200b}'..='\u{200f}' | '\u{2060}' => None,
-        '\u{ff5e}' | '\u{301c}' | '\u{223c}' | '\u{2053}' => Some('〜'),
-        '\u{ff01}'..='\u{ff5d}' => char::from_u32(u32::from(character) - 0xfee0),
-        character if is_space(character) => Some(' '),
-        character => Some(character),
-    }
-}
-
-/// Folds widths, keeping a run of half-width katakana together so a voiced mark joins its kana.
-fn widths(text: &str) -> Vec<char> {
-    let mut result = Vec::with_capacity(text.len());
-    let mut kana = String::new();
-    for character in text.chars() {
-        if is_half_width_kana(character) {
-            kana.push(character);
-            continue;
-        }
-        if !kana.is_empty() {
-            result.extend(kana.nfkc());
-            kana.clear();
-        }
-        result.extend(narrow(character));
-    }
-    result.extend(kana.nfkc());
-    result
-}
-
-/// Collapses runs of spaces into one and trims both ends.
-fn spaces(characters: &[char]) -> Vec<char> {
-    let mut result: Vec<char> = Vec::with_capacity(characters.len());
-    for &character in characters {
-        if character == ' ' && result.last().is_none_or(|last| *last == ' ') {
-            continue;
-        }
-        result.push(character);
-    }
-    if result.last() == Some(&' ') {
-        result.pop();
-    }
-    result
-}
-
-const fn is_hyphen(character: char) -> bool {
-    matches!(
-        character,
-        '-' | '\u{2010}' | '\u{2011}' | '\u{2212}' | '\u{2013}'
-    )
-}
-
-/// What may follow a long vowel mark: more katakana, a name separator, a space, the end, or
-/// closing punctuation. A digit or a Latin letter after the hyphen means it joins two words.
-fn ends_vowel(next: Option<char>) -> bool {
-    next.is_none_or(|next| {
-        is_katakana(next)
-            || matches!(
-                next,
-                '・' | ' ' | ')' | ']' | '」' | '』' | '】' | ',' | '、' | '。' | '!' | '?'
-            )
-    })
-}
-
-/// A hyphen or minus written after katakana for the long vowel becomes `ー`; a tilde next to
-/// Japanese text becomes the wave dash. Before kanji or kana a hyphen usually opens a subtitle,
-/// as in `アジャイルサムライ−達人開発者への道−`; it is the long vowel only in text that already
-/// writes one as a hyphen inside a katakana word, as `ゲ-マ-養成講座` does.
-fn marks(characters: &mut [char]) {
-    let hyphenated = characters
-        .windows(3)
-        .any(|three| is_katakana(three[0]) && is_hyphen(three[1]) && is_katakana(three[2]));
-    for index in 0..characters.len() {
-        let previous = index.checked_sub(1).map(|at| characters[at]);
-        let next = characters.get(index + 1).copied();
-        let character = characters[index];
-        if is_hyphen(character)
-            && previous.is_some_and(is_katakana)
-            && (ends_vowel(next) || hyphenated && next.is_some_and(is_japanese))
-        {
-            characters[index] = 'ー';
-        } else if character == '~'
-            && (previous.is_some_and(is_japanese) || next.is_some_and(is_japanese))
-        {
-            characters[index] = '〜';
-        }
-    }
-}
-
-/// Bibliographic text in the stored spelling: full-width ASCII as ASCII, half-width katakana as
-/// full-width, spaces collapsed and trimmed, the long vowel as `ー`, and wave dashes as `〜`.
-pub(crate) fn tidy(text: &str) -> String {
-    let mut characters = spaces(&widths(text));
-    marks(&mut characters);
-    characters.into_iter().collect()
-}
 
 const fn is_dash(character: char) -> bool {
     matches!(character, '―' | '—' | '─' | '━')
@@ -252,50 +130,7 @@ pub(crate) fn tidy_title(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{tidy, tidy_title};
-
-    #[test]
-    fn folds_widths_and_spaces_but_not_other_compatibility_characters() {
-        assert_eq!(tidy("　Ｃ言語　入門　"), "C言語 入門");
-        assert_eq!(tidy("ｶﾞｲﾄﾞﾌﾞｯｸ"), "ガイドブック");
-        assert_eq!(tidy("ｶﾞｲﾄﾞ本ｶﾞｲﾄﾞ"), "ガイド本ガイド");
-        assert_eq!(
-            tidy("ビジュアル情報処理［改訂新版］"),
-            "ビジュアル情報処理[改訂新版]"
-        );
-        assert_eq!(tidy("㈱ポケモン ①"), "㈱ポケモン ①");
-        assert_eq!(tidy("島田　浩二（翻訳）"), "島田 浩二(翻訳)");
-    }
-
-    #[test]
-    fn writes_the_long_vowel_after_katakana_as_the_long_vowel_mark() {
-        assert_eq!(tidy("トレバ-・フォシェ"), "トレバー・フォシェ");
-        assert_eq!(tidy("スティ-ブン・バ-ド"), "スティーブン・バード");
-        assert_eq!(tidy("エドワ-ド・ロ-パ-"), "エドワード・ローパー");
-        assert_eq!(
-            tidy("エドワード・ブルック=ヒッチング"),
-            "エドワード・ブルック=ヒッチング"
-        );
-        assert_eq!(tidy("Kenny Baas-Schwegler"), "Kenny Baas-Schwegler");
-        assert_eq!(
-            tidy("ビジュアル情報処理-CG・画像処理入門-"),
-            "ビジュアル情報処理-CG・画像処理入門-"
-        );
-        assert_eq!(tidy("ポケモン-2024"), "ポケモン-2024");
-        assert_eq!(tidy("粋なゲ-マ-養成講座"), "粋なゲーマー養成講座");
-        assert_eq!(
-            tidy("アジャイルサムライ−達人開発者への道−"),
-            "アジャイルサムライ−達人開発者への道−"
-        );
-    }
-
-    #[test]
-    fn unifies_wave_dashes() {
-        assert_eq!(tidy("1～3巻"), "1〜3巻");
-        assert_eq!(tidy("入門∼基礎"), "入門〜基礎");
-        assert_eq!(tidy("招待 ~不確実性"), "招待 〜不確実性");
-        assert_eq!(tidy("~/.config"), "~/.config");
-    }
+    use super::tidy_title;
 
     #[test]
     fn writes_every_subtitle_separator_the_same_way() {

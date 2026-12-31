@@ -1,10 +1,12 @@
 import { Codes } from "./codes.ts";
+import { credit } from "./credits.ts";
 import { jsonLdSelector, productEntry } from "./json-ld.ts";
 import {
   clean,
   httpsImage,
   names,
   optionalField,
+  publisherName,
   titleStatement,
   type PageReading,
 } from "./page-text.ts";
@@ -20,9 +22,9 @@ function extract(doc: Document, page: URL, id: string): PageReading | undefined 
   const cover = httpsImage(book.image, page.href);
   return {
     heading: titleStatement(name),
-    authors: names(book.author),
+    credits: names(book.author).map((author) => credit(author)),
     ...codes.collected(),
-    ...optionalField("publisher", names(book.publisher)[0]),
+    ...optionalField("publisher", publisherName(book.publisher)),
     // A book without a photograph carries the store's logo instead.
     ...optionalField("cover", cover?.startsWith(`${kosho.url}upload/`) ? cover : undefined),
   };

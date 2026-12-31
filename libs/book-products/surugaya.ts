@@ -1,5 +1,5 @@
 import { Codes } from "./codes.ts";
-import { credited, knownRoles } from "./credits.ts";
+import { credit, type Credit } from "./credits.ts";
 import { jsonLdSelector, productEntry, type Scripts } from "./json-ld.ts";
 import {
   clean,
@@ -7,7 +7,6 @@ import {
   direct,
   labelledRows,
   linkedNames,
-  names,
   optionalField,
   sharedImage,
   titleStatement,
@@ -63,24 +62,19 @@ function rank(role: string): number {
 }
 
 /**
- * The credit of each person by the name alone, with every role. The store repeats a role's row for
- * each person, and a name may repeat the role, as in `原作：りぃん`.
+ * Each person of the rows that name one, with the row's label for the role. The store repeats a
+ * role's row for each person, and a name may repeat the role, as in `原作：りぃん`.
  */
 export function surugayaCredits(
   rows: readonly (readonly [label: string, names: readonly string[]])[],
-): ReadonlyMap<string, string> {
-  const people = new Map<string, readonly [name: string, roles: string]>();
-  for (const [role, listed] of rows
-    .filter(([label]) => knownRoles(label))
-    .toSorted(([one], [other]) => rank(one) - rank(other))) {
-    for (const person of listed) {
-      const name = person.startsWith(`${role}：`) ? person.slice(role.length + 1) : person;
-      const key = name.normalize("NFKC");
-      const known = people.get(key);
-      people.set(key, known ? [known[0], `${known[1]}・${role}`] : [name, role]);
-    }
-  }
-  return new Map([...people].map(([key, [name, roles]]) => [key, credited(name, roles)]));
+): Credit[] {
+  return rows
+    .toSorted(([one], [other]) => rank(one) - rank(other))
+    .flatMap(([role, names]) =>
+      names.map((name) =>
+        credit(name.startsWith(`${role}：`) ? name.slice(role.length + 1) : name, role),
+      ),
+    );
 }
 
 function extract(doc: Document, page: URL, id: string): PageReading | undefined {
@@ -93,17 +87,19 @@ function extract(doc: Document, page: URL, id: string): PageReading | undefined 
   );
   const codes = surugayaCodes(doc.querySelectorAll(jsonLdSelector), id);
   if (!codes.publicationCode() && !surugayaBook(categories, heading)) return undefined;
-  const credits = surugayaCredits(table.map(([label, cell]) => [label, linkedNames(cell)]));
+  // A person's name links the store's other products of the same person, whatever the row's label.
+  const people = table.filter(([, cell]) => cell.querySelector('a[href*="person_id="]'));
+  const credits = surugayaCredits(people.map(([label, cell]) => [label, linkedNames(cell)]));
   const publisher = linkedNames(rows.get("出版社") ?? rows.get("メーカー"))[0];
   const cover = sharedImage(doc, page.href);
   return {
     heading: titleStatement(
-      surugayaTitle(heading, publisher ? [...credits.keys(), publisher] : [...credits.keys()]),
+      surugayaTitle(heading, [...credits.map(({ name }) => name), publisher ?? ""]),
       undefined,
       [],
       linkedNames(rows.get("レーベル")),
     ),
-    authors: names([...credits.values()]),
+    credits,
     ...codes.collected(),
     ...optionalField("publisher", publisher),
     ...optionalField("publishedOn", date(direct(rows.get("発売日") ?? null))),

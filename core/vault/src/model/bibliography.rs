@@ -6,16 +6,6 @@ use tsify::Tsify;
 
 use super::Book;
 
-/// A person named on a book, and the role they played when it is not plain authorship.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
-#[serde(rename_all = "camelCase")]
-pub struct Person {
-    pub(crate) name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[tsify(optional)]
-    pub(crate) role: Option<String>,
-}
-
 /// The role an author of a book played, stored apart from the author list.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]

@@ -80,7 +80,7 @@ function extract(doc: Document, page: URL, id: string): PageReading | undefined 
   return {
     heading: titleStatement(boothTitle(name)),
     // 作者の欄はない。同人誌の発行者にあたるのは、商品を出しているショップである。
-    authors: [],
+    credits: [],
     isbns: [],
     ...optionalField("publisher", shopName(clean(heading), name)),
     ...optionalField("cover", httpsImage(product.image, page.href)),

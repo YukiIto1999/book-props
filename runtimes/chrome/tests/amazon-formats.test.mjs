@@ -4,7 +4,7 @@ import {
   amazonBook,
   amazonEdition as readEdition,
 } from "../../../libs/book-products/amazon-book.ts";
-import { readStatement } from "./edition-reader.mjs";
+import { readStatement } from "./statement-reader.mjs";
 
 const amazonEdition = (...page) => readStatement(readEdition(...page));
 

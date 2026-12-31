@@ -1,10 +1,9 @@
-import { vaultRole } from "./credits.ts";
+import { credit } from "./credits.ts";
 import {
   clean,
   date,
   labelledCells,
   linkedNames,
-  names,
   optionalField,
   sharedImage,
   titleStatement,
@@ -12,20 +11,6 @@ import {
   type PageReading,
 } from "./page-text.ts";
 import { querySearch, type Store } from "./store.ts";
-
-/**
- * Each person of a trade book's one credit line, as in `大林太良/監修 青木周平/〔ほか〕編`, with the
- * role. Brackets around a role, or around a whole credit as in `〔文化社/翻訳協力〕`, mark what the
- * book itself does not state. Brackets inside a name belong to it.
- */
-export function toranoanaCredits(line: string): string[] {
-  return line.split(/(?<=[/／]\S+)\s+/u).map((credit) =>
-    credit
-      .replace(/^〔(?=[^〕]*[/／])|(?<=[/／]\S*)[〔〕]/gu, "")
-      .replace(/(?<=[/／])ほか(?=\S)/u, "")
-      .replace(/(?<=[/／]\S*)[^\s/／・]+/gu, vaultRole),
-  );
-}
 
 function extract(doc: Document, page: URL): PageReading | undefined {
   const title = clean(doc.querySelector(".product-detail-desc-title")?.textContent);
@@ -42,10 +27,7 @@ function extract(doc: Document, page: URL): PageReading | undefined {
   }
   return {
     heading: titleStatement(withoutSaleNotes(title)),
-    authors: names([
-      ...linkedNames(row("作家", "Creator")),
-      ...linkedNames(row("著者", "Author")).flatMap(toranoanaCredits),
-    ]),
+    credits: linkedNames(row("作家", "Creator"), row("著者", "Author")).map((name) => credit(name)),
     isbns: [],
     ...optionalField(
       "publisher",

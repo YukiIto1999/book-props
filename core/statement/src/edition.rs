@@ -2,8 +2,6 @@
 //! The statement and extra works are independent evidence. Only the human-readable
 //! book label joins them; the same spelling goes to either generation of the Vault.
 
-mod page;
-
 /// The words of a title that only name an edition, as the requirements count editions of one book.
 const EDITION_WORDS: &[&str] = &[
     "新装合本版",
@@ -73,7 +71,7 @@ pub fn title_parts(mut word: &str) -> impl Iterator<Item = (&str, Option<&str>)>
 }
 
 /// The ending of every word that names material added to an edition, as `あとがき追加収録`.
-const ADDED: &str = "追加収録";
+pub(crate) const ADDED: &str = "追加収録";
 
 /// What a label states: the edition and the material added to it, as `新装版` and
 /// `描き下ろし漫画追加収録` in `新装版 描き下ろし漫画追加収録`. A store page may state both or
@@ -199,7 +197,7 @@ pub fn same_label(left: &str, right: &str) -> bool {
         }
 }
 
-fn same_statement(left: &str, right: &str) -> bool {
+pub(crate) fn same_statement(left: &str, right: &str) -> bool {
     // A Japanese listing may omit the language qualifier. Preserve every
     // other qualifier, including other languages and special editions.
     let number = |s: &str| statement_number(s.strip_suffix(" 日本語版").unwrap_or(s));

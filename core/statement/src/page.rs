@@ -1,5 +1,10 @@
-use super::{edition_label, edition_parts, same_statement, title_parts};
-use serde::Serialize;
+//! What a store page states of a book, as the extension reads it: its title and edition, and the
+//! people it names.
+
+use crate::edition::{ADDED, edition_label, edition_parts, same_statement, title_parts};
+use crate::people::{Roles, credited, entry, from_listing};
+use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use tsify::{Ts, Tsify};
 use unicode_normalization::UnicodeNormalization;
 use wasm_bindgen::prelude::{JsError, wasm_bindgen};
@@ -10,6 +15,47 @@ pub struct PageEdition {
     pub title: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
+}
+
+/// A name as a page writes it, and the words the page sets beside it for what the person did.
+#[derive(Deserialize, Tsify)]
+pub struct PageCredit {
+    pub name: String,
+    #[serde(default)]
+    #[tsify(optional)]
+    pub role: Option<String>,
+    /// Whether the page turns names around, as `Thomas,David` or `雅章, 村上`.
+    #[serde(default)]
+    #[tsify(optional)]
+    pub inverted: bool,
+}
+
+/// [`page_authors`] for a runtime.
+///
+/// # Errors
+/// Throws when a value is no `PageCredit`.
+#[wasm_bindgen(js_name = pageAuthors)]
+pub fn page_authors_request(credits: Vec<Ts<PageCredit>>) -> Result<Vec<String>, JsError> {
+    let credits = credits
+        .iter()
+        .map(Ts::to_rust)
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(page_authors(&credits))
+}
+
+/// The author entries of a product: one for each person a page names, carrying the role in the
+/// stored words.
+#[must_use]
+pub fn page_authors(credits: &[PageCredit]) -> Vec<String> {
+    let entries = credits.iter().map(|credit| {
+        let name = if credit.inverted {
+            Cow::Owned(from_listing(&credit.name))
+        } else {
+            Cow::Borrowed(credit.name.as_str())
+        };
+        (name, credit.role.as_deref().and_then(Roles::stated))
+    });
+    credited(entries).iter().map(entry).collect()
 }
 
 fn agrees(left: &str, right: &str) -> bool {
@@ -74,7 +120,7 @@ pub fn page_edition(
         return None;
     }
     for mut work in material {
-        work.push_str(super::ADDED);
+        work.push_str(ADDED);
         include(&mut added, &work);
     }
     Some(PageEdition {

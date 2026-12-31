@@ -4,8 +4,9 @@ use std::borrow::Cow;
 
 use unicode_normalization::UnicodeNormalization;
 
-use crate::bibliography::{author_keys, supporting, tidy, tidy_title};
+use crate::bibliography::{author_keys, tidy_title};
 use crate::model::{AuthorRole, Edition, EditionIdentifier, IdentifierKind};
+use book_props_statement::{supporting, tidy};
 
 /// The words that end the name of a collection a publisher files books under.
 pub(crate) const COLLECTIONS: &[&str] = &[
@@ -40,7 +41,7 @@ pub(crate) fn normalized(text: &str) -> String {
 /// The key and the recorded edition must interpret exactly the same title fragments.
 fn title_parts(tidied: &str) -> impl Iterator<Item = (&str, Option<&str>)> {
     tidied.split(' ').enumerate().flat_map(|(index, word)| {
-        book_props_edition::title_parts(if index == 0 {
+        book_props_statement::title_parts(if index == 0 {
             word
         } else {
             word.trim_start_matches([':', '-'])

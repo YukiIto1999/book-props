@@ -9,10 +9,10 @@ use super::title::{self, BookHeading};
 use super::{Described, describe, roles};
 use crate::model::{
     BibliographyRequest, BibliographyRevision, Book, Edition, EditionText, EditionWrite,
-    EnrichmentPlan, LookupAnswer, NewBook, Person, Predecessor, SeriesEntry,
+    EnrichmentPlan, LookupAnswer, NewBook, Predecessor, SeriesEntry,
 };
 use crate::text::date_key;
-use book_props_edition::{edition_label, edition_parts};
+use book_props_statement::{Person, edition_label, edition_parts};
 
 /// What a write left in one field the record may replace; no value when it left the field blank.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]

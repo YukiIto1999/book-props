@@ -1,9 +1,9 @@
+import { credit } from "./credits.ts";
 import {
   clean,
   date,
   labelledCells,
   linkedNames,
-  names,
   optionalField,
   sharedImage,
   titleStatement,
@@ -33,7 +33,7 @@ function extract(doc: Document, page: URL): PageReading | undefined {
       [],
       linkedNames(rows.get("レーベル")),
     ),
-    authors: names(linkedNames(rows.get("作家名"))),
+    credits: linkedNames(rows.get("作家名")).map((name) => credit(name)),
     isbns: [],
     ...optionalField("publisher", clean(publisher?.replace(/\(作品数:\d+\)$/u, ""))),
     ...optionalField(

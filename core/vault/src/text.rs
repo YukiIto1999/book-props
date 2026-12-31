@@ -3,22 +3,8 @@
 
 use std::cmp::Ordering;
 
+use book_props_statement::is_space;
 use unicode_normalization::UnicodeNormalization;
-
-/// Whitespace as JavaScript's `\s` and `trim` know it.
-pub(crate) const fn is_space(character: char) -> bool {
-    matches!(
-        character,
-        '\t' | '\n' | '\u{b}' | '\u{c}' | '\r' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'
-            ..='\u{200a}'
-                | '\u{2028}'
-                | '\u{2029}'
-                | '\u{202f}'
-                | '\u{205f}'
-                | '\u{3000}'
-                | '\u{feff}'
-    )
-}
 
 pub(crate) fn trim(text: &str) -> &str {
     text.trim_matches(is_space)

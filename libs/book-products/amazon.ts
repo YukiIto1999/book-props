@@ -1,6 +1,7 @@
 import { amazonBook, amazonEdition, type FormatChoice } from "./amazon-book.ts";
 import type { Row } from "./evidence.ts";
-import { clean, date, httpsImage, names, optionalField, type PageReading } from "./page-text.ts";
+import { credit } from "./credits.ts";
+import { clean, date, httpsImage, optionalField, type PageReading } from "./page-text.ts";
 import { productOf, querySearch, type Store } from "./store.ts";
 
 const amazonParts =
@@ -133,15 +134,13 @@ function descriptionText(node: Node): string {
 function extract(doc: Document, page: URL, id: string): PageReading | undefined {
   const title = clean(doc.querySelector("#productTitle")?.textContent);
   if (!title) return undefined;
-  // A linked name keeps the role Amazon writes beside the link, such as `(監修)`.
-  const byline = [...doc.querySelectorAll("#bylineInfo .author")].flatMap((element) => {
-    const link = clean(element.querySelector("a")?.textContent);
-    const role = clean(element.querySelector(".contribution")?.textContent)?.replace(
-      /[,，、]\s*$/u,
-      "",
+  // Amazon links most names, and writes the role apart from either kind, such as `(監修), `.
+  const credits = [...doc.querySelectorAll("#bylineInfo .author")].flatMap((element) => {
+    const role = element.querySelector(".contribution")?.textContent ?? "";
+    const name = clean(
+      element.querySelector("a")?.textContent ?? element.textContent.replace(role, ""),
     );
-    const name = link ? `${link}${role ?? ""}` : clean(element.textContent);
-    return name ? [{ name, role }] : [];
+    return name ? [credit(name, clean(role)?.replace(/\s*[,，、]$/u, ""))] : [];
   });
   const field = (name: string) =>
     clean(
@@ -166,7 +165,7 @@ function extract(doc: Document, page: URL, id: string): PageReading | undefined 
       ),
       ...detailRows(doc),
     ],
-    roles: byline.map(({ role }) => role),
+    roles: credits.map(({ role }) => role),
     bookDetails: doc.querySelector('[id^="rpi-attribute-book_details"]') !== null,
     bookCategory: bookCategory(doc),
     description,
@@ -176,7 +175,7 @@ function extract(doc: Document, page: URL, id: string): PageReading | undefined 
   if (!codes) return undefined;
   return {
     heading: amazonEdition(title, description, codes, formats, bookCategories(doc, page)),
-    authors: names(byline.map((entry) => entry.name)),
+    credits,
     ...codes,
     ...optionalField("publisher", field("publisher")),
     ...optionalField("publishedOn", date(field("publication_date"))),

@@ -1,9 +1,9 @@
 import type { BookCodes, WorkReferences } from "./codes.ts";
+import type { Credit } from "./credits.ts";
 
-// What a page states about a book besides its title. A recognized book may have neither authors nor numbers.
+// What a page states about a book besides its title and people. A recognized book may have no numbers.
 type BookFacts = BookCodes &
   WorkReferences & {
-    authors: string[];
     publisher?: string;
     publishedOn?: string;
     cover?: string;
@@ -78,19 +78,16 @@ function personName(item: unknown): string | undefined {
   return typeof name === "string" ? name : undefined;
 }
 
-// An entry that names nobody: the others a list leaves out, or only a dot or a hyphen, as in `.` or
-// `.(編集)`.
-const nobody = /^(?:他|ほか|[-－.．\s]+)(?:[(（][^()（）]*[)）])?$/u;
-
+/** The names a page lists, as it writes them. */
 export function names(source: unknown): string[] {
-  return (Array.isArray(source) ? source : [source]).flatMap((item: unknown) => {
-    const name = clean(personName(item))
-      // Without the mark the Vault would read the given name of `佐々木 文 (著)` as a role.
-      ?.replace(/(?<!\s[文絵画]\s*)\s*(?:\((?:著|著者|Author)\)|（(?:著|著者)）| 著)$/u, "")
-      // `山田/他` names 山田 and leaves the others out.
-      .replace(/\s*[/／]\s*(?:他|ほか)$/u, "");
-    return name && !nobody.test(name) ? [name] : [];
-  });
+  return (Array.isArray(source) ? source : [source]).flatMap(
+    (item: unknown) => clean(personName(item)) ?? [],
+  );
+}
+
+/** The publisher a page names, past any mark such as `-` that a store writes in place of one. */
+export function publisherName(source: unknown): string | undefined {
+  return names(source).find((name) => /[\p{L}\p{N}]/u.test(name));
 }
 
 export function httpsImage(value: unknown, base: string): string | undefined {
@@ -151,15 +148,14 @@ export function withoutSaleNotes(title: string): string {
 }
 
 type PageEdition = { title: string; label?: string };
-/** A recognized book: what its page states, with the title and label the reader reconciled. */
-export type ProductEvidence = BookFacts & PageEdition;
+/** A recognized book: what its page states, with the title, label and authors the reader makes of it. */
+export type ProductEvidence = BookFacts & PageEdition & { authors: string[] };
 
 /** Both runtimes supply the same Rust reader. The page contributes only what the store shows. */
-export type EditionReader = (
-  title: string,
-  statements: string[],
-  works: string[],
-) => PageEdition | undefined;
+export type StatementReader = Readonly<{
+  pageEdition(title: string, statements: string[], works: string[]): PageEdition | undefined;
+  pageAuthors(credits: Credit[]): string[];
+}>;
 
 /**
  * What a page states about its title and edition: the title, the store's separate edition
@@ -173,21 +169,23 @@ export type TitleStatement = {
   imprints: string[];
 };
 /**
- * A product page as read, before the reader reconciles its heading. Reading the page needs only
- * its DOM; the reader is Wasm, which a product page's CSP may forbid where the page is read.
+ * A product page as read, before the reader reconciles its heading and names its people. Reading
+ * the page needs only its DOM; the reader is Wasm, which a product page's CSP may forbid where the
+ * page is read.
  */
-export type PageReading = BookFacts & { heading: TitleStatement };
+export type PageReading = BookFacts & { heading: TitleStatement; credits: Credit[] };
 
-/** The book a reading shows, once `read` reconciles its heading; none when the page contradicts itself. */
+/** The book a reading shows, as `reader` reads its statements; none when the page contradicts itself. */
 export function readProduct(
-  { heading, ...facts }: PageReading,
-  read: EditionReader,
+  { heading, credits, ...facts }: PageReading,
+  reader: StatementReader,
 ): ProductEvidence | undefined {
-  const edition = read(heading.title, heading.statements, heading.works);
+  const edition = reader.pageEdition(heading.title, heading.statements, heading.works);
   return (
     edition && {
       ...optionalField("label", edition.label),
       title: withoutImprint(edition.title, heading.imprints),
+      authors: reader.pageAuthors(credits),
       ...facts,
     }
   );

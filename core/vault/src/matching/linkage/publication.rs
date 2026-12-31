@@ -2,7 +2,7 @@
 use super::differ;
 use super::text::{SEPARATORS, folded, key, label_year, ordinal, season, with_extra};
 use crate::model::Edition;
-use book_props_edition::{distinct_editions, edition_parts};
+use book_props_statement::{distinct_editions, edition_parts};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum When {

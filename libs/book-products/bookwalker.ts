@@ -1,10 +1,9 @@
-import { credited } from "./credits.ts";
+import { credit, type Credit } from "./credits.ts";
 import {
   clean,
   date,
   labelledCells,
   linkedNames,
-  names,
   optionalField,
   sharedImage,
   titleStatement,
@@ -13,10 +12,10 @@ import {
 } from "./page-text.ts";
 import { querySearch, type Store } from "./store.ts";
 
-/** A credit such as `川原礫(原作)`, without a role the Vault does not keep, such as `(その他)`. */
-export function bookwalkerCredit(credit: string): string {
-  const [, name, stated] = /^(.*\S)\s*\(([^()]*)\)$/u.exec(credit) ?? [];
-  return name && stated ? credited(name, stated) : credit;
+/** A person such as `川原礫(原作)`, whose role the store writes in the closing brackets. */
+export function bookwalkerCredit(text: string): Credit {
+  const [, name = text, role] = /^(.*\S)\s*\(([^()]*)\)$/u.exec(text) ?? [];
+  return credit(name, role);
 }
 
 function extract(doc: Document, page: URL): PageReading | undefined {
@@ -30,7 +29,7 @@ function extract(doc: Document, page: URL): PageReading | undefined {
       [],
       linkedNames(rows.get("レーベル")),
     ),
-    authors: names(linkedNames(rows.get("著者")).map(bookwalkerCredit)),
+    credits: linkedNames(rows.get("著者")).map(bookwalkerCredit),
     isbns: [],
     ...optionalField("publisher", linkedNames(rows.get("出版社"))[0]),
     // The day the store began to offer the book may be years after the edition came out.

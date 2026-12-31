@@ -3,7 +3,7 @@ import test from "node:test";
 import { boothBook, boothTitle, shopName } from "../../../libs/book-products/booth.ts";
 import { bookwalkerCredit } from "../../../libs/book-products/bookwalker.ts";
 import { credit, listedCredits } from "../../../libs/book-products/credits.ts";
-import { splitEdition } from "../../../libs/book-products/kinokuniya.ts";
+import { linkedPeople, splitEdition } from "../../../libs/book-products/kinokuniya.ts";
 import { melonbooksTitle } from "../../../libs/book-products/melonbooks.ts";
 import { netoffIsbn, netoffTitle } from "../../../libs/book-products/netoff.ts";
 import {
@@ -236,6 +236,34 @@ void test("a list that turns names around and shares a role names each person as
     ],
   ]) {
     assert.deepEqual(readAuthors(listedCredits(entries)), authors);
+  }
+});
+
+void test("紀伊國屋書店's page title keeps a name whole whose sides the store links apart", () => {
+  const shop = " - 紀伊國屋書店ウェブストア｜オンライン書店｜本、雑誌の通販、電子書籍ストア";
+  for (const [links, title, authors] of [
+    [["Ｉ", "Ｏ編集部"], "クセになる電子工作 / Ｉ／Ｏ編集部", ["I/O編集部"]],
+    [
+      ["狂ｚｉｐ", "Ｈｙｐｅｒｇｒｙｐｈ", "Ｙｏｓｔａｒ"],
+      "ア－クナイツ / 番外編 ３ / 狂ｚｉｐ/Ｈｙｐｅｒｇｒｙｐｈ／Ｙｏｓｔａｒ",
+      ["狂zip", "Hypergryph", "Yostar"],
+    ],
+    [
+      ["ｉｋｒａ", "「刀剣乱舞ONLINE」より(DMM GAMES", "NITRO PLUS)"],
+      "刀剣野営　5 / ｉｋｒａ/「刀剣乱舞ONLINE」より(DMM GAMES/NITRO PLUS)",
+      ["ikra", "「刀剣乱舞ONLINE」より(DMM GAMES/NITRO PLUS)"],
+    ],
+    [
+      ["ポスト，ジェロルド・Ｍ．【著】", "佐藤 佐智子【訳】"],
+      "指導者が倒れたとき / ポスト，ジェロルド・Ｍ．【著】/佐藤 佐智子【訳】",
+      ["ジェロルド・M・ポスト", "佐藤 佐智子 (訳)"],
+    ],
+    // A title that says something else than the links says nothing of them.
+    [["Gamma, Erich", "Helm, Richard"], "Design Patterns", ["Erich Gamma", "Richard Helm"]],
+    [["海老根宏"], "光 / 影 / 海老根宏", ["海老根宏"]],
+    [[], "光 / 影", []],
+  ]) {
+    assert.deepEqual(readAuthors(listedCredits(linkedPeople(links, title + shop))), authors);
   }
 });
 

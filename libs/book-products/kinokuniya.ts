@@ -16,6 +16,18 @@ export function splitEdition(heading: string): readonly [title: string, edition?
   return title && edition ? [title, edition] : [heading];
 }
 
+/**
+ * The entries of the people the store links, each whole. It links the two sides of any slash apart,
+ * as in `Ｉ／Ｏ編集部` or `「刀剣乱舞ONLINE」より(DMM GAMES/NITRO PLUS)`, but the page's `<title>`
+ * keeps the slash: only a half-width one outside brackets stands between two entries.
+ */
+export function linkedPeople(links: readonly string[], pageTitle = ""): readonly string[] {
+  const [, people = ""] = /^.* \/ (.*) - 紀伊國屋書店/u.exec(pageTitle) ?? [];
+  return links.length > 1 && people.replaceAll("／", "/") === links.join("/")
+    ? people.split(/\/(?![^(（]*[)）])/u)
+    : links;
+}
+
 function extract(doc: Document, page: URL, id: string): PageReading | undefined {
   // The heading puts the series on a line of its own, above the title.
   const lines = [...(doc.querySelector('h3[itemprop="name"]')?.childNodes ?? [])].flatMap(
@@ -26,13 +38,13 @@ function extract(doc: Document, page: URL, id: string): PageReading | undefined 
   const [title, edition] = splitEdition(heading);
   const codes = new Codes();
   codes.isbnText(id);
-  const authors = [...doc.querySelectorAll('.infobox a[href*="author="]')].flatMap(
+  const links = [...doc.querySelectorAll('.infobox a[href*="author="]')].flatMap(
     (link) => clean(link.textContent) ?? [],
   );
   const publisher = doc.querySelector('.infobox a[href*="publisher-key="]');
   return {
     heading: titleStatement(title, edition, [], lines),
-    credits: listedCredits(authors),
+    credits: listedCredits(linkedPeople(links, clean(doc.title))),
     ...codes.collected(),
     ...optionalField("publisher", clean(publisher?.textContent)),
     ...optionalField("cover", sharedImage(doc, page.href)),
@@ -49,7 +61,7 @@ export const kinokuniya: Store = {
   ],
   // 01 is Japanese books and 02 foreign ones, numbered by ISBN; 08 is e-books, by the store's own number.
   product: /^\/f\/dsg-(?:0[12]|08)-([0-9]{13}|EK-[0-9]+)\/?$/,
-  parts: { selector: 'h3[itemprop="name"], .infobox' },
+  parts: { selector: 'title, h3[itemprop="name"], .infobox' },
   search: querySearch("disp/CSfDispListPage_001.jsp?qs=true&ptk=07", "q"),
   extract,
 };

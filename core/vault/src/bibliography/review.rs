@@ -13,26 +13,12 @@ use crate::model::{
 };
 use crate::text::date_key;
 
-/// The people a stored author list names in the stored spelling. A role kept beside the list
-/// stays with its name; a role written into an entry is split off it.
+/// The people a stored author list names in the stored spelling, with the roles kept beside the
+/// list and those written into its entries.
 fn normalized_people(book: &Book) -> Vec<Person> {
-    let mut people: Vec<Person> = Vec::new();
+    let mut people = Vec::with_capacity(book.authors.len());
     for person in with_roles(&book.authors, &book.author_roles) {
-        let kept = person.role;
-        for parsed in names::people(&[person.name]) {
-            let key = names::name_key(&parsed.name);
-            if people
-                .iter()
-                .any(|known| names::name_key(&known.name) == key)
-            {
-                continue;
-            }
-            let role = kept.clone().or(parsed.role);
-            people.push(Person {
-                name: parsed.name,
-                role,
-            });
-        }
+        names::add_people(&mut people, &person.name, person.role.as_deref());
     }
     people
 }

@@ -429,6 +429,49 @@ fn a_dot_in_the_author_field_is_no_author() {
 }
 
 #[test]
+fn names_listed_with_a_comma_are_separate_authors() {
+    let product = json!({
+        "title": "ダンジョンズ&ドラゴンズ ヴィジュアル大全", "isbns": [ISBN],
+        "authors": ["マイケル・ウィットワー", "朱鷺田 祐介、岡和田 晃 (監修)", "岡和田 晃、見田 航介 (翻訳)"]
+    });
+    let planned = plan("recordOwnership", product, json!([]), false);
+    let authors = json!([
+        "マイケル・ウィットワー",
+        "朱鷺田 祐介",
+        "岡和田 晃",
+        "見田 航介"
+    ]);
+    let roles = json!([{"name": "朱鷺田 祐介", "role": "監修"},
+        {"name": "岡和田 晃", "role": "監修・訳"}, {"name": "見田 航介", "role": "訳"}]);
+    assert_eq!(planned["newBook"]["authors"], authors);
+    assert_eq!(planned["newBook"]["authorRoles"], roles);
+
+    // A review splits the names a book was registered with as one author, and each keeps the role.
+    let mut book = stored(&planned);
+    book["authors"] = json!([
+        "マイケル・ウィットワー",
+        "朱鷺田 祐介、岡和田 晃",
+        "岡和田 晃、見田 航介"
+    ]);
+    book["authorRoles"] = json!([{"name": "朱鷺田 祐介、岡和田 晃", "role": "監修"},
+        {"name": "岡和田 晃、見田 航介", "role": "訳"}]);
+    let proposed = review(&book, json!([]));
+    assert_eq!(proposed["authors"], authors);
+    assert_eq!(proposed["authorRoles"], roles);
+
+    // The role of the last name was kept for them all, and the first says what they did.
+    let mut book = stored(&planned);
+    book["authors"] = json!(["ドゥ・カンドル(著)、加茂儀一"]);
+    book["authorRoles"] = json!([{"name": "ドゥ・カンドル(著)、加茂儀一", "role": "訳"}]);
+    let proposed = review(&book, json!([]));
+    assert_eq!(proposed["authors"], json!(["ドゥ・カンドル", "加茂儀一"]));
+    assert_eq!(
+        proposed["authorRoles"],
+        json!([{"name": "加茂儀一", "role": "訳"}])
+    );
+}
+
+#[test]
 fn a_stored_book_matches_other_spellings_of_its_authors() {
     let books = json!([{
         "id": "book", "title": "リーダブルコード", "authors": ["トレバ-・フォシェ", "角征典"],

@@ -216,6 +216,30 @@ fn without_others(names: &str) -> &str {
     .map_or(names, |names| names.trim_end_matches([' ', '、', ',', '/']))
 }
 
+/// A name and the roles written before and after it, each `Some(None)` when it is not stored.
+struct Credit<'a> {
+    name: &'a str,
+    before: Option<Option<String>>,
+    after: Option<Option<String>>,
+}
+
+impl<'a> Credit<'a> {
+    /// Splits the role before a name off it, once the one after it is.
+    fn new(text: &'a str, after: Option<Option<String>>) -> Self {
+        let (name, before) = prefixed(text).map_or((text, None), |(name, role)| (name, Some(role)));
+        Self {
+            name: without_others(name),
+            before,
+            after,
+        }
+    }
+
+    /// The role of the name. One written after it wins over one written before it.
+    fn role(self) -> Option<Option<String>> {
+        self.after.or(self.before)
+    }
+}
+
 fn closing_pair(character: char) -> Option<char> {
     match character {
         ')' => Some('('),
@@ -317,20 +341,52 @@ fn prefixed(text: &str) -> Option<(&str, Option<String>)> {
 /// say so itself, as in `長沢 智治(監訳)(その他)`.
 const UNSTATED: [&str; 2] = ["(その他)", "(Other Contributor)"];
 
-/// A name and the role written with it, or the whole text with no role. A role written after the
-/// name wins over one written before it.
-fn split_role(text: &str) -> (&str, Option<Option<String>>) {
+/// Splits the roles written with a name off it.
+fn split_role(text: &str) -> Credit<'_> {
     let text = without_others(text);
     let unstated = UNSTATED.iter().find_map(|mark| text.strip_suffix(mark));
     let entry = unstated.map_or(text, str::trim_end);
-    let (name, after) = slashed(entry)
-        .or_else(|| followed(entry))
-        .map_or((entry, None), |(name, role)| (name, Some(role)));
-    let (name, before) = prefixed(name).map_or((name, None), |(name, role)| (name, Some(role)));
-    (
-        without_others(name),
-        after.or(before).or(unstated.map(|_| None)),
-    )
+    let mut credit = match slashed(entry).or_else(|| followed(entry)) {
+        Some((name, role)) => Credit::new(name, Some(role)),
+        None => Credit::new(entry, None),
+    };
+    if unstated.is_some() && credit.before.is_none() && credit.after.is_none() {
+        credit.after = Some(None);
+    }
+    credit
+}
+
+/// A name with the role `kept` beside it. Only bracketed roles are split off such a name: any other
+/// word was left in it when the role was split off, as in `佐々木 文`.
+fn kept_role<'a>(text: &'a str, kept: &str) -> Credit<'a> {
+    let (name, mut role) = bracketed(text).unwrap_or((text, None));
+    add_roles(&mut role, kept);
+    Credit::new(name, Some(role))
+}
+
+/// Gives each name listed without a role the one it shares with the names beside it: the role
+/// written before the first of them, as in `監修：A、B`, or after the last, as in `A、B (監修)`.
+fn share_roles(credits: &mut [Credit<'_>]) {
+    let mut leading = None;
+    for credit in &mut *credits {
+        if credit.after.is_some() {
+            leading = None;
+        } else if credit.before.is_some() {
+            leading.clone_from(&credit.before);
+        } else {
+            credit.before.clone_from(&leading);
+        }
+    }
+    let mut closing = None;
+    for credit in credits.iter_mut().rev() {
+        if credit.after.is_some() {
+            closing.clone_from(&credit.after);
+        } else if credit.before.is_some() {
+            closing = None;
+        } else {
+            credit.after.clone_from(&closing);
+        }
+    }
 }
 
 const COMPANY: &[&str] = &[
@@ -372,6 +428,47 @@ fn separations(text: &str, mark: impl Fn(char) -> bool) -> impl Iterator<Item = 
     })
 }
 
+/// Whether `text` is nothing but role words, as `著`, `(著)` or nothing at all.
+fn only_roles(text: &str) -> bool {
+    text.split(['(', ')', '[', ']', '【', '】', '〔', '〕'])
+        .all(|words| words.trim().is_empty() || role_of(words).is_some())
+}
+
+/// Whether `text` is the initials of given names, as `D.E.` or `J.R.R.`. More of them are a
+/// group's, as `F.E.A.R.`
+fn initials(text: &str) -> bool {
+    let letters: Vec<&str> = text
+        .split(['.', ' '])
+        .filter(|letter| !letter.is_empty())
+        .collect();
+    (1..=3).contains(&letters.len()) && letters.iter().all(|letter| letter.len() == 1)
+}
+
+/// Whether a `、` between `before` and `after` belongs to one name: the name ends with it, as in
+/// `藤岡弘、(著)`, or a foreign name is written with the family name first, as in `クヌース、D.E.`.
+fn within_name(before: &str, after: &str) -> bool {
+    only_roles(after)
+        || !before.is_empty() && before.chars().all(is_katakana) && initials(split_role(after).name)
+}
+
+/// The entries of a list written with `、`, as in `朱鷺田 祐介、岡和田 晃 (監修)`.
+fn listed(text: &str) -> Vec<&str> {
+    let mut entries = Vec::new();
+    let mut start = 0;
+    let mut marks = separations(text, |character| character == '、').peekable();
+    while let Some((at, mark)) = marks.next() {
+        let after = at + mark.len_utf8();
+        let end = marks.peek().map_or(text.len(), |(next, _)| *next);
+        let entry = text[start..at].trim();
+        if !within_name(entry, text[after..end].trim()) {
+            entries.push(entry);
+            start = after;
+        }
+    }
+    entries.push(text[start..].trim());
+    entries
+}
+
 /// Splits names joined with `/` or `&` when every part is a name of its own, as in
 /// `菊池 たけし/F.E.A.R.` or `元宮秀介&ワンナップ`; `Simon & Schuster` stays one name.
 fn combined(text: &str) -> Vec<&str> {
@@ -388,22 +485,35 @@ fn combined(text: &str) -> Vec<&str> {
     if names { parts } else { vec![text] }
 }
 
-/// The people a list of author entries names, in order and without repeats: each entry in the
-/// stored spelling, combined names split, and a role written with a name kept apart from it.
+/// Adds the people one author entry names in the stored spelling: names written together split, and
+/// a role written with a name kept apart from it. The role `kept` beside the entry is read as one
+/// written after its last name.
+pub(crate) fn add_people(list: &mut Vec<Person>, entry: &str, kept: Option<&str>) {
+    let tidied = tidy(entry);
+    let mut entries = listed(&tidied);
+    let closing = kept.and_then(|role| Some(kept_role(entries.pop()?, role)));
+    let mut credits: Vec<Credit<'_>> = entries.into_iter().map(split_role).chain(closing).collect();
+    share_roles(&mut credits);
+    for credit in credits {
+        let names = combined(credit.name);
+        let shared = credit.role();
+        if let [name] = names.as_slice() {
+            add(list, name, shared.flatten());
+            continue;
+        }
+        for credit in names.into_iter().map(split_role) {
+            let name = credit.name;
+            let role = credit.role().or_else(|| shared.clone());
+            add(list, name, role.flatten());
+        }
+    }
+}
+
+/// The people a list of author entries names, in order and without repeats.
 pub(crate) fn people(entries: &[String]) -> Vec<Person> {
     let mut result: Vec<Person> = Vec::with_capacity(entries.len());
     for entry in entries {
-        let tidied = tidy(entry);
-        let (whole, shared) = split_role(&tidied);
-        let names = combined(whole);
-        if let [name] = names.as_slice() {
-            add(&mut result, name, shared.flatten());
-            continue;
-        }
-        for (name, own) in names.into_iter().map(split_role) {
-            let role = own.or_else(|| shared.clone());
-            add(&mut result, name, role.flatten());
-        }
+        add_people(&mut result, entry, None);
     }
     result
 }
@@ -434,13 +544,13 @@ fn add(list: &mut Vec<Person>, name: &str, role: Option<String>) {
     }
 }
 
-/// The key that compares two spellings of a name or publisher: width, case, spaces, `・`, and
+/// The key that compares two spellings of a name or publisher: width, case, spaces, `・`, `、`, and
 /// dots do not tell them apart, nor does a long vowel written as a hyphen.
 pub(crate) fn name_key(text: &str) -> String {
     tidy(text)
         .nfkc()
         .flat_map(char::to_lowercase)
-        .filter(|character| !matches!(character, ' ' | '・' | '･' | '.'))
+        .filter(|character| !matches!(character, ' ' | '・' | '･' | '、' | '.'))
         .collect()
 }
 
@@ -566,12 +676,14 @@ fn is_role(words: &str, name: &str) -> bool {
 /// `地図・グラフィックス`. A Japanese word there is a role even when the role table lacks it; such
 /// a role is not stored, so the group counts as writing the book. Older records write the role
 /// straight after a Latin name, as in `Robert C. Martin著`.
-fn stated_role(entry: &str) -> (&str, Option<Option<String>>) {
+fn stated_role(entry: &str) -> Credit<'_> {
     let entry = without_others(entry);
     match entry.rsplit_once(' ') {
-        Some((name, words)) if is_role(words, name) => {
-            (without_others(name), Some(worded_role(words)))
-        }
+        Some((name, words)) if is_role(words, name) => Credit {
+            name: without_others(name),
+            before: None,
+            after: Some(worded_role(words)),
+        },
         _ => split_role(entry),
     }
 }
@@ -581,23 +693,16 @@ fn stated_role(entry: &str) -> (&str, Option<Option<String>>) {
 /// the names it is listed with, even when the entry that carries the role names nobody.
 pub(crate) fn statement_people(statement: &str) -> Vec<Person> {
     let tidied = tidy(statement);
-    let mut entries: Vec<(&str, Option<Option<String>>)> = tidied
-        .split([',', ';', '、'])
-        .map(str::trim)
+    let mut credits: Vec<Credit<'_>> = tidied
+        .split([',', ';'])
+        .flat_map(listed)
         .filter(|entry| !entry.is_empty())
         .map(stated_role)
         .collect();
-    let mut following = None;
-    for (_, role) in entries.iter_mut().rev() {
-        if role.is_some() {
-            following.clone_from(role);
-        } else {
-            role.clone_from(&following);
-        }
-    }
-    let mut result = Vec::with_capacity(entries.len());
-    for (name, role) in entries {
-        add(&mut result, name, role.flatten());
+    share_roles(&mut credits);
+    let mut result = Vec::with_capacity(credits.len());
+    for credit in credits {
+        add(&mut result, credit.name, credit.role().flatten());
     }
     result
 }
@@ -643,7 +748,7 @@ pub(crate) fn record_people(creators: &[String], statement: Option<&str>) -> Vec
 pub(crate) fn entry(person: &Person) -> String {
     let role = match &person.role {
         Some(role) => role.as_str(),
-        None if split_role(&person.name).1.is_some() => "著",
+        None if split_role(&person.name).role().is_some() => "著",
         None => return person.name.clone(),
     };
     format!("{} ({role})", person.name)
@@ -975,6 +1080,7 @@ mod tests {
         for written in [
             "「スピン/spin」編集部",
             "『A&B』制作委員会",
+            "「朝、昼、夜」編集部",
             "渡辺恒彦(ヒーロー文庫/イマジカインフォス)",
         ] {
             assert_eq!(people(&list(&[written])), [person(written, None)]);
@@ -984,6 +1090,116 @@ mod tests {
             [
                 person("「スピン/spin」編集部", None),
                 person("山田太郎", None)
+            ]
+        );
+    }
+
+    #[test]
+    fn splits_names_listed_with_a_comma() {
+        assert_eq!(
+            people(&list(&["朱鷺田 祐介、岡和田 晃"])),
+            [person("朱鷺田 祐介", None), person("岡和田 晃", None)]
+        );
+        // A role written once is every name's, and a role written with each is its own.
+        assert_eq!(
+            people(&list(&[
+                "猪股 健太郎、河合 宜文 (監訳)(Other Contributor)",
+                "ドゥ・カンドル(著)、加茂儀一(訳)",
+                "坂本 雅之、小川 涼/アーカム・メンバーズ(翻訳)"
+            ])),
+            [
+                person("猪股 健太郎", Some("監訳")),
+                person("河合 宜文", Some("監訳")),
+                person("ドゥ・カンドル", None),
+                person("加茂儀一", Some("訳")),
+                person("坂本 雅之", Some("訳")),
+                person("小川 涼", Some("訳")),
+                person("アーカム・メンバーズ", Some("訳"))
+            ]
+        );
+        for written in ["山田太郎、鈴木一郎、他", "山田太郎、鈴木一郎ほか"] {
+            assert_eq!(
+                people(&list(&[written])),
+                [person("山田太郎", None), person("鈴木一郎", None)]
+            );
+        }
+        assert_eq!(
+            people(&list(&["リチャード・ドーキンス、水原 文"])),
+            [
+                person("リチャード・ドーキンス", None),
+                person("水原 文", None)
+            ]
+        );
+        // Each says what the others beside it did not.
+        for written in [
+            "長沢 智治(監訳)(その他)、角 征典",
+            "長沢 智治(監訳)、角 征典 (Other Contributor)、ほか",
+        ] {
+            assert_eq!(
+                people(&list(&[written])),
+                [person("長沢 智治", Some("監訳")), person("角 征典", None)]
+            );
+        }
+    }
+
+    #[test]
+    fn listed_names_share_the_role_written_before_or_after_them() {
+        assert_eq!(
+            people(&list(&["監修：今泉忠明、山田太郎"])),
+            [
+                person("今泉忠明", Some("監修")),
+                person("山田太郎", Some("監修"))
+            ]
+        );
+        assert_eq!(
+            people(&list(&["角 征典、島田 浩二 (翻訳)、ほか"])),
+            [
+                person("角 征典", Some("訳")),
+                person("島田 浩二", Some("訳"))
+            ]
+        );
+        // A role written with each name is its own, wherever it stands.
+        assert_eq!(
+            people(&list(&["原作：大場つぐみ、小畑健（作画）"])),
+            [
+                person("大場つぐみ", Some("原作")),
+                person("小畑健", Some("作画"))
+            ]
+        );
+    }
+
+    #[test]
+    fn a_comma_inside_one_name_does_not_split_it() {
+        for written in ["藤岡弘、", "藤岡弘、 著", "藤岡弘、(著)"] {
+            assert_eq!(people(&list(&[written])), [person("藤岡弘、", None)]);
+        }
+        assert_eq!(
+            people(&list(&["クヌース、D.E."])),
+            [person("クヌース、D.E.", None)]
+        );
+        // Such names may stand in a list.
+        assert_eq!(
+            people(&list(&["グレアム、R.L.、クヌース、D.E. (著)"])),
+            [
+                person("グレアム、R.L.", None),
+                person("クヌース、D.E.", None)
+            ]
+        );
+        for written in ["西村 京太郎、藤岡弘、", "西村 京太郎(著)、藤岡弘、(著)"]
+        {
+            assert_eq!(
+                people(&list(&[written])),
+                [person("西村 京太郎", None), person("藤岡弘、", None)]
+            );
+        }
+        // A given name spelled out may as well be a person of one name, and more initials a group.
+        assert_eq!(
+            people(&list(&["クヌース、ドナルド", "アトリエサード、F.E.A.R."])),
+            [
+                person("クヌース", None),
+                person("ドナルド", None),
+                person("アトリエサード", None),
+                person("F.E.A.R.", None)
             ]
         );
     }
@@ -1004,6 +1220,7 @@ mod tests {
             name_key("オライリー・ジャパン"),
             name_key("オライリージャパン")
         );
+        assert_eq!(name_key("藤岡弘、"), name_key("藤岡弘"));
         assert_ne!(name_key("角 征典"), name_key("角谷 信太郎"));
         assert_eq!(
             author_keys(&list(&["角 征典", "島田 浩二（翻訳）"])),
@@ -1049,6 +1266,16 @@ mod tests {
             [
                 person("Robert C. Martin", None),
                 person("角征典", Some("訳"))
+            ]
+        );
+        assert_eq!(
+            record_people(
+                &list(&["中川, 李枝子", "山脇, 百合子"]),
+                Some("中川李枝子 作、山脇百合子 絵")
+            ),
+            [
+                person("中川 李枝子", Some("作")),
+                person("山脇 百合子", Some("絵"))
             ]
         );
         // A space may also stand between the family and the given name.
@@ -1114,8 +1341,8 @@ mod tests {
             [person("サンリオ", Some("監修"))]
         );
         assert_eq!(
-            statement_people("藤岡弘 著,田形千紘 [撮影]"),
-            [person("藤岡弘", None), person("田形千紘", None)]
+            statement_people("藤岡弘、 著,田形千紘 [撮影]"),
+            [person("藤岡弘、", None), person("田形千紘", None)]
         );
     }
 

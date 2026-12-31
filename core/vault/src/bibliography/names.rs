@@ -6,8 +6,8 @@ use unicode_normalization::UnicodeNormalization;
 use super::text::{is_japanese, is_kanji, is_katakana, tidy};
 use crate::model::Person;
 
-/// Role words as sources write them, and the role Book Props stores. `None` is plain authorship,
-/// which is not stored.
+/// Role words as sources write them, and the role Book Props stores. `None` is a role it takes off
+/// the name without storing it: plain authorship, or a part in the book it does not record.
 const ROLES: &[(&str, Option<&str>)] = &[
     ("著", None),
     ("著者", None),
@@ -19,18 +19,27 @@ const ROLES: &[(&str, Option<&str>)] = &[
     ("共訳", Some("訳")),
     ("translator", Some("訳")),
     ("監訳", Some("監訳")),
+    ("co-editor", Some("監訳")),
     ("監修", Some("監修")),
+    ("翻訳監修", Some("監修")),
+    ("技術監修", Some("監修")),
+    ("consultant editor", Some("監修")),
     ("総合監修", Some("総合監修")),
     ("編", Some("編")),
+    ("共編", Some("編")),
     ("編集", Some("編")),
     ("編者", Some("編")),
     ("editor", Some("編")),
     ("編著", Some("編著")),
+    ("共編著", Some("編著")),
+    ("編著者", Some("編著")),
     ("編訳", Some("編訳")),
     ("責任編集", Some("責任編集")),
     ("原作", Some("原作")),
     ("原著", Some("原著")),
+    ("original author", Some("原著")),
     ("原案", Some("原案")),
+    ("draft writer", Some("原案")),
     ("作", Some("作")),
     ("文", Some("文")),
     ("絵", Some("絵")),
@@ -38,13 +47,69 @@ const ROLES: &[(&str, Option<&str>)] = &[
     ("作画", Some("作画")),
     ("漫画", Some("漫画")),
     ("まんが", Some("漫画")),
+    ("マンガ", Some("漫画")),
     ("イラスト", Some("イラスト")),
+    ("挿絵", Some("イラスト")),
+    ("挿画", Some("イラスト")),
     ("illustrator", Some("イラスト")),
     ("写真", Some("写真")),
+    ("photographer", Some("写真")),
     ("解説", Some("解説")),
+    ("commentary", Some("解説")),
     ("構成", Some("構成")),
     ("協力", Some("協力")),
     ("協力者", Some("協力")),
+    ("執筆協力", Some("協力")),
+    ("日本語訳", Some("訳")),
+    ("訳者", Some("訳")),
+    ("訳注", Some("訳")),
+    ("編修", Some("編")),
+    ("編集委員", Some("編")),
+    ("編集主幹", Some("編")),
+    ("編集幹事", Some("編")),
+    ("総編集", Some("編")),
+    ("執筆", None),
+    ("述", None),
+    ("寄稿", None),
+    ("小説", None),
+    ("脚本", None),
+    ("脚色", None),
+    ("シナリオ", None),
+    ("ストーリー", None),
+    ("コミカライズ", None),
+    ("ネーム", None),
+    ("キャラクター原案", None),
+    ("キャラクターデザイン", None),
+    ("キャラクターデザイン原案", None),
+    ("ゲームデザイン", None),
+    ("デザイン", None),
+    ("カバー", None),
+    ("口絵", None),
+    ("線画", None),
+    ("仕上げ", None),
+    ("撮影", None),
+    ("企画", None),
+    ("制作", None),
+    ("製作", None),
+    ("監督", None),
+    ("アドバイザー", None),
+    ("注", None),
+    ("校注", None),
+    ("校訂", None),
+    ("選", None),
+    ("考案", None),
+    ("翻案", None),
+    ("聞き手", None),
+    ("作家", None),
+    ("作曲", None),
+    ("料理", None),
+    ("組版", None),
+    ("dtp", None),
+    ("読み手", None),
+    ("reader", None),
+    ("原名", None),
+    ("original name", None),
+    ("その他", None),
 ];
 
 /// Roles of people who helped with a book without writing it. Stores list them and the National
@@ -99,8 +164,8 @@ fn add_roles(roles: &mut Option<String>, more: &str) {
     }
 }
 
-/// A word or words joined by `・`, `と` or `,` that all name roles, as the stored role; `Some(None)`
-/// for plain authorship. A role held for a group, as `編集代表`, is that role.
+/// A word or words joined by `・`, `と`, `、`, `,` or `/` that all name roles, as the stored role;
+/// `Some(None)` when none of them is stored. A role held for a group, as `編集代表`, is that role.
 fn role_of(text: &str) -> Option<Option<String>> {
     let mut words = text
         .split(['・', 'と', ',', '、', '/'])
@@ -201,25 +266,54 @@ fn joined(text: &str) -> Option<(&str, Option<String>)> {
     Some((name, role_of(word)?))
 }
 
-/// Splits a role word written before a name and a colon, as in `協力：Ozy`.
-fn prefixed(text: &str) -> Option<(&str, Option<String>)> {
-    let (word, name) = text.split_once(['：', ':'])?;
-    let role = role_of(word.trim())?;
-    let name = name.trim();
-    (!name.is_empty()).then_some((name, role))
+/// Splits the role written after a name in brackets, after a space, or straight after it.
+fn followed(text: &str) -> Option<(&str, Option<String>)> {
+    bracketed(text)
+        .or_else(|| spaced(text))
+        .or_else(|| joined(text))
 }
+
+/// Splits a role written after a slash, as in `今泉忠明/監修`, or on both sides of it, as in
+/// `クイープ 訳/監修`. The slash may also stand between two names, which [`combined`] splits.
+fn slashed(text: &str) -> Option<(&str, Option<String>)> {
+    text.match_indices('/').find_map(|(at, mark)| {
+        let role = role_of(&text[at + mark.len()..])?;
+        let entry = text[..at].trim();
+        let (name, mut roles) = followed(entry)
+            // Authorship says nothing beside another role, so `佐々木 文/著` is a name and `著`.
+            .filter(|(_, word)| role.is_some() || !word.as_deref().is_some_and(is_given_name))
+            .unwrap_or((entry, None));
+        if let Some(role) = role {
+            add_roles(&mut roles, &role);
+        }
+        (!name.is_empty()).then_some((name, roles))
+    })
+}
+
+/// Splits roles written before a name and a colon or slash, as in `協力：Ozy` or `監修/Ozy`.
+fn prefixed(text: &str) -> Option<(&str, Option<String>)> {
+    text.rmatch_indices(['：', ':', '/'])
+        .find_map(|(at, mark)| {
+            let role = role_of(&text[..at])?;
+            let name = text[at + mark.len()..].trim();
+            (!name.is_empty()).then_some((name, role))
+        })
+}
+
+/// What a store writes after a name when it does not say what the person did. The entry may still
+/// say so itself, as in `長沢 智治(監訳)(その他)`.
+const UNSTATED: [&str; 2] = ["(その他)", "(Other Contributor)"];
 
 /// A name and the role written with it, or the whole text with no role. A role written after the
 /// name wins over one written before it.
 fn split_role(text: &str) -> (&str, Option<Option<String>>) {
-    let (name, after) = bracketed(text)
-        .or_else(|| spaced(text))
-        .or_else(|| joined(text))
-        .map_or((text, None), |(name, role)| (name, Some(role)));
-    match prefixed(name) {
-        Some((name, before)) => (name, after.or(Some(before))),
-        None => (name, after),
-    }
+    let unstated = UNSTATED.iter().find_map(|mark| text.strip_suffix(mark));
+    let entry = unstated.map_or(text, str::trim_end);
+    let (name, after) = slashed(entry)
+        .or_else(|| followed(entry))
+        .map_or((entry, None), |(name, role)| (name, Some(role)));
+    let (name, before) = prefixed(name).map_or((name, None), |(name, role)| (name, Some(role)));
+    (name, after.or(before).or(unstated.map(|_| None)))
 }
 
 const COMPANY: &[&str] = &[
@@ -289,20 +383,19 @@ fn nameless(name: &str) -> bool {
 /// Adds a person unless the entry names nobody or the list already names them; a role fills one
 /// the list lacks.
 fn add(list: &mut Vec<Person>, name: &str, role: Option<String>) {
-    if nameless(name) {
+    // Without its role a name may end in a long vowel written as a hyphen, as in `キニ-/著`.
+    let name = tidy(name);
+    if nameless(&name) {
         return;
     }
-    let key = name_key(name);
+    let key = name_key(&name);
     if let Some(known) = list.iter_mut().find(|person| name_key(&person.name) == key) {
         if known.role.is_none() {
             known.role = role;
         }
         return;
     }
-    list.push(Person {
-        name: name.to_owned(),
-        role,
-    });
+    list.push(Person { name, role });
 }
 
 /// The key that compares two spellings of a name or publisher: width, case, spaces, `・`, and
@@ -377,33 +470,73 @@ pub(crate) fn catalogue_name(form: &str) -> String {
     tidy(&name)
 }
 
+/// The words of a role in a responsibility statement, as `絵` and `文` of `絵と文` or `編訳` of
+/// `[編訳]`.
+fn role_words(words: &str) -> impl Iterator<Item = &str> {
+    words
+        .split(['・', 'と', '、', '/', '(', ')', '[', ']'])
+        .filter(|word| !word.is_empty())
+}
+
+/// The role one word of a responsibility statement names; `Some(None)` when it is not stored.
+fn stated_word(word: &str) -> Option<Option<String>> {
+    KANA_ROLES
+        .iter()
+        .find(|(kana, _)| *kana == word)
+        .map(|(_, role)| Some((*role).to_owned()))
+        .or_else(|| role_of(word))
+}
+
+/// The role `word` ends with, as `監修` in `日本語版監修`: the longest one of the role table. Of the
+/// single characters only those of [`JOINED_ROLES`] count, as in `企画編`.
+fn ending_role(word: &str) -> Option<&'static str> {
+    let word = word.strip_suffix("代表").unwrap_or(word);
+    ROLES
+        .iter()
+        .filter(|(role, _)| word.ends_with(role))
+        .filter(|(role, _)| role.chars().count() > 1 || JOINED_ROLES.contains(role))
+        .max_by_key(|(role, _)| role.len())
+        .and_then(|(_, role)| *role)
+}
+
+/// The stored role in the words a responsibility statement gives it, such as `やく`, `絵と文`,
+/// `[編訳]` or `日本語版監修`. A word that names no role of the table, as `グラフィックス`, is not
+/// stored.
+fn worded_role(words: &str) -> Option<String> {
+    let mut roles = None;
+    for word in role_words(words) {
+        let role = stated_word(word).unwrap_or_else(|| ending_role(word).map(str::to_owned));
+        if let Some(role) = role {
+            add_roles(&mut roles, &role);
+        }
+    }
+    roles
+}
+
+/// Whether the last word of an entry says what `name` did rather than ending the name: it is made
+/// of role words, or it is another Japanese word that does not carry a role of its own, as `浩二` of
+/// `島田 浩二(翻訳)` does, or follow a family name, as `行弘` of `村川 行弘` does.
+fn is_role(words: &str, name: &str) -> bool {
+    words.chars().any(is_japanese)
+        && !words
+            .chars()
+            .any(|character| character.is_ascii_alphabetic())
+        && (role_words(words).all(|word| stated_word(word).is_some())
+            || !is_family_name(name) && bracketed(words).is_none())
+}
+
 /// Splits the role off an entry of a responsibility statement. The catalogue writes the role after
 /// the last name of its group and a space, in the words of the book, as `著`, `やく` or
 /// `地図・グラフィックス`. A Japanese word there is a role even when the role table lacks it; such
-/// a role is not stored, so the group counts as writing the book.
+/// a role is not stored, so the group counts as writing the book. Older records write the role
+/// straight after a Latin name, as in `Robert C. Martin著`.
 fn stated_role(entry: &str) -> (&str, Option<Option<String>>) {
-    let (name, role) = split_role(entry);
-    if role.is_some() {
-        return (name, role);
-    }
     let entry = without_others(entry);
     match entry.rsplit_once(' ') {
-        Some((name, word)) if word.chars().any(is_japanese) => {
-            let spelled: Vec<&str> = word
-                .split(['・', 'と'])
-                .map(|part| {
-                    KANA_ROLES
-                        .iter()
-                        .find(|(kana, _)| *kana == part)
-                        .map_or(part, |(_, role)| role)
-                })
-                .collect();
-            (
-                without_others(name),
-                Some(role_of(&spelled.join("・")).flatten()),
-            )
+        Some((name, words)) if is_role(words, name) => {
+            (without_others(name), Some(worded_role(words)))
         }
-        _ => (entry, None),
+        _ => split_role(entry),
     }
 }
 
@@ -544,8 +677,87 @@ mod tests {
             [person("山田 太郎", Some("訳"))]
         );
         assert_eq!(
+            people(&list(&["作/絵：山田太郎"])),
+            [person("山田太郎", Some("作・絵"))]
+        );
+        assert_eq!(
             people(&list(&["島田 浩二（翻訳） (Translator)"])),
             [person("島田 浩二", Some("訳"))]
+        );
+    }
+
+    #[test]
+    fn splits_a_role_written_beside_a_slash() {
+        assert_eq!(
+            people(&list(&[
+                "今泉忠明／監修",
+                "山田 太郎 / 著",
+                "佐藤花子/作・絵",
+                "鈴木一郎/ほか編"
+            ])),
+            [
+                person("今泉忠明", Some("監修")),
+                person("山田 太郎", None),
+                person("佐藤花子", Some("作・絵")),
+                person("鈴木一郎", Some("編"))
+            ]
+        );
+        // The names on its other side share the role.
+        for written in [
+            "菊池 たけし/F.E.A.R./原案",
+            "原案/菊池 たけし/F.E.A.R.",
+            "菊池 たけし/F.E.A.R. 原案",
+        ] {
+            assert_eq!(
+                people(&list(&[written])),
+                [
+                    person("菊池 たけし", Some("原案")),
+                    person("F.E.A.R.", Some("原案"))
+                ]
+            );
+        }
+        // It may stand between two roles.
+        assert_eq!(
+            people(&list(&[
+                "クイープ 訳／監修",
+                "五味太郎 作/絵",
+                "MATOI PUBLISHING編/著"
+            ])),
+            [
+                person("クイープ", Some("訳・監修")),
+                person("五味太郎", Some("作・絵")),
+                person("MATOI PUBLISHING", Some("編"))
+            ]
+        );
+        assert_eq!(people(&list(&["./著"])), []);
+        // Without it the name may end in a long vowel written as a hyphen.
+        assert_eq!(
+            people(&list(&["ジェフ・キニ-/著"])),
+            [person("ジェフ・キニー", None)]
+        );
+    }
+
+    #[test]
+    fn takes_off_a_role_it_does_not_store() {
+        assert_eq!(
+            people(&list(&[
+                "山田太郎 (その他)",
+                "鈴木一郎(監修, 読み手)",
+                "あき/キャラクター原案",
+                "田中次郎/カバー・口絵・イラスト",
+                "F.E.A.R. ゲームデザイン",
+                "長沢 智治(監訳)(その他)",
+                "原作 : 日本一ソフトウェア(Other Contributor)"
+            ])),
+            [
+                person("山田太郎", None),
+                person("鈴木一郎", Some("監修")),
+                person("あき", None),
+                person("田中次郎", Some("イラスト")),
+                person("F.E.A.R.", None),
+                person("長沢 智治", Some("監訳")),
+                person("日本一ソフトウェア", Some("原作"))
+            ]
         );
     }
 
@@ -592,6 +804,7 @@ mod tests {
             [person("Jane Editor", None)]
         );
         assert_eq!(people(&list(&["佐藤理絵"])), [person("佐藤理絵", None)]);
+        assert_eq!(people(&list(&["浅井 音楽"])), [person("浅井 音楽", None)]);
         assert_eq!(
             people(&list(&["岩波書店辞典編集部"])),
             [person("岩波書店辞典編集部", None)]
@@ -643,6 +856,18 @@ mod tests {
         assert_eq!(
             people(&list(&["北沢慶/グループSNE"])),
             [person("北沢慶", None), person("グループSNE", None)]
+        );
+        // The second name may end in a role word, or the role may follow it for both.
+        assert_eq!(
+            people(&list(&["鈴木銀一郎/翔企画"])),
+            [person("鈴木銀一郎", None), person("翔企画", None)]
+        );
+        assert_eq!(
+            people(&list(&["安田均/グループSNE監修"])),
+            [
+                person("安田均", Some("監修")),
+                person("グループSNE", Some("監修"))
+            ]
         );
         assert_eq!(
             people(&list(&["Simon & Schuster"])),
@@ -718,6 +943,11 @@ mod tests {
                 person("角征典", Some("訳"))
             ]
         );
+        // A space may also stand between the family and the given name.
+        for written in ["島田 浩二（翻訳）", "島田 浩二訳"] {
+            assert_eq!(statement_people(written), [person("島田 浩二", Some("訳"))]);
+        }
+        assert_eq!(statement_people("村川 行弘"), [person("村川 行弘", None)]);
     }
 
     #[test]
@@ -755,10 +985,41 @@ mod tests {
     }
 
     #[test]
+    fn reads_a_role_whose_words_the_catalogue_joins_or_brackets() {
+        assert_eq!(
+            statement_people("豊田直之 著(文・写真),あいすくりんs 企画協力"),
+            [
+                person("豊田直之", Some("文・写真")),
+                person("あいすくりんs", Some("協力"))
+            ]
+        );
+        assert_eq!(
+            statement_people("角征典 日本語版解説,岡和田晃 日本語版編集代表"),
+            [
+                person("角征典", Some("解説")),
+                person("岡和田晃", Some("編"))
+            ]
+        );
+        // `著作` is authorship, not the role `作`.
+        assert_eq!(
+            statement_people("サンリオ 監修・著作"),
+            [person("サンリオ", Some("監修"))]
+        );
+        assert_eq!(
+            statement_people("藤岡弘 著,田形千紘 [撮影]"),
+            [person("藤岡弘", None), person("田形千紘", None)]
+        );
+    }
+
+    #[test]
     fn others_left_out_of_a_statement_are_not_part_of_the_name() {
         assert_eq!(
             record_people(&[], Some("庄司勝哉 [ほか] 著")),
             [person("庄司勝哉", None)]
+        );
+        assert_eq!(
+            record_people(&[], Some("庄司勝哉, [ほか] 編集委員")),
+            [person("庄司勝哉", Some("編"))]
         );
         let creators = list(&[
             "村山, 澄江",

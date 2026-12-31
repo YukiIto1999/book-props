@@ -12,11 +12,11 @@ import {
 } from "./page-text.ts";
 import { querySearch, type Store } from "./store.ts";
 
-// The roles the Vault keeps beside a name. It would take any other for a part of the name.
+// The roles the Vault keeps beside a name. It takes an unknown word for a part of the name.
 const role =
   /^(?:(?:著|著者|共著|編|編集|編者|編著|訳|翻訳|共訳|監訳|編訳|監修|原作|原著|原案|作|文|絵|画|作画|漫画|写真|解説|構成|協力|イラスト)(?:・(?!$)|$))+$/u;
 
-/** A credit such as `川原礫(原作)`, without a role the Vault does not know, such as `(その他)`. */
+/** A credit such as `川原礫(原作)`, without a role the Vault does not keep, such as `(その他)`. */
 export function bookwalkerCredit(credit: string): string {
   const [, name, stated = ""] = /^(.*\S)\s*\(([^()]*)\)$/u.exec(credit) ?? [];
   if (!name || role.test(stated)) return credit;

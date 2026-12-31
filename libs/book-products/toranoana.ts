@@ -12,11 +12,42 @@ import {
 } from "./page-text.ts";
 import { querySearch, type Store } from "./store.ts";
 
-/** Each person of a trade book's one credit line, as in `大林太良/監修 青木周平/〔ほか〕編`, with the role. */
+// The Vault's words for the roles a picture book prints in kana, and for two roles run together.
+const vaultRoles: Readonly<Record<string, string>> = {
+  さく: "作",
+  ぶん: "文",
+  え: "絵",
+  やく: "訳",
+  へん: "編",
+  原案企画: "原案・企画",
+  編集企画: "編集・企画",
+};
+
+/**
+ * A word after a credit's slash as the Vault knows it. `料理監修` and `翻訳協力` also say what the
+ * role was for, and the Vault would take the whole word for a name. Any other word ending in `企画`
+ * stays as it is, since it may be a name, such as `翔企画`.
+ */
+function vaultRole(word: string): string {
+  const [role = word] =
+    /(?:キャラクター原案|総合監修|監修|協力|構成|原作|原案|翻訳|イラスト|デザイン|カバー|制作|製作|線画|仕上げ)$/u.exec(
+      word,
+    ) ?? [];
+  return vaultRoles[role] ?? role;
+}
+
+/**
+ * Each person of a trade book's one credit line, as in `大林太良/監修 青木周平/〔ほか〕編`, with the
+ * role. Brackets around a role, or around a whole credit as in `〔文化社/翻訳協力〕`, mark what the
+ * book itself does not state. Brackets inside a name belong to it.
+ */
 export function toranoanaCredits(line: string): string[] {
-  return line
-    .split(/(?<=[/／]\S+)\s+/u)
-    .map((credit) => credit.replace(/(?<=[/／])(?:〔ほか〕|ほか)(?=\S)/u, ""));
+  return line.split(/(?<=[/／]\S+)\s+/u).map((credit) =>
+    credit
+      .replace(/^〔(?=[^〕]*[/／])|(?<=[/／]\S*)[〔〕]/gu, "")
+      .replace(/(?<=[/／])ほか(?=\S)/u, "")
+      .replace(/(?<=[/／]\S*)[^\s/／・]+/gu, vaultRole),
+  );
 }
 
 function extract(doc: Document, page: URL): PageReading | undefined {

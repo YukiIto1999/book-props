@@ -512,6 +512,22 @@ fn a_stored_book_matches_other_spellings_of_its_authors() {
 }
 
 #[test]
+fn a_stored_name_that_ends_like_a_role_stays_whole() {
+    let product =
+        json!({"title": "デザインの基礎", "authors": ["八重樫 文 (著)"], "isbns": [ISBN]});
+    let mut book = stored(&plan("recordOwnership", product, json!([]), false));
+    book["authorRoles"] = json!([]);
+    assert_eq!(book["authors"], json!(["八重樫 文"]));
+    assert_eq!(review(&book, json!([])), json!({"editions": []}));
+
+    book["editions"] = json!([]);
+    let elsewhere = json!({"title": "デザインの基礎", "authors": ["八重樫文"]});
+    let planned = plan("setWish", elsewhere, json!([book]), false);
+    assert_eq!(planned["kind"], "write");
+    assert_eq!(planned["bookId"], "new-book");
+}
+
+#[test]
 fn the_library_record_replaces_only_what_the_write_left() {
     let planned = plan("recordOwnership", store_product(), json!([]), true);
     let book = stored(&planned);

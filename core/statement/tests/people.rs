@@ -1,6 +1,6 @@
 //! Author entries as stores, saved books, and people who type them write them.
 
-use book_props_statement::{Person, name_key, people};
+use book_props_statement::{Person, name_key, people, stored_people};
 
 fn person(name: &str, role: Option<&str>) -> Person {
     Person {
@@ -275,6 +275,28 @@ fn a_given_name_spelled_like_a_role_stays_in_the_name() {
             person("林 明子", Some("絵")),
             person("tupera tupera", Some("絵")),
             person("ゆう", Some("文"))
+        ]
+    );
+}
+
+#[test]
+fn a_stored_name_reads_back_as_itself() {
+    // A stored list keeps the role beside the name, so only a given name is left at the end of one.
+    for (name, role) in [
+        ("八重樫 文", None),
+        ("谷川俊太郎 文", None),
+        ("佐々木 文", Some("訳")),
+        ("谷川俊太郎", Some("文")),
+        ("山田太郎", Some("装丁")),
+    ] {
+        assert_eq!(stored_people([(name, role)]), [person(name, role)]);
+    }
+    // Any other role in an entry was typed there.
+    assert_eq!(
+        stored_people([("角征典 訳", None), ("島田 浩二（翻訳）", Some("監修"))]),
+        [
+            person("角征典", Some("訳")),
+            person("島田 浩二", Some("訳・監修"))
         ]
     );
 }

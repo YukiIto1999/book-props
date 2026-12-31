@@ -3,7 +3,7 @@
 
 use super::listing::{uncovered, without_others};
 use super::roles::{Roles, is_brief, is_given_name, joined_word, role_apart, role_before, role_of};
-use crate::text::{is_japanese, separations};
+use crate::text::{is_japanese, is_space, separations};
 
 /// A name and the roles written before and after it: none where the entry says nothing of what the
 /// person did, and empty ones where it names only roles that are not stored.
@@ -130,9 +130,9 @@ pub(super) fn completes(name: &str, word: &str) -> bool {
     is_brief(name) && is_given_name(word)
 }
 
-/// Whether the entry ends with a given name spelled like a role, as `佐々木 文` does.
-fn ends_in_given_name(text: &str) -> bool {
-    text.rsplit_once(' ')
+/// Whether the last word of an entry may be a given name spelled like a role, as in `佐々木 文`.
+pub(super) fn ends_in_given_name(text: &str) -> bool {
+    text.rsplit_once(is_space)
         .is_some_and(|(_, word)| is_given_name(word))
 }
 

@@ -13,11 +13,12 @@ use serde::{Deserialize, Serialize};
 use crate::forms::current_form;
 use crate::text::{comparable, tidy};
 pub use catalogue::record_people;
-use credit::{Credit, share_roles};
+use credit::{Credit, ends_in_given_name, share_roles};
 pub(crate) use inverted::from_listing;
 pub use inverted::is_lifetime;
 use listing::{combined, listed, slashed};
-pub use roles::{Roles, supporting};
+pub(crate) use roles::Roles;
+pub use roles::supporting;
 
 /// A person named on a book, and the role they played when it is not plain authorship.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -75,9 +76,21 @@ pub fn people(entries: &[String]) -> Vec<Person> {
     credited(entries.iter().map(|entry| (entry, None)))
 }
 
+/// The people a stored author list names, each entry with the role the list keeps beside it. A list
+/// filled in by hand may also carry a role in an entry, as `角征典 訳`. A last word that may be a given
+/// name is one there, as in `八重樫 文`: a stored list has the role `文` beside the name.
+pub fn stored_people<'a>(
+    entries: impl IntoIterator<Item = (&'a str, Option<&'a str>)>,
+) -> Vec<Person> {
+    credited(entries.into_iter().map(|(entry, role)| {
+        let whole = || ends_in_given_name(entry).then(Roles::default);
+        (entry, role.map(Roles::kept).or_else(whole))
+    }))
+}
+
 /// The people a list of author entries names, in order and without repeats, each entry with the
-/// roles kept beside it. Those are read as ones written after its last name.
-pub fn credited(
+/// roles written beside it. Those are read as ones written after its last name.
+pub(crate) fn credited(
     entries: impl IntoIterator<Item = (impl AsRef<str>, Option<Roles>)>,
 ) -> Vec<Person> {
     let mut list = Vec::new();

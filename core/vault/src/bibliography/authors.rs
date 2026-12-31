@@ -2,15 +2,15 @@
 
 use super::stated_role;
 use crate::model::AuthorRole;
-use book_props_statement::{Person, Roles, name_key, people, supporting};
+use book_props_statement::{Person, name_key, stored_people, supporting};
 
 /// The people a stored author list names in the stored spelling, with the roles kept beside the
 /// list and those written into its entries, as in a note filled in by hand.
 pub(crate) fn credited(authors: &[String], kept: &[AuthorRole]) -> Vec<Person> {
-    book_props_statement::credited(
+    stored_people(
         authors
             .iter()
-            .map(|name| (name, stated_role(kept, name).map(Roles::kept))),
+            .map(|name| (name.as_str(), stated_role(kept, name))),
     )
 }
 
@@ -26,9 +26,9 @@ pub(crate) fn writer_keys(authors: &[String], kept: &[AuthorRole]) -> Vec<String
     keys
 }
 
-/// The comparison key of each person an author list names, sorted.
-pub(crate) fn author_keys(entries: &[String]) -> Vec<String> {
-    let mut keys: Vec<String> = people(entries)
+/// The comparison key of each person a stored author list names, sorted.
+pub(crate) fn author_keys(authors: &[String]) -> Vec<String> {
+    let mut keys: Vec<String> = credited(authors, &[])
         .iter()
         .map(|person| name_key(&person.name))
         .collect();
@@ -36,10 +36,10 @@ pub(crate) fn author_keys(entries: &[String]) -> Vec<String> {
     keys
 }
 
-/// The comparison key of the first person an author entry names, without the role written with
-/// them.
+/// The comparison key of the first person an entry of such a list names, without the role written
+/// with them.
 pub(crate) fn author_key(entry: &str) -> String {
-    people(&[entry.to_owned()])
+    stored_people([(entry, None)])
         .first()
         .map_or_else(|| name_key(entry), |person| name_key(&person.name))
 }

@@ -195,12 +195,11 @@ pub fn supporting(role: &str) -> bool {
 /// The roles of one person as Book Props stores them, joined with `・`. They are empty when a
 /// source names only a role that is not stored, which still says that the person has no other.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Roles(String);
+pub(crate) struct Roles(String);
 
 impl Roles {
     /// The roles kept beside a stored name, in whatever words the user keeps there.
-    #[must_use]
-    pub fn kept(stored: &str) -> Self {
+    pub(super) fn kept(stored: &str) -> Self {
         let mut roles = Self::default();
         roles.add(stored);
         roles

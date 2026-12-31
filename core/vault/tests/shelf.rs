@@ -267,6 +267,17 @@ fn states_and_facets_read_current_editions_only() {
 }
 
 #[test]
+fn an_author_whose_name_ends_like_a_role_is_found_by_the_whole_name() {
+    let books = [
+        book("A", &json!({"authors": ["八重樫 文"]})),
+        book("B", &json!({"authors": ["八重樫 明"]})),
+    ];
+    for name in ["八重樫 文", "八重樫文"] {
+        assert_eq!(titles(&books, &json!({"author": name})), ["A"], "{name}");
+    }
+}
+
+#[test]
 fn ranges_compare_dates_as_days_and_numbers_as_numbers() {
     let books = [
         book(

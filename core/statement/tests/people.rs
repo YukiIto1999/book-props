@@ -432,6 +432,65 @@ fn splits_names_written_together_only_when_each_is_a_name() {
 }
 
 #[test]
+fn a_mark_inside_a_name_separates_nothing() {
+    for written in [
+        // A slash between abbreviations is part of the name.
+        "I/O編集部",
+        "日本歯科CAD/CAM学会",
+        "WHO/FAO/UNU合同専門協議会",
+        "RFE/RL, inc",
+        "m/g",
+        // An ampersand between Latin letters is part of a word.
+        "C&R研究所",
+        "MS&ADインターリスク総研株式会社",
+        "グループB&W",
+        "Texas A&M大学",
+        // The name ends as a group's does.
+        "山田&パートナーズ",
+        "三菱UFJリサーチ&コンサルティング",
+        "授業力&学級づくり研究会",
+        // What stands before it is no full name.
+        "ベーカー&マッケンジー法律事務所(外国法共同事業)",
+        "ネイチャー&サイエンス",
+        "アレン&リンダ・アンダーソン",
+        "M.&H.A.レイ",
+    ] {
+        assert_eq!(people(&list(&[written])), [person(written, None)]);
+        assert_eq!(stored_people([(written, None)]), [person(written, None)]);
+    }
+    for (written, names) in [
+        ("I/O編集部/山田太郎", ["I/O編集部", "山田太郎"]),
+        ("Hypergryph/Yostar", ["Hypergryph", "Yostar"]),
+        ("TYPE-MOON/FGO PROJECT", ["TYPE-MOON", "FGO PROJECT"]),
+        ("KADOKAWA/ILCA編集部", ["KADOKAWA", "ILCA編集部"]),
+        (
+            "Simon & Schuster/山田太郎",
+            ["Simon & Schuster", "山田太郎"],
+        ),
+        (
+            "山田&パートナーズ/佐藤太郎",
+            ["山田&パートナーズ", "佐藤太郎"],
+        ),
+        ("KADOKAWA / ILCA編集部", ["KADOKAWA", "ILCA編集部"]),
+        ("黒瀬浩介&枢木ユウ", ["黒瀬浩介", "枢木ユウ"]),
+        ("Mark Richards&島田 浩二", ["Mark Richards", "島田 浩二"]),
+        (
+            "クライブ・カッスラー&グラハム・ブラウン",
+            ["クライブ・カッスラー", "グラハム・ブラウン"],
+        ),
+    ] {
+        assert_eq!(
+            people(&list(&[written])),
+            names.map(|name| person(name, None))
+        );
+    }
+    assert_eq!(
+        people(&list(&["Erich Gamma/Richard Helm/本位田 真一 (監訳)"])),
+        ["Erich Gamma", "Richard Helm", "本位田 真一"].map(|name| person(name, Some("監訳")))
+    );
+}
+
+#[test]
 fn a_mark_inside_brackets_separates_nothing() {
     for written in [
         "「スピン/spin」編集部",

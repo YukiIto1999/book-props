@@ -54,6 +54,24 @@ const COMPANY: [&str; 13] = [
     "books",
 ];
 
+/// What the names of groups that hold an `&` end in, as `山田&パートナーズ` or
+/// `授業力&学級づくり研究会`.
+const GROUP: [&str; 13] = [
+    "会",
+    "団",
+    "室",
+    "所",
+    "校",
+    "社",
+    "部",
+    "アソシエイツ",
+    "カンパニー",
+    "コミュニケーションズ",
+    "コンサルティング",
+    "テクノロジーズ",
+    "パートナーズ",
+];
+
 /// Whether `text` is the initials of given names and any roles after them, as `D.E.` or
 /// `J.R.R. (著)`. More of them are a group's, as `F.E.A.R.`
 fn initials(text: &str) -> bool {
@@ -79,8 +97,8 @@ fn within_name(before: &str, after: &str) -> bool {
         || !before.is_empty() && before.chars().all(is_katakana) && initials(after)
 }
 
-/// The entries of `text` between the marks that `part` two of them, given the entry before a mark
-/// and what stands between it and the next.
+/// The entries of `text` between the marks that `part` two of them, given what stands before a mark
+/// and between it and the next.
 fn split(text: &str, mark: char, part: impl Fn(&str, &str) -> bool) -> impl Iterator<Item = &str> {
     let mut marks = separations(text, move |character| character == mark).peekable();
     let mut start = Some(0);
@@ -89,10 +107,10 @@ fn split(text: &str, mark: char, part: impl Fn(&str, &str) -> bool) -> impl Iter
         while let Some(at) = marks.next() {
             let after = at + mark.len_utf8();
             let end = marks.peek().copied().unwrap_or(text.len());
-            let entry = text[from..at].trim();
-            if part(entry, text[after..end].trim()) {
+            let entry = &text[from..at];
+            if part(entry, &text[after..end]) {
                 start = Some(after);
-                return Some(entry);
+                return Some(entry.trim());
             }
         }
         start = None;
@@ -150,31 +168,71 @@ fn before_role(line: &str, before: &str, after: &str) -> bool {
 /// The entries of a list written with `、`, as in `朱鷺田 祐介、岡和田 晃 (監修)`, or with the role
 /// before each name.
 pub(super) fn listed(text: &str) -> impl Iterator<Item = &str> {
-    split(text, ' ', |before, after| before_role(text, before, after))
-        .flat_map(|entry| split(entry, '、', |before, after| !within_name(before, after)))
+    split(text, ' ', |before, after| before_role(text, before, after)).flat_map(|entry| {
+        split(entry, '、', |before, after| {
+            !within_name(before.trim(), after.trim())
+        })
+    })
 }
 
-/// Whether Latin `text` reads as a person's or group's name rather than part of one: it has at
-/// least two words, none of which names a company.
+/// Whether `text` is in Latin letters and reads as a person's or group's name rather than part of
+/// one: it has at least two words, none of which names a company.
 fn standalone(text: &str) -> bool {
+    let text = text.trim();
     text.contains(' ')
+        && !text.chars().any(is_japanese)
         && !text
             .split(' ')
             .any(|word| COMPANY.contains(&word.to_lowercase().as_str()))
 }
 
-/// Splits names joined with `/` or `&` when every part is a name of its own, as in
-/// `菊池 たけし/F.E.A.R.` or `元宮秀介&ワンナップ`; `Simon & Schuster` stays one name.
+/// Whether a `/` between `before` and `after` stands inside a name, between two abbreviations, as
+/// in `I/O編集部` or `日本歯科CAD/CAM学会`. Longer words are names of their own, as in `Disney/PIXAR`.
+fn abbreviated(before: &str, after: &str) -> bool {
+    let end = |character: char| matches!(character, ' ' | ',' | '/') || is_japanese(character);
+    let short = |word: Option<&str>| match word.unwrap_or_default().as_bytes() {
+        [letter] => letter.is_ascii_alphabetic(),
+        letters @ ([_, _] | [_, _, _]) => letters.iter().all(u8::is_ascii_uppercase),
+        _ => false,
+    };
+    short(before.rsplit(end).next()) && short(after.split(end).next())
+}
+
+/// Whether an `&` between `before` and `after` stands inside a word, right between Latin letters,
+/// as in `C&R研究所`.
+fn within_word(before: &str, after: &str) -> bool {
+    let letter = |character: char| character.is_ascii_alphabetic();
+    before.ends_with(letter)
+        && after.starts_with(letter)
+        && !(standalone(before) && standalone(after))
+}
+
+/// Whether an `&` in `name` belongs to it: the name ends as a group's does, begins with less than
+/// a full name, as in `アレン&リンダ・アンダーソン` or `ネイチャー&サイエンス`, or is in Latin letters
+/// without a full name on each side, as in `Simon & Schuster`.
+fn holds_ampersand(name: &str) -> bool {
+    GROUP.iter().any(|word| name.ends_with(word))
+        || name.split_once('&').is_some_and(|(first, _)| {
+            let first = first.trim();
+            initials(first) || !first.is_empty() && first.chars().all(is_katakana)
+        })
+        || !name.chars().any(is_japanese) && !name.split('&').all(standalone)
+}
+
+/// Splits names joined with `/` or `&`, as in `菊池 たけし/F.E.A.R.` or `元宮秀介&ワンナップ`, unless the
+/// mark belongs to a name.
 pub(super) fn combined(text: &str) -> Vec<&str> {
-    let mut parts = Vec::new();
-    let mut start = 0;
-    for at in separations(text, |character| matches!(character, '/' | '&')) {
-        parts.push(text[start..at].trim());
-        start = at + 1;
+    let names: Vec<&str> = split(text, '/', |before, after| !abbreviated(before, after))
+        .flat_map(|name| {
+            let whole = holds_ampersand(name);
+            split(name, '&', move |before, after| {
+                !whole && !within_word(before, after)
+            })
+        })
+        .collect();
+    if names.iter().all(|name| !name.is_empty()) {
+        names
+    } else {
+        vec![text]
     }
-    parts.push(text[start..].trim());
-    let names = parts.len() > 1
-        && parts.iter().all(|part| !part.is_empty())
-        && (text.chars().any(is_japanese) || parts.iter().all(|part| standalone(part)));
-    if names { parts } else { vec![text] }
 }

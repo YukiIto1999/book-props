@@ -688,6 +688,14 @@ fn stated_role(entry: &str) -> Credit<'_> {
     }
 }
 
+/// The name without the brackets that mark it as the catalogue's own finding, not stated in the
+/// book, as in `[田形千紘] [撮影]`.
+fn supplied(name: &str) -> &str {
+    name.strip_prefix('[')
+        .and_then(|name| name.strip_suffix(']'))
+        .unwrap_or(name)
+}
+
 /// The people a responsibility statement names with their roles, such as
 /// `Mark Richards, Neal Ford 著,島田浩二 訳`. A name without a role takes the role written after
 /// the names it is listed with, even when the entry that carries the role names nobody.
@@ -702,7 +710,7 @@ pub(crate) fn statement_people(statement: &str) -> Vec<Person> {
     share_roles(&mut credits);
     let mut result = Vec::with_capacity(credits.len());
     for credit in credits {
-        add(&mut result, credit.name, credit.role().flatten());
+        add(&mut result, supplied(credit.name), credit.role().flatten());
     }
     result
 }
@@ -1343,6 +1351,18 @@ mod tests {
         assert_eq!(
             statement_people("藤岡弘、 著,田形千紘 [撮影]"),
             [person("藤岡弘、", None), person("田形千紘", None)]
+        );
+    }
+
+    #[test]
+    fn a_name_the_catalogue_supplies_loses_its_brackets() {
+        assert_eq!(
+            statement_people("藤嶌果歩 著,[菊地泰久] [撮影],[角征典] 訳"),
+            [
+                person("藤嶌果歩", None),
+                person("菊地泰久", None),
+                person("角征典", Some("訳"))
+            ]
         );
     }
 

@@ -1,4 +1,5 @@
 import { Codes } from "./codes.ts";
+import { listedCredits } from "./credits.ts";
 import {
   clean,
   names,
@@ -26,14 +27,13 @@ function extract(doc: Document, page: URL, id: string): PageReading | undefined 
   const [title, edition] = splitEdition(heading);
   const codes = new Codes();
   codes.isbnText(id);
-  // A name may carry its role and its spelling abroad, as in `フォシェ，トレバー【著】〈Ｆｏｕｃｈｅｒ，Ｔｒｅｖｏｒ〉`.
   const authors = [...doc.querySelectorAll('.infobox a[href*="author="]')].flatMap(
-    (link) => clean(link.textContent?.replace(/【[^】]*】|〈[^〉]*〉/gu, "")) ?? [],
+    (link) => clean(link.textContent) ?? [],
   );
   const publisher = doc.querySelector('.infobox a[href*="publisher-key="]');
   return {
     heading: titleStatement(title, edition, [], lines),
-    authors: names(authors),
+    authors: names(listedCredits(authors)),
     ...codes.collected(),
     ...optionalField("publisher", clean(publisher?.textContent)),
     ...optionalField("cover", sharedImage(doc, page.href)),

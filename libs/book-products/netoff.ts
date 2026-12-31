@@ -1,4 +1,5 @@
 import { Codes, hasGtinCheck } from "./codes.ts";
+import { listedCredits } from "./credits.ts";
 import {
   clean,
   date,
@@ -45,12 +46,12 @@ function extract(doc: Document, page: URL): PageReading | undefined {
   const codes = new Codes();
   codes.isbnText(netoffIsbn(row("ISBN")));
   const authors = [...doc.querySelectorAll(".l-product__author-name")].flatMap(
-    (name) => clean(name.textContent?.replace(/【[^】]*】/gu, "")) ?? [],
+    (name) => clean(name.textContent) ?? [],
   );
   const cover = doc.querySelector(".l-product__image img")?.getAttribute("src");
   return {
     heading: titleStatement(title, edition),
-    authors: names(authors),
+    authors: names(listedCredits(authors)),
     ...codes.collected(),
     ...optionalField("publisher", row("出版社")),
     ...optionalField("publishedOn", date(row("発売年月日"))),

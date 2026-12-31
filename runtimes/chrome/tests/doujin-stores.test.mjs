@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { boothBook, boothTitle, shopName } from "../../../libs/book-products/booth.ts";
 import { bookwalkerCredit } from "../../../libs/book-products/bookwalker.ts";
+import { listedCredits } from "../../../libs/book-products/credits.ts";
 import { splitEdition } from "../../../libs/book-products/kinokuniya.ts";
 import { melonbooksTitle } from "../../../libs/book-products/melonbooks.ts";
 import { netoffIsbn, netoffTitle } from "../../../libs/book-products/netoff.ts";
@@ -165,15 +166,25 @@ void test("とらのあな's one credit line of a trade book names each person w
 });
 
 void test("every row 駿河屋 repeats for one role names a person, authors before artists", () => {
+  const credits = surugayaCredits([
+    ["出版社", ["砂上の空論"]],
+    ["監", ["今泉忠明"]],
+    ["画", ["久瀬まつり"]],
+    ["画", ["ｅｇｏやん", "島人"]],
+    ["著", ["島人"]],
+    ["原作", ["原作：りぃん"]],
+    ["監", ["りぃん"]],
+    ["カテゴリ", ["同人誌"]],
+  ]);
   assert.deepEqual(
-    surugayaCredits([
-      ["出版社", "砂上の空論"],
-      ["画", "久瀬まつり"],
-      ["画", "egoやん"],
-      ["著", "島人"],
-      ["カテゴリ", "同人誌"],
-    ]),
-    ["島人", "久瀬まつり", "egoやん"],
+    [...credits],
+    [
+      ["島人", "島人(著・画)"],
+      ["りぃん", "りぃん(原作・監修)"],
+      ["久瀬まつり", "久瀬まつり(画)"],
+      ["egoやん", "ｅｇｏやん(画)"],
+      ["今泉忠明", "今泉忠明(監修)"],
+    ],
   );
 });
 
@@ -224,6 +235,35 @@ void test("BOOK☆WALKER's credits keep the roles the Vault knows and drop the o
     ["編集部", "編集部"],
   ]) {
     assert.equal(bookwalkerCredit(credit), expected);
+  }
+});
+
+void test("a list that turns names around and shares a role names each person as the book does", () => {
+  for (const [entries, credits] of [
+    [
+      [
+        "ボズウェル，ダスティン〈Ｂｏｓｗｅｌｌ，Ｄｕｓｔｉｎ〉",
+        "フォシェ，トレバー【著】〈Ｆｏｕｃｈｅｒ〉",
+        "角 征典【訳】",
+      ],
+      ["ダスティン・ボズウェル(著)", "トレバー・フォシェ(著)", "角 征典(訳)"],
+    ],
+    [["マーチン，ロバート・Ｃ．【著】"], ["ロバート・Ｃ・マーチン(著)"]],
+    [["ローリング，Ｊ．Ｋ．【作】"], ["Ｊ．Ｋ．ローリング(作)"]],
+    [
+      ["Martin, Robert", "Pree，Wolfgang"],
+      ["Robert Martin", "Wolfgang Pree"],
+    ],
+    [
+      ["じゅげむ編集部【編】", "畔上能力"],
+      ["じゅげむ編集部(編)", "畔上能力"],
+    ],
+    [
+      ["五味太郎【絵と文】", "岡和田 晃【監修、翻訳】"],
+      ["五味太郎(絵・文)", "岡和田 晃(監修・翻訳)"],
+    ],
+  ]) {
+    assert.deepEqual(listedCredits(entries), credits);
   }
 });
 

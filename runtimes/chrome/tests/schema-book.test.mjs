@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { bookoff } from "../../../libs/book-products/bookoff.ts";
+import { bookoff, bookoffCredits } from "../../../libs/book-products/bookoff.ts";
 import { mainBook } from "../../../libs/book-products/schema-book.ts";
 import { productOf } from "../../../libs/book-products/store.ts";
 import { valuebooks, valuebooksCredits } from "../../../libs/book-products/valuebooks.ts";
@@ -108,4 +108,53 @@ void test("バリューブックス's one text for all of a book's people names 
   ]) {
     assert.deepEqual(valuebooksCredits(text), credits);
   }
+});
+
+void test("BOOKOFF notes a role once for the people it closes, or for each person alone", () => {
+  for (const [people, credits] of [
+    [
+      [
+        ["ダスティンボズウェル", ""],
+        ["トレバーフォシェ", "【著】"],
+        ["角征典", "【訳】"],
+      ],
+      ["ダスティンボズウェル(著)", "トレバーフォシェ(著)", "角征典(訳)"],
+    ],
+    [
+      [
+        ["藤嶋マル", ""],
+        ["柳田理科雄", "(著者)"],
+        ["田中芳樹", "(原作)"],
+      ],
+      ["藤嶋マル", "柳田理科雄(著者)", "田中芳樹(原作)"],
+    ],
+  ]) {
+    assert.deepEqual(bookoffCredits(people), credits);
+  }
+});
+
+void test("BOOKOFF's page names the people with their roles, and its JSON-LD when it links none", () => {
+  const url = new URL(page);
+  const author = [{ name: "ダスティンボズウェル" }, { name: "角征典" }];
+  const script = { textContent: JSON.stringify({ ...book, url: url.href, author }) };
+  const link = (textContent, note) => ({
+    textContent,
+    nextElementSibling: { textContent: note, matches: (selector) => selector === "span" },
+  });
+  const authors = (links) => {
+    const parts = {
+      'script[type="application/ld+json"]': [script],
+      ".productInformation__author a": links,
+    };
+    const doc = {
+      querySelector: () => null,
+      querySelectorAll: (selector) => parts[selector] ?? [],
+    };
+    return bookoff.extract(doc, url, productOf(bookoff, url)).authors;
+  };
+  assert.deepEqual(authors([link("ダスティンボズウェル", "【著】, "), link("角征典", "【訳】")]), [
+    "ダスティンボズウェル",
+    "角征典(訳)",
+  ]);
+  assert.deepEqual(authors([]), ["ダスティンボズウェル", "角征典"]);
 });

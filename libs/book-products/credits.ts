@@ -1,11 +1,12 @@
-// The Vault's words for roles a store writes otherwise: in the kana a picture book prints, as plain
-// authorship, or two run together.
+// The Vault's words for roles a store writes otherwise: in the kana a picture book prints, cut short,
+// as plain authorship, or two run together.
 const vaultRoles: Readonly<Record<string, string>> = {
   さく: "作",
   ぶん: "文",
   え: "絵",
   やく: "訳",
   へん: "編",
+  監: "監修",
   共著: "著",
   執筆: "著",
   原案企画: "原案・企画",
@@ -70,4 +71,20 @@ export function displayName(name: string): string {
     turned = /[.．]$/u.test(given) ? given + first : `${given}・${first}`;
   }
   return [turned, ...ends].join(" ");
+}
+
+/**
+ * Each person of a list that writes the role after the name, as in `フォシェ，トレバー【著】〈Ｆｏｕｃｈｅｒ，Ｔｒｅｖｏｒ〉`
+ * with the spelling abroad. The people listed before a role without one of their own share it.
+ */
+export function listedCredits(entries: readonly string[]): string[] {
+  let role = "";
+  return entries
+    .toReversed()
+    .map((entry) => {
+      const [, name = entry, stated = role] = /^([^【〈]+)(?:【([^】]*)】)?/u.exec(entry) ?? [];
+      role = stated;
+      return credited(displayName(name.trim()), role);
+    })
+    .toReversed();
 }

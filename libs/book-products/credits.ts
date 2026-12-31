@@ -1,0 +1,51 @@
+// The Vault's words for roles a store writes otherwise: in the kana a picture book prints, as plain
+// authorship, or two run together.
+const vaultRoles: Readonly<Record<string, string>> = {
+  さく: "作",
+  ぶん: "文",
+  え: "絵",
+  やく: "訳",
+  へん: "編",
+  共著: "著",
+  執筆: "著",
+  原案企画: "原案・企画",
+  編集企画: "編集・企画",
+};
+
+/**
+ * A word a store writes for a role as the Vault knows it. `料理監修` and `翻訳協力` also say what the
+ * role was for, and the Vault would take the whole word for a name. Any other word ending in `企画`
+ * stays as it is, since it may be a name, such as `翔企画`.
+ */
+export function vaultRole(word: string): string {
+  const [role = word] =
+    /(?:キャラクター原案|総合監修|監修|協力|構成|原作|原案|翻訳|イラスト|デザイン|カバー|制作|製作|線画|仕上げ)$/u.exec(
+      word,
+    ) ?? [];
+  return vaultRoles[role] ?? role;
+}
+
+// The roles the Vault keeps beside a name, and authorship, which it takes off.
+const known =
+  /^(?:著|著者|作者|編|共編|編集|編者|編修|編集委員|編集主幹|編集幹事|総編集|編著|共編著|編著者|編訳|責任編集|訳|訳者|翻訳|日本語訳|共訳|監訳|訳注|監修|総合監修|原作|原著|原案|作|文|絵|画|作画|漫画|まんが|マンガ|写真|解説|構成|協力|協力者|イラスト|挿絵|挿画)$/u;
+
+/**
+ * The roles the Vault knows in a phrase such as `原作・脚本`, `絵と文`, `監修、翻訳` or `編集代表`,
+ * when it knows any.
+ */
+function knownRoles(phrase: string): string | undefined {
+  const roles = phrase
+    .split(/\s*(?:[・／/、,，と]|及び)\s*/u)
+    .flatMap((word) => vaultRole(word.replace(/^ほか|代表$/gu, "")).split("・"))
+    .filter((role) => known.test(role));
+  return roles.length ? [...new Set(roles)].join("・") : undefined;
+}
+
+/**
+ * A name with the roles `phrase` gives it. The Vault would take a phrase it does not know, such as
+ * `音楽`, for a part of the name, so the name stands alone then.
+ */
+export function credited(name: string, phrase: string): string {
+  const roles = knownRoles(phrase);
+  return roles ? `${name}(${roles})` : name;
+}

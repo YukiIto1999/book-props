@@ -561,6 +561,10 @@ fn compares_spellings_of_the_same_name() {
         name_key("オライリージャパン")
     );
     assert_eq!(name_key("藤岡弘、"), name_key("藤岡弘"));
+    assert_eq!(
+        name_key("エバーハルト・シュミット-アスマン"),
+        name_key("エバーハルト・シュミットーアスマン")
+    );
     assert_eq!(name_key("髙橋 三郎"), name_key("高橋 三郎"));
     assert_ne!(name_key("角 征典"), name_key("角谷 信太郎"));
 }

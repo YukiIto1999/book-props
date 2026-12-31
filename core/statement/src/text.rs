@@ -91,44 +91,75 @@ fn spaces(characters: &[char]) -> Vec<char> {
     result
 }
 
-const fn is_hyphen(character: char) -> bool {
+/// A character that writes a hyphen: the ASCII one, the hyphens of Unicode, the minus, or the en
+/// dash.
+#[must_use]
+pub const fn is_hyphen(character: char) -> bool {
     matches!(
         character,
         '-' | '\u{2010}' | '\u{2011}' | '\u{2212}' | '\u{2013}'
     )
 }
 
-/// What may follow a long vowel mark: more katakana, a name separator, a space, the end, or
-/// closing punctuation. A digit or a Latin letter after the hyphen means it joins two words.
-fn ends_vowel(next: Option<char>) -> bool {
+/// Whether a word ends before `next`: at its end, a name separator, or closing punctuation.
+fn ends_word(next: Option<char>) -> bool {
     next.is_none_or(|next| {
-        is_katakana(next)
-            || matches!(
-                next,
-                '・' | ' ' | ')' | ']' | '」' | '』' | '】' | ',' | '、' | '。' | '!' | '?'
-            )
+        matches!(
+            next,
+            '・' | ')' | ']' | '」' | '』' | '】' | ',' | '、' | '。' | '!' | '?'
+        )
     })
 }
 
-/// A hyphen or minus written after katakana for the long vowel becomes `ー`; a tilde next to
-/// Japanese text becomes the wave dash. Before kanji or kana a hyphen usually opens a subtitle,
-/// as in `アジャイルサムライ−達人開発者への道−`; it is the long vowel only in text that already
-/// writes one as a hyphen inside a katakana word, as `ゲ-マ-養成講座` does.
-fn marks(characters: &mut [char]) {
+/// Writes a hyphen or minus that stands for the long vowel after katakana as `ー`.
+///
+/// A title also encloses words between hyphens, as `NARUTO-ナルト-`, and joins them with one, as
+/// `ブラック-ショールズ理論`. A hyphen closes what an earlier one opened. It joins words after `ン`
+/// or `ー`, which nothing lengthens, and inside a word that writes `ー` elsewhere.
+///
+/// Before kanji or kana a hyphen usually opens a subtitle, as in
+/// `アジャイルサムライ−達人開発者への道−`; it is the long vowel only in text that already writes
+/// one as a hyphen inside a katakana word, as `ゲ-マ-養成講座` does.
+fn long_vowels(characters: &mut [char]) {
     let hyphenated = characters
         .windows(3)
         .any(|three| is_katakana(three[0]) && is_hyphen(three[1]) && is_katakana(three[2]));
+    let mut open = false;
+    for word in characters.split_mut(|character| *character == ' ') {
+        let marked = word.contains(&'ー');
+        for index in 0..word.len() {
+            let previous = index.checked_sub(1).map(|at| word[at]);
+            let next = word.get(index + 1).copied();
+            // The hyphen of `MS-DOS` or `2014-7` opens nothing.
+            let joins = [previous, next]
+                .iter()
+                .all(|side| side.is_some_and(|side| side.is_ascii_alphanumeric()));
+            if !is_hyphen(word[index]) || joins {
+                continue;
+            }
+            let lengthens = previous
+                .is_some_and(|previous| is_katakana(previous) && !matches!(previous, 'ン' | 'ー'));
+            let inside =
+                next.is_some_and(|next| is_katakana(next) || hyphenated && is_japanese(next));
+            if open {
+                open = false;
+            } else if lengthens && (ends_word(next) || inside && !marked) {
+                word[index] = 'ー';
+            } else {
+                open = next.is_some();
+            }
+        }
+    }
+}
+
+/// Writes a tilde next to Japanese text as the wave dash.
+fn wave_dashes(characters: &mut [char]) {
     for index in 0..characters.len() {
-        let previous = index.checked_sub(1).map(|at| characters[at]);
-        let next = characters.get(index + 1).copied();
-        let character = characters[index];
-        if is_hyphen(character)
-            && previous.is_some_and(is_katakana)
-            && (ends_vowel(next) || hyphenated && next.is_some_and(is_japanese))
-        {
-            characters[index] = 'ー';
-        } else if character == '~'
-            && (previous.is_some_and(is_japanese) || next.is_some_and(is_japanese))
+        if characters[index] == '~'
+            && (index > 0 && is_japanese(characters[index - 1])
+                || characters
+                    .get(index + 1)
+                    .is_some_and(|next| is_japanese(*next)))
         {
             characters[index] = '〜';
         }
@@ -155,8 +186,28 @@ pub(crate) fn separations(text: &str, mark: impl Fn(char) -> bool) -> impl Itera
 #[must_use]
 pub fn tidy(text: &str) -> String {
     let mut characters = spaces(&widths(text));
-    marks(&mut characters);
+    long_vowels(&mut characters);
+    wave_dashes(&mut characters);
     characters.into_iter().collect()
+}
+
+/// The characters two spellings of a text are compared by: neither width nor case tells them
+/// apart, nor a hyphen from the long vowel mark after katakana. A text cannot always tell which
+/// of the two it means, and an earlier version stored `ナヴィエ-ストークス方程式` as
+/// `ナヴィエーストークス方程式`.
+pub fn comparable(text: &str) -> impl Iterator<Item = char> {
+    let mut katakana = false;
+    text.nfkc()
+        .flat_map(char::to_lowercase)
+        .map(move |character| {
+            let character = if katakana && is_hyphen(character) {
+                'ー'
+            } else {
+                character
+            };
+            katakana = is_katakana(character);
+            character
+        })
 }
 
 #[cfg(test)]
@@ -196,6 +247,38 @@ mod tests {
             tidy("アジャイルサムライ−達人開発者への道−"),
             "アジャイルサムライ−達人開発者への道−"
         );
+        assert_eq!(
+            tidy("MS-DOSユ-ザ-ズガイド 改訂新版"),
+            "MS-DOSユーザーズガイド 改訂新版"
+        );
+        // A listing puts the title beside a label that writes the mark, and a word that writes it
+        // may still end in a hyphen.
+        assert_eq!(
+            tidy("仮面ライダー 少年マガジンカラ-コミックス 全5巻セット"),
+            "仮面ライダー 少年マガジンカラーコミックス 全5巻セット"
+        );
+        assert_eq!(
+            tidy("テオドール・オットー・ディーナ-"),
+            "テオドール・オットー・ディーナー"
+        );
+    }
+
+    #[test]
+    fn keeps_a_hyphen_that_joins_or_encloses_words() {
+        for title in [
+            "NARUTO-ナルト- 1",
+            "NARUTO-ナルト-ナルト烈伝",
+            "DOOR -ドア- 208の国と地域がわかる国際理解地図",
+            "文藝禮讃-イデアとロゴス-",
+            "エンドレスサクヤ -時をかけるメイド-[紙袋付]",
+            "氷上旅日記 ミュンヘン-パリを歩いて",
+            "最新Excelで学ぶ金融市場予測の科学 ブラック-ショールズ理論完全制覇",
+            "ゲームライブラリー-ザ・スコット・アダムス・アドベンチャー",
+            "天結いラビリンスマイスター-パーフェクトガイドブック-",
+            "エバーハルト・シュミット-アスマン",
+        ] {
+            assert_eq!(tidy(title), title);
+        }
     }
 
     #[test]

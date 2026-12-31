@@ -6008,6 +6008,45 @@ fn a_kanji_volume_glued_to_the_end_of_the_recorded_title_is_not_read_twice() {
     }
 }
 
+/// An earlier version stored a hyphen after katakana as the long vowel mark.
+#[test]
+fn a_book_stored_with_the_mark_for_its_hyphens_answers_every_page_as_the_hyphens_do() {
+    let writer = "エバーハルト・シュミット-アスマン";
+    for (title, marked) in [
+        (
+            "ナヴィエ-ストークス方程式の設計",
+            "ナヴィエーストークス方程式の設計",
+        ),
+        ("SUG★R -シュガー- 1", "SUG★R -シュガーー 1"),
+        ("NARUTO-ナルト-ナルト烈伝", "NARUTO-ナルトーナルト烈伝"),
+        (
+            "ゲームライブラリー-ザ・スコット・アダムス",
+            "ゲームライブラリーーザ・スコット・アダムス",
+        ),
+        ("セブン-イレブンの設計", "セブンーイレブンの設計"),
+        (
+            "cafe-sweets(カフェ-スイーツ) vol.225",
+            "cafe-sweets(カフェースイーツ) vol.225",
+        ),
+    ] {
+        for listed in [title.to_owned(), format!("{title} (北文庫)")] {
+            for isbns in [json!([]), json!(["9780262033848"])] {
+                let page = json!({"title":listed,"authors":[writer],"isbns":isbns});
+                let answers = |title: &str, writer: &str| {
+                    let books = shelf(json!([{"id":"book","title":title,"authors":[writer],
+                        "editions":[{"id":"copy","owned":true,"isbns":["9780306406157"]}]}]));
+                    ["inspect", "purchase"]
+                        .map(|action| request(action, page.clone(), books.clone()))
+                };
+                let found = answers(title, writer);
+                assert_eq!(found[0]["bookId"], "book", "{page} {}", found[0]);
+                let stored = answers(marked, "エバーハルト・シュミットーアスマン");
+                assert_eq!(stored, found, "{page}");
+            }
+        }
+    }
+}
+
 #[test]
 fn a_title_is_read_past_the_notation_of_a_store_or_a_catalogue() {
     for (page, books, expected) in [
@@ -6119,6 +6158,11 @@ fn a_title_is_read_past_the_notation_of_a_store_or_a_catalogue() {
         (
             json!({"title":"設計とコンピューター","authors":["山田 太郎"]}),
             json!([{"id":"b","title":"設計とコンピュータ","authors":["山田 太郎"]}]),
+            "b title authors inferredBook inferredEdition",
+        ),
+        (
+            json!({"title":"セブンイレブンの設計","authors":["山田 太郎"]}),
+            json!([{"id":"b","title":"セブンーイレブンの設計","authors":["山田 太郎"]}]),
             "b title authors inferredBook inferredEdition",
         ),
         (

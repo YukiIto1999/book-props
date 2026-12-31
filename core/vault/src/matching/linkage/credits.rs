@@ -181,7 +181,7 @@ impl Spoken {
 /// other (a group with its member, an editor with the editing department), or the same Latin
 /// words with or without a middle name.
 pub(super) fn same_name(left: &Name, right: &Name) -> bool {
-    if left.key == right.key
+    if same_key(&left.key, &right.key)
         || left.alternate.as_ref() == Some(&right.key)
         || right.alternate.as_ref() == Some(&left.key)
     {
@@ -197,6 +197,15 @@ pub(super) fn same_name(left: &Name, right: &Name) -> bool {
     }
     short.words.len() >= 2 && short.words.iter().all(|word| long.words.contains(word))
         || sounded(left, right) == Some(true)
+}
+
+/// Whether two keys spell one name, with or without its long vowel marks. A key holds no hyphen,
+/// and an earlier version stored the one in `シュミット-アスマン` as the mark.
+fn same_key(left: &str, right: &str) -> bool {
+    fn unmarked(key: &str) -> impl Iterator<Item = char> {
+        key.chars().filter(|c| *c != 'ー')
+    }
+    unmarked(left).eq(unmarked(right))
 }
 
 /// Whether a name in katakana sounds like one in Latin letters, as `フラナガン，デイビッド` like

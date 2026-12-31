@@ -2,11 +2,9 @@
 
 use std::borrow::Cow;
 
-use unicode_normalization::UnicodeNormalization;
-
 use crate::bibliography::tidy_title;
 use crate::model::{Edition, EditionIdentifier, IdentifierKind};
-use book_props_statement::tidy;
+use book_props_statement::{comparable, tidy};
 
 /// The words that end the name of a collection a publisher files books under.
 pub(crate) const COLLECTIONS: &[&str] = &[
@@ -24,7 +22,7 @@ pub(crate) const COLLECTIONS: &[&str] = &[
 pub(crate) fn normalized(text: &str) -> String {
     let mut result = String::with_capacity(text.len());
     let mut space = false;
-    for character in tidy(text).nfkc().flat_map(char::to_lowercase) {
+    for character in comparable(&tidy(text)) {
         if character.is_whitespace() {
             space = true;
             continue;
@@ -50,11 +48,9 @@ fn title_parts(tidied: &str) -> impl Iterator<Item = (&str, Option<&str>)> {
 }
 
 fn title_characters(text: &str) -> impl Iterator<Item = char> {
-    text.nfkc()
-        .flat_map(char::to_lowercase)
-        .filter(|character| {
-            !matches!(character, '—' | '―' | '─' | '━') && !character.is_whitespace()
-        })
+    comparable(text).filter(|character| {
+        !matches!(character, '—' | '―' | '─' | '━') && !character.is_whitespace()
+    })
 }
 
 /// An ASIN can accompany a listing with a brand and model around the title. This
@@ -85,7 +81,8 @@ pub(crate) fn listing_words<'a>(
 }
 
 /// The key a title names its book by: the title in the stored spelling without width, case, or
-/// spaces, without subtitle separators or dashes, and without the words that only name an edition.
+/// spaces, without subtitle separators or dashes, with a hyphen after katakana as the long vowel
+/// mark an earlier version stored for it, and without the words that only name an edition.
 /// Stores and the National Diet Library space and split one title differently, and some write the
 /// edition into it; every other word, such as a volume `(上)` or a sister book's `[発展編]`, still
 /// tells books apart.
@@ -404,6 +401,21 @@ mod tests {
         assert_eq!(title_key("現代の 出版"), "現代の出版");
         assert_eq!(title_key("現代の 第2版"), "現代の");
         assert_eq!(title_key("現代の 〜出版〜"), "現代の出版");
+    }
+
+    #[test]
+    fn a_title_key_reads_a_hyphen_after_katakana_as_the_long_vowel_mark() {
+        for (title, stored) in [
+            (
+                "ナヴィエ-ストークス方程式の数理",
+                "ナヴィエーストークス方程式の数理",
+            ),
+            ("SERVAMP‐サーヴァンプ‐ 1", "SERVAMP‐サーヴァンプー 1"),
+            ("SUG★R -シュガー- 1", "SUG★R -シュガーー 1"),
+        ] {
+            assert_eq!(title_key(title), title_key(stored));
+        }
+        assert_eq!(title_key("K-カウントダウン- 1"), "k-カウントダウンー1");
     }
 
     #[test]

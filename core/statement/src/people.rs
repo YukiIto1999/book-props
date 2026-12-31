@@ -9,10 +9,9 @@ mod listing;
 mod roles;
 
 use serde::{Deserialize, Serialize};
-use unicode_normalization::UnicodeNormalization;
 
 use crate::forms::current_form;
-use crate::text::tidy;
+use crate::text::{comparable, tidy};
 pub use catalogue::record_people;
 use credit::{Credit, share_roles};
 pub(crate) use inverted::from_listing;
@@ -125,13 +124,11 @@ fn add(list: &mut Vec<Known>, name: &str, roles: &Roles) {
 }
 
 /// The key that compares two spellings of a name or publisher: width, case, spaces, `・`, `、`, and
-/// dots do not tell them apart, nor do a long vowel written as a hyphen and the old form of a
-/// character, as in `髙橋`.
+/// dots do not tell them apart, nor do a hyphen written for a long vowel, or the other way round,
+/// and the old form of a character, as in `髙橋`.
 #[must_use]
 pub fn name_key(text: &str) -> String {
-    tidy(text)
-        .nfkc()
-        .flat_map(char::to_lowercase)
+    comparable(&tidy(text))
         .filter(|character| !matches!(character, ' ' | '・' | '･' | '、' | '.'))
         .map(current_form)
         .collect()

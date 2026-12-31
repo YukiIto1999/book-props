@@ -17,4 +17,4 @@ pub use page::{PageCredit, page_authors};
 pub use people::{
     Person, Roles, credited, entry, is_lifetime, name_key, people, record_people, supporting,
 };
-pub use text::{is_space, tidy};
+pub use text::{comparable, is_hyphen, is_space, tidy};

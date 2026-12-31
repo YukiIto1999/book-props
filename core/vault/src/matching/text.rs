@@ -1,6 +1,6 @@
 //! Folding, tokenization and readings shared by titles, credits and publication data.
 use crate::identity::COLLECTIONS;
-use book_props_statement::{current_form, edition_number, names_revision};
+use book_props_statement::{current_form, edition_number, is_hyphen, names_revision};
 use unicode_normalization::UnicodeNormalization;
 
 // A single interior spelling edit can suggest a long title, never identify it.
@@ -54,7 +54,9 @@ pub(super) fn folded(text: &str) -> String {
 /// katakana follows, past any space: a listing may space words the catalogue runs together.
 ///
 /// No word lengthens a kanji: the mark after one stands for the dash the catalogue writes, as
-/// `海魔夜航ーレヴィアタンズ・ナイト` for `海魔夜航―レヴィアタンズ・ナイト`.
+/// `海魔夜航ーレヴィアタンズ・ナイト` for `海魔夜航―レヴィアタンズ・ナイト`. None lengthens `ン`
+/// either: there it stands for a hyphen, as in `セブンーイレブン`. Between other katakana a hyphen
+/// reads as the mark instead, as an earlier version stored `ナヴィエ-ストークス方程式` with one.
 pub(super) fn title_text(text: &str) -> String {
     let katakana = |c: char| matches!(c, 'ァ'..='ヺ');
     let kanji = |c: char| matches!(c, '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}' | '々');
@@ -75,28 +77,35 @@ pub(super) fn title_text(text: &str) -> String {
         }
     }
     let mut start = 0;
-    while let Some(at) = text[start..].find('ー') {
+    while let Some((at, mark)) = text[start..]
+        .char_indices()
+        .find(|&(_, c)| c == 'ー' || is_hyphen(c))
+    {
         let at = start + at;
-        let end = at + 'ー'.len_utf8();
-        if text[end..].starts_with(|c: char| c.is_ascii_digit())
-            && text[..at]
+        let end = at + mark.len_utf8();
+        let (before, after) = (&text[..at], &text[end..]);
+        let on = after.trim_start().starts_with(katakana);
+        let read = if is_hyphen(mark) {
+            (on && before.ends_with(|c| katakana(c) && c != 'ン')).then_some("ー")
+        } else if after.starts_with(|c: char| c.is_ascii_digit())
+            && before
                 .strip_suffix(['年', '月', '日'])
                 .is_some_and(|before| before.ends_with(|c: char| c.is_ascii_digit()))
         {
-            text.replace_range(at..end, "–");
-            start = at + '–'.len_utf8();
-        } else if text[..at].ends_with(kanji) {
-            text.replace_range(at..end, "―");
-            start = at + '―'.len_utf8();
-        } else if text[..at].ends_with(katakana)
-            && !text[end..]
-                .trim_start()
-                .starts_with(|c: char| katakana(c) || c == 'ー')
-        {
-            text.replace_range(at..end, "");
-            start = at;
+            Some("–")
+        } else if before.ends_with(kanji) {
+            Some("―")
+        } else if before.ends_with('ン') {
+            Some("-")
+        } else if before.ends_with(katakana) && !on {
+            Some("")
         } else {
-            start = end;
+            None
+        };
+        start = end;
+        if let Some(read) = read {
+            text.replace_range(at..end, read);
+            start = at + read.len();
         }
     }
     text
@@ -630,9 +639,10 @@ fn opening(text: &str, open: char, close: char) -> Option<usize> {
 }
 
 /// The title without readings in kana that a store or catalogue puts in brackets after kanji, as
-/// `無終(むじゅう)編`, or after Latin letters, as `IT (アイティ) パスポート`.
+/// `無終(むじゅう)編`, or after Latin letters, as `IT (アイティ) パスポート`. A reading keeps the
+/// hyphen of what it reads, as `cafe-sweets(カフェ-スイーツ)`.
 fn without_readings(text: &str) -> String {
-    let kana = |c: char| matches!(c, '\u{3041}'..='\u{30ff}');
+    let kana = |c: char| matches!(c, '\u{3041}'..='\u{30ff}') || is_hyphen(c);
     let mut plain = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(at) = rest.find('(') {

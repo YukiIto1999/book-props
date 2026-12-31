@@ -80,7 +80,7 @@ function personName(item: unknown): string | undefined {
 
 // An entry that names nobody: the others a list leaves out, or only a dot or a hyphen, as in `.` or
 // `.(編集)`.
-const nobody = /^(?:他|ほか|[-－.．\s]+(?:[(（][^()（）]*[)）])?)$/u;
+const nobody = /^(?:他|ほか|[-－.．\s]+)(?:[(（][^()（）]*[)）])?$/u;
 
 export function names(source: unknown): string[] {
   return (Array.isArray(source) ? source : [source]).flatMap((item: unknown) => {

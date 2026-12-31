@@ -75,7 +75,7 @@ void test("notes about the sale leave a title, but a set, a system or a volume s
 });
 
 void test("the others a store leaves out of a list are no name", () => {
-  assert.deepEqual(names(["もっちー/他", "他", "ほか", "すきま書房/すきま", "其他"]), [
+  assert.deepEqual(names(["もっちー/他", "他", "ほか(翻訳)", "すきま書房/すきま", "其他"]), [
     "もっちー",
     "すきま書房/すきま",
     "其他",

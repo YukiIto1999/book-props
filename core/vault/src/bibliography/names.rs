@@ -165,12 +165,18 @@ fn add_roles(roles: &mut Option<String>, more: &str) {
 }
 
 /// A word or words joined by `・`, `と`, `、`, `,` or `/` that all name roles, as the stored role;
-/// `Some(None)` when none of them is stored. A role held for a group, as `編集代表`, is that role.
+/// `Some(None)` when none of them is stored. A role held for a group, as `編集代表`, is that role,
+/// and the others a list leaves out may stand before it, as in `[ほか]編集`.
 fn role_of(text: &str) -> Option<Option<String>> {
     let mut words = text
         .split(['・', 'と', ',', '、', '/'])
         .map(str::trim)
-        .map(|word| word.trim_start_matches("ほか").trim_start_matches('他'))
+        .map(|word| {
+            ["[ほか]", "〔ほか〕", "ほか", "他"]
+                .iter()
+                .find_map(|others| word.strip_prefix(others))
+                .map_or(word, str::trim_start)
+        })
         .map(|word| {
             word.strip_suffix("代表")
                 .or_else(|| word.strip_prefix("代表"))
@@ -191,14 +197,23 @@ fn role_of(text: &str) -> Option<Option<String>> {
     Some(roles)
 }
 
-/// The name without the others a list leaves out, written after it as `ほか`, `他` or `[ほか]`.
-fn without_others(name: &str) -> &str {
-    let name = name.trim();
-    let name = name
-        .strip_suffix("[ほか]")
-        .or_else(|| name.strip_suffix("[他]"))
-        .unwrap_or(name);
-    name.trim_end_matches("ほか").trim_end_matches('他').trim()
+/// The names without the others a list leaves out, written after them as in `山田太郎ほか`,
+/// `山田太郎、他` or `山田太郎 [ほか]`, and without the mark a role left behind.
+fn without_others(names: &str) -> &str {
+    let names = names.trim_start().trim_end_matches([' ', ',', '/']);
+    [
+        "[ほか]",
+        "〔ほか〕",
+        "(ほか)",
+        "[他]",
+        "(他)",
+        "その他",
+        "ほか",
+        "他",
+    ]
+    .iter()
+    .find_map(|others| names.strip_suffix(others))
+    .map_or(names, |names| names.trim_end_matches([' ', '、', ',', '/']))
 }
 
 fn closing_pair(character: char) -> Option<char> {
@@ -250,16 +265,14 @@ fn spaced(text: &str) -> Option<(&str, Option<String>)> {
     if !word.chars().any(is_japanese) {
         return None;
     }
-    let role = role_of(word)?;
-    let name = without_others(name);
-    (!name.is_empty()).then_some((name, role))
+    Some((name, role_of(word)?))
 }
 
 /// Splits a role word written straight after a name, as in `角征典訳` or `Robert C. Martin著`.
 fn joined(text: &str) -> Option<(&str, Option<String>)> {
     let text = text.trim_end_matches(']');
     let word = JOINED_ROLES.iter().find(|word| text.ends_with(**word))?;
-    let name = without_others(text[..text.len() - word.len()].trim_end_matches('['));
+    let name = text[..text.len() - word.len()].trim_end_matches('[');
     if name.chars().count() < 2 {
         return None;
     }
@@ -307,13 +320,17 @@ const UNSTATED: [&str; 2] = ["(その他)", "(Other Contributor)"];
 /// A name and the role written with it, or the whole text with no role. A role written after the
 /// name wins over one written before it.
 fn split_role(text: &str) -> (&str, Option<Option<String>>) {
+    let text = without_others(text);
     let unstated = UNSTATED.iter().find_map(|mark| text.strip_suffix(mark));
     let entry = unstated.map_or(text, str::trim_end);
     let (name, after) = slashed(entry)
         .or_else(|| followed(entry))
         .map_or((entry, None), |(name, role)| (name, Some(role)));
     let (name, before) = prefixed(name).map_or((name, None), |(name, role)| (name, Some(role)));
-    (name, after.or(before).or(unstated.map(|_| None)))
+    (
+        without_others(name),
+        after.or(before).or(unstated.map(|_| None)),
+    )
 }
 
 const COMPANY: &[&str] = &[
@@ -734,17 +751,23 @@ mod tests {
                 ]
             );
         }
-        // It may stand between two roles.
+        // It may stand between two roles, before a bracketed one, or before the others left out.
         assert_eq!(
             people(&list(&[
                 "クイープ 訳／監修",
                 "五味太郎 作/絵",
-                "MATOI PUBLISHING編/著"
+                "MATOI PUBLISHING編/著",
+                "井上靖/〔著〕",
+                "山田太郎/他",
+                "佐藤花子/監修 他"
             ])),
             [
                 person("クイープ", Some("訳・監修")),
                 person("五味太郎", Some("作・絵")),
-                person("MATOI PUBLISHING", Some("編"))
+                person("MATOI PUBLISHING", Some("編")),
+                person("井上靖", None),
+                person("山田太郎", None),
+                person("佐藤花子", Some("監修"))
             ]
         );
         assert_eq!(people(&list(&["./著"])), []);
@@ -811,6 +834,26 @@ mod tests {
                 person("ゆう", Some("文"))
             ]
         );
+    }
+
+    #[test]
+    fn the_others_a_list_leaves_out_are_no_author() {
+        for others in ["ほか", "他", "その他", "[ほか]", "〔ほか〕", "(他)"] {
+            assert_eq!(
+                people(&list(&["山田太郎", others])),
+                [person("山田太郎", None)]
+            );
+            assert_eq!(
+                people(&list(&[&format!("山田太郎(訳) {others}")])),
+                [person("山田太郎", Some("訳"))]
+            );
+        }
+        for others in ["ほか", "他", "[ほか]", "〔ほか〕", "[ほか] "] {
+            assert_eq!(
+                people(&list(&[&format!("西宮市大谷記念美術館／{others}編集")])),
+                [person("西宮市大谷記念美術館", Some("編"))]
+            );
+        }
     }
 
     #[test]

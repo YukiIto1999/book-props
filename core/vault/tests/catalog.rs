@@ -6251,8 +6251,14 @@ fn a_writer_is_read_past_a_role_a_life_span_or_a_script() {
             "b title authors inferredBook inferredEdition",
         ),
         (
+            // A page that credits only the others names nobody, as one without a credit.
             json!({"title":"星の設計","authors":["その他"]}),
             json!([{"id":"b","title":"星の設計","authors":["山田 太郎"]}]),
+            "insufficientEvidence title",
+        ),
+        (
+            json!({"title":"星の設計","authors":["山田 太郎"]}),
+            json!([{"id":"b","title":"星の設計","authors":["その他"]}]),
             "chooseBook title",
         ),
         (

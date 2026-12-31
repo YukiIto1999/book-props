@@ -244,9 +244,17 @@ pub(crate) fn people(entries: &[String]) -> Vec<Person> {
     result
 }
 
-/// Adds a person unless the list already names them; a role fills one the list lacks.
+/// Whether an entry names nobody: it is empty, or a store wrote only a dot or a hyphen in the
+/// author field.
+fn nameless(name: &str) -> bool {
+    name.chars()
+        .all(|character| matches!(character, '.' | '-' | ' '))
+}
+
+/// Adds a person unless the entry names nobody or the list already names them; a role fills one
+/// the list lacks.
 fn add(list: &mut Vec<Person>, name: &str, role: Option<String>) {
-    if name.is_empty() {
+    if nameless(name) {
         return;
     }
     let key = name_key(name);
@@ -366,7 +374,7 @@ fn stated_role(entry: &str) -> (&str, Option<Option<String>>) {
 
 /// The people a responsibility statement names with their roles, such as
 /// `Mark Richards, Neal Ford 著,島田浩二 訳`. A name without a role takes the role written after
-/// the names it is listed with.
+/// the names it is listed with, even when the entry that carries the role names nobody.
 pub(crate) fn statement_people(statement: &str) -> Vec<Person> {
     let tidied = tidy(statement);
     let entries: Vec<(&str, Option<Option<String>>)> = tidied
@@ -374,13 +382,15 @@ pub(crate) fn statement_people(statement: &str) -> Vec<Person> {
         .map(str::trim)
         .filter(|entry| !entry.is_empty())
         .map(stated_role)
-        .filter(|(name, _)| !name.is_empty())
         .collect();
     let mut result = Vec::with_capacity(entries.len());
     let mut following: Option<String> = None;
     for (name, role) in entries.into_iter().rev() {
         if let Some(role) = role {
             following = role;
+        }
+        if nameless(name) {
+            continue;
         }
         result.push(Person {
             name: name.to_owned(),
@@ -513,6 +523,34 @@ mod tests {
         assert_eq!(
             people(&list(&["坊っちゃん (上)"])),
             [person("坊っちゃん (上)", None)]
+        );
+    }
+
+    #[test]
+    fn a_name_of_only_dots_or_hyphens_names_nobody() {
+        assert_eq!(
+            people(&list(&[
+                "．",
+                "-",
+                ".(編集)",
+                ". .",
+                "スクウェア・エニックス(編集)"
+            ])),
+            [person("スクウェア・エニックス", Some("編"))]
+        );
+        assert_eq!(
+            people(&list(&["堀井雄二 & .", "F.E.A.R.", "・"])),
+            [
+                person("堀井雄二", None),
+                person("F.E.A.R.", None),
+                person("・", None)
+            ]
+        );
+        assert_eq!(record_people(&list(&["."]), Some(". 著")), []);
+        // The role written after the dot still ends the names before it.
+        assert_eq!(
+            statement_people("堀井雄二, . 著,島田浩二 訳"),
+            [person("堀井雄二", None), person("島田浩二", Some("訳"))]
         );
     }
 

@@ -398,6 +398,37 @@ fn a_product_is_written_in_the_stored_spelling() {
 }
 
 #[test]
+fn a_dot_in_the_author_field_is_no_author() {
+    let quotations =
+        |authors: Value| json!({"title": "名言集", "authors": authors, "isbns": [ISBN]});
+    let product = quotations(json!([".", "スクウェア・エニックス(編集)"]));
+    let planned = plan("recordOwnership", product, json!([]), false);
+    let editor = json!([{"name": "スクウェア・エニックス", "role": "編"}]);
+    assert_eq!(
+        planned["newBook"]["authors"],
+        json!(["スクウェア・エニックス"])
+    );
+    assert_eq!(planned["newBook"]["authorRoles"], editor);
+
+    // A review takes the dot off a book registered with it.
+    let mut book = stored(&planned);
+    book["authors"] = json!([".", "スクウェア・エニックス"]);
+    let proposed = review(&book, json!([]));
+    assert_eq!(proposed["authors"], json!(["スクウェア・エニックス"]));
+
+    // When the store names nobody else, the library names the authors.
+    let planned = plan("recordOwnership", quotations(json!(["."])), json!([]), true);
+    assert_eq!(planned["newBook"]["authors"], json!([]));
+    let mut book = stored(&planned);
+    book["authorRoles"] = json!([]);
+    let written = enrich(&book, json!([{"isbn": ISBN, "record": record()}]));
+    assert_eq!(
+        written["revision"]["authors"],
+        json!(["Dustin Boswell", "Trevor Foucher", "角 征典"])
+    );
+}
+
+#[test]
 fn a_stored_book_matches_other_spellings_of_its_authors() {
     let books = json!([{
         "id": "book", "title": "リーダブルコード", "authors": ["トレバ-・フォシェ", "角征典"],

@@ -78,13 +78,17 @@ function personName(item: unknown): string | undefined {
   return typeof name === "string" ? name : undefined;
 }
 
+// An entry that names nobody: the others a list leaves out, or only a dot or a hyphen, as in `.` or
+// `.(編集)`.
+const nobody = /^(?:他|ほか|[-－.．\s]+(?:[(（][^()（）]*[)）])?)$/u;
+
 export function names(source: unknown): string[] {
   return (Array.isArray(source) ? source : [source]).flatMap((item: unknown) => {
     const name = clean(personName(item))
       ?.replace(/\s*(?:\((?:著|著者|Author)\)|（(?:著|著者)）| 著)$/u, "")
-      // `山田/他` names 山田 and leaves the others out; a lone `他` names nobody.
+      // `山田/他` names 山田 and leaves the others out.
       .replace(/\s*[/／]\s*(?:他|ほか)$/u, "");
-    return name && !/^(?:他|ほか)$/u.test(name) ? [name] : [];
+    return name && !nobody.test(name) ? [name] : [];
   });
 }
 

@@ -82,6 +82,21 @@ void test("the others a store leaves out of a list are no name", () => {
   ]);
 });
 
+void test("a mark a store writes in place of an author is no name", () => {
+  assert.deepEqual(
+    names([
+      ".",
+      "． (著)",
+      ".(編集)",
+      ". （編集）",
+      "-",
+      "スクウェア・エニックス(編集)",
+      "F.E.A.R.",
+    ]),
+    ["スクウェア・エニックス(編集)", "F.E.A.R."],
+  );
+});
+
 void test("駿河屋's departments decide what is a book, and 卓上ゲーム only by its title", () => {
   assert.equal(surugayaBook(["同人誌", "男性向け"], "短編集"), true);
   assert.equal(surugayaBook(["書籍", "コミック"], "短編集"), true);

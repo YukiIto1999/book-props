@@ -7,12 +7,7 @@ import { splitEdition } from "../../../libs/book-products/kinokuniya.ts";
 import { melonbooksTitle } from "../../../libs/book-products/melonbooks.ts";
 import { netoffIsbn, netoffTitle } from "../../../libs/book-products/netoff.ts";
 import { names, publisherName, withoutSaleNotes } from "../../../libs/book-products/page-text.ts";
-import {
-  surugayaBook,
-  surugayaCodes,
-  surugayaCredits,
-  surugayaTitle,
-} from "../../../libs/book-products/surugaya.ts";
+import { surugayaBook, surugayaCodes, surugayaWork } from "../../../libs/book-products/surugaya.ts";
 import { readAuthors } from "./statement-reader.mjs";
 
 void test("BOOTH's mixed categories count as books only when the product says it is one", () => {
@@ -118,33 +113,38 @@ void test("駿河屋's ISBN comes from the page's own product, and its own stock
   });
 });
 
-void test("every row 駿河屋 repeats for one role names a person, authors before artists", () => {
-  const credits = surugayaCredits([
+void test("every row 駿河屋 repeats for one role names a person, after those its heading names", () => {
+  const rows = [
     ["監", ["今泉忠明"]],
     ["画", ["久瀬まつり"]],
     ["画", ["ｅｇｏやん", "島人"]],
     ["著", ["島人"]],
     ["原作", ["原作：りぃん"]],
     ["監", ["りぃん"]],
-  ]);
-  assert.deepEqual(readAuthors(credits), [
-    "島人 (画)",
-    "りぃん (原作・監修)",
-    "久瀬まつり (画)",
-    "egoやん (画)",
-    "今泉忠明 (監修)",
-  ]);
+  ];
+  for (const [heading, authors] of [
+    [
+      "冬の国",
+      ["今泉忠明 (監修)", "久瀬まつり (画)", "egoやん (画)", "島人 (画)", "りぃん (原作・監修)"],
+    ],
+    [
+      "冬の国 / りぃん / egoやん / かりん堂",
+      ["りぃん (原作・監修)", "egoやん (画)", "今泉忠明 (監修)", "久瀬まつり (画)", "島人 (画)"],
+    ],
+  ]) {
+    assert.deepEqual(readAuthors(surugayaWork(heading, rows, "かりん堂").credits), authors);
+  }
 });
 
 void test("駿河屋's own notes leave the title, but words the details do not repeat stay", () => {
-  for (const [heading, stated, title] of [
-    ["<<日本文学>> 吾輩は猫である 上 / 夏目漱石", ["夏目漱石", "集英社"], "吾輩は猫である 上"],
-    ["【オリジナル】 ルールブック＆シナリオ 冬の国 / かりん堂", ["かりん堂"], "冬の国"],
-    ["<<TRPG>> 卓の記録 / 猫又 / 猫又＆潮屋Ｇ", ["猫又", "猫又＆潮屋G"], "卓の記録"],
-    ["光 / 影", ["夏目漱石"], "光 / 影"],
-    ["夏目漱石", ["夏目漱石"], "夏目漱石"],
+  for (const [heading, author, publisher, title] of [
+    ["<<日本文学>> 吾輩は猫である 上 / 夏目漱石", "夏目漱石", "集英社", "吾輩は猫である 上"],
+    ["【オリジナル】 ルールブック＆シナリオ 冬の国 / かりん堂", "猫又", "かりん堂", "冬の国"],
+    ["<<TRPG>> 卓の記録 / 猫又 / 猫又＆潮屋Ｇ", "猫又", "猫又＆潮屋G", "卓の記録"],
+    ["光 / 影", "夏目漱石", "集英社", "光 / 影"],
+    ["夏目漱石", "夏目漱石", undefined, "夏目漱石"],
   ]) {
-    assert.equal(surugayaTitle(heading, stated), title);
+    assert.equal(surugayaWork(heading, [["著", [author]]], publisher).title, title);
   }
 });
 

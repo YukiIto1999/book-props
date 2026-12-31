@@ -40,41 +40,36 @@ const kind = "(?:(?:基本|拡張)?ルールブック|リプレイ|シナリオ(
 const originalNote = new RegExp(`^【オリジナル】\\s*(?:${kind}(?:[＆&・]${kind})*\\s+)?`, "u");
 
 /**
- * The work's title without what the store writes around it: a genre such as `<<日本文学>>`, a note
- * that a rulebook is self-published, and the author and circle after ` / `. Only names the detail
- * rows repeat are dropped, so a title that itself contains ` / ` stays whole.
+ * The title and the people of a product page. The heading ends in the book's authors and its
+ * circle, each after ` / `. Only names the detail rows repeat are taken for those, so a title that
+ * itself contains ` / ` stays whole. The rows may list a supervisor or a photographer first, so the
+ * people the heading names go ahead of the others. The store repeats a role's row for each person,
+ * and a name may repeat the role, as in `原作：りぃん`.
  */
-export function surugayaTitle(heading: string, stated: readonly string[]): string {
-  const known = new Set(stated.map((name) => name.normalize("NFKC")));
+export function surugayaWork(
+  heading: string,
+  people: readonly (readonly [role: string, names: readonly string[]])[],
+  publisher = "",
+): { title: string; credits: Credit[] } {
+  const credits = people.flatMap(([role, names]) =>
+    names.map((name) =>
+      credit(name.startsWith(`${role}：`) ? name.slice(role.length + 1) : name, role),
+    ),
+  );
+  const key = (name = "") => name.normalize("NFKC").trim();
+  const known = new Set([key(publisher), ...credits.map(({ name }) => key(name))]);
   const parts = heading
     .replace(/^<<[^<>]+>>\s*/u, "")
     .replace(originalNote, "")
     .split(" / ");
-  while (parts.length > 1 && known.has((parts.at(-1) ?? "").normalize("NFKC").trim())) parts.pop();
-  return parts.join(" / ");
-}
-
-// Whoever wrote the book comes first, though the store may list an artist before.
-const leading = ["著", "作", "文", "原作", "漫画", "画"];
-
-function rank(role: string): number {
-  return leading.includes(role) ? leading.indexOf(role) : leading.length;
-}
-
-/**
- * Each person of the rows that name one, with the row's label for the role. The store repeats a
- * role's row for each person, and a name may repeat the role, as in `原作：りぃん`.
- */
-export function surugayaCredits(
-  rows: readonly (readonly [label: string, names: readonly string[]])[],
-): Credit[] {
-  return rows
-    .toSorted(([one], [other]) => rank(one) - rank(other))
-    .flatMap(([role, names]) =>
-      names.map((name) =>
-        credit(name.startsWith(`${role}：`) ? name.slice(role.length + 1) : name, role),
-      ),
-    );
+  // The last name first, which leaves a person the heading does not name behind all it does.
+  const named: string[] = [];
+  while (parts.length > 1 && known.has(key(parts.at(-1)))) named.push(key(parts.pop()));
+  const place = ({ name }: Credit) => named.indexOf(key(name));
+  return {
+    title: parts.join(" / "),
+    credits: credits.toSorted((one, other) => place(other) - place(one)),
+  };
 }
 
 function extract(doc: Document, page: URL, id: string): PageReading | undefined {
@@ -89,16 +84,15 @@ function extract(doc: Document, page: URL, id: string): PageReading | undefined 
   if (!codes.publicationCode() && !surugayaBook(categories, heading)) return undefined;
   // A person's name links the store's other products of the same person, whatever the row's label.
   const people = table.filter(([, cell]) => cell.querySelector('a[href*="person_id="]'));
-  const credits = surugayaCredits(people.map(([label, cell]) => [label, linkedNames(cell)]));
   const publisher = linkedNames(rows.get("出版社") ?? rows.get("メーカー"))[0];
+  const { title, credits } = surugayaWork(
+    heading,
+    people.map(([label, cell]) => [label, linkedNames(cell)]),
+    publisher,
+  );
   const cover = sharedImage(doc, page.href);
   return {
-    heading: titleStatement(
-      surugayaTitle(heading, [...credits.map(({ name }) => name), publisher ?? ""]),
-      undefined,
-      [],
-      linkedNames(rows.get("レーベル")),
-    ),
+    heading: titleStatement(title, undefined, [], linkedNames(rows.get("レーベル"))),
     credits,
     ...codes.collected(),
     ...optionalField("publisher", publisher),

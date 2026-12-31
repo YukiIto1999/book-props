@@ -196,6 +196,15 @@ fn reads_roles_from_a_responsibility_statement() {
         assert_eq!(stated(written), [person("島田 浩二", Some("訳"))]);
     }
     assert_eq!(stated("村川 行弘"), [person("村川 行弘", None)]);
+    // A role listed by itself names nobody.
+    assert_eq!(
+        stated("平井康夫 著,前田宜延, 山口知彦, 訳"),
+        [
+            person("平井康夫", None),
+            person("前田宜延", Some("訳")),
+            person("山口知彦", Some("訳"))
+        ]
+    );
 }
 
 #[test]
@@ -348,6 +357,49 @@ fn gives_catalogue_names_the_roles_of_the_statement() {
         [
             person("島田 浩二", Some("訳")),
             person("Neal Ford", Some("編"))
+        ]
+    );
+}
+
+#[test]
+fn an_old_form_of_a_character_does_not_tell_two_people_apart() {
+    assert_eq!(
+        record_people(
+            &list(&["池沢夏樹"]),
+            Some("サンテグジュペリ作・絵,池澤夏樹 訳")
+        ),
+        [
+            person("池沢夏樹", Some("訳")),
+            person("サンテグジュペリ", Some("作・絵"))
+        ]
+    );
+}
+
+#[test]
+fn a_foreign_name_spelled_otherwise_hides_no_one_else_the_statement_names() {
+    assert_eq!(
+        record_people(
+            &list(&["Olsson, Ola", "石山, 健一", "加藤, 将貴"]),
+            Some("オルラ オルソン 原著,石山健一, 加藤将貴, 中岡俊介 訳")
+        ),
+        [
+            person("Ola Olsson", Some("原著")),
+            person("石山 健一", Some("訳")),
+            person("加藤 将貴", Some("訳")),
+            person("中岡俊介", Some("訳"))
+        ]
+    );
+    // The record does not tell which of the two foreign names the heading is.
+    assert_eq!(
+        record_people(
+            &list(&["Howard, Richard, 1929-"]),
+            Some(
+                "アントワーヌ・ド・サンテグジュペリ 原作,リチャード・ハワード 英訳,小島俊明 和訳・注解"
+            )
+        ),
+        [
+            person("Richard Howard", None),
+            person("小島俊明", Some("訳"))
         ]
     );
 }

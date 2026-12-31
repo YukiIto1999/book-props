@@ -1,7 +1,6 @@
 //! Folding, tokenization and readings shared by titles, credits and publication data.
-use super::forms;
 use crate::identity::COLLECTIONS;
-use book_props_statement::{edition_number, names_revision};
+use book_props_statement::{current_form, edition_number, names_revision};
 use unicode_normalization::UnicodeNormalization;
 
 // A single interior spelling edit can suggest a long title, never identify it.
@@ -42,7 +41,7 @@ pub(super) fn folded(text: &str) -> String {
         .filter(|c| !('\u{300}'..='\u{36f}').contains(c))
         .nfkc()
         .flat_map(char::to_lowercase)
-        .map(forms::current)
+        .map(current_form)
         .collect();
     without_circles(folded)
 }

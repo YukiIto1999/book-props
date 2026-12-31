@@ -1,6 +1,5 @@
 //! Matching a product to a stored book and edition, and deciding the state change.
 
-mod forms;
 mod linkage;
 mod publisher;
 mod resolution;

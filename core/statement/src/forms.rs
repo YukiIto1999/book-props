@@ -1,8 +1,9 @@
-//! Old and variant forms of characters, folded to the forms stores and catalogues print today.
+//! Old and variant forms of characters, folded to the forms stores and catalogues print today: a
+//! book may print `髙橋` where a catalogue heads the person as `高橋`.
 
 /// Each old form of the Jōyō and name kanji with its current form, after the `kyujitai` data
 /// of hakatashi/kyujitai.js (MIT), and the variants printed in names, as `髙` and `﨑`, sorted
-/// by the old form.
+/// by the old form. The National Diet Library's records show which variants names are printed in.
 const FORMS: &[(char, char)] = &[
     ('○', '〇'),
     ('◯', '〇'),
@@ -24,6 +25,7 @@ const FORMS: &[(char, char)] = &[
     ('內', '内'),
     ('兩', '両'),
     ('册', '冊'),
+    ('冝', '宜'),
     ('冨', '富'),
     ('冱', '冴'),
     ('凛', '凜'),
@@ -51,7 +53,9 @@ const FORMS: &[(char, char)] = &[
     ('圓', '円'),
     ('圖', '図'),
     ('團', '団'),
+    ('圡', '土'),
     ('堯', '尭'),
+    ('塲', '場'),
     ('增', '増'),
     ('墮', '堕'),
     ('壓', '圧'),
@@ -73,6 +77,7 @@ const FORMS: &[(char, char)] = &[
     ('實', '実'),
     ('寫', '写'),
     ('寬', '寛'),
+    ('寳', '宝'),
     ('寶', '宝'),
     ('將', '将'),
     ('專', '専'),
@@ -142,6 +147,7 @@ const FORMS: &[(char, char)] = &[
     ('曉', '暁'),
     ('曾', '曽'),
     ('會', '会'),
+    ('栁', '柳'),
     ('條', '条'),
     ('棧', '桟'),
     ('榮', '栄'),
@@ -172,6 +178,7 @@ const FORMS: &[(char, char)] = &[
     ('淨', '浄'),
     ('淸', '清'),
     ('淺', '浅'),
+    ('渕', '淵'),
     ('渴', '渇'),
     ('溪', '渓'),
     ('溫', '温'),
@@ -259,6 +266,7 @@ const FORMS: &[(char, char)] = &[
     ('舍', '舎'),
     ('舖', '舗'),
     ('舘', '館'),
+    ('舩', '船'),
     ('艷', '艶'),
     ('莊', '荘'),
     ('莖', '茎'),
@@ -323,6 +331,7 @@ const FORMS: &[(char, char)] = &[
     ('閱', '閲'),
     ('關', '関'),
     ('陷', '陥'),
+    ('隂', '陰'),
     ('隨', '随'),
     ('險', '険'),
     ('隱', '隠'),
@@ -367,7 +376,8 @@ const FORMS: &[(char, char)] = &[
 ];
 
 /// The current form of a character.
-pub(super) fn current(c: char) -> char {
+#[must_use]
+pub fn current_form(c: char) -> char {
     FORMS
         .binary_search_by_key(&c, |&(old, _)| old)
         .map_or(c, |at| FORMS[at].1)

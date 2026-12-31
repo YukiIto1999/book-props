@@ -70,12 +70,32 @@ function withoutNotes(heading: string): string {
   return /版[A-Z]?$/u.test(written) ? `(${words})${title}` : heading;
 }
 
+const key = (name: string) => name.normalize("NFKC").trim();
+
+/**
+ * The heading without the names it ends in, and those names from the last one on. The store writes
+ * each after ` / `, or on some old pages after a bare `/` or `☆`.
+ */
+function withoutNames(
+  heading: string,
+  stated: readonly string[],
+): [heading: string, names: readonly string[]] {
+  for (const { 0: mark, index } of heading.matchAll(/(?<!^)\s*[/☆]\s*/gu)) {
+    const name = key(heading.slice(index + mark.length));
+    const row = stated.indexOf(name);
+    if (row < 0) continue;
+    const [title, names] = withoutNames(heading.slice(0, index), stated.toSpliced(row, 1));
+    return [title, [name, ...names]];
+  }
+  return [heading, []];
+}
+
 /**
  * The title and the people of a product page. The heading ends in the book's authors and its
- * circle, each after ` / `. Only names the detail rows repeat are taken for those, so a title that
- * itself contains ` / ` stays whole. The rows may list a supervisor or a photographer first, so the
- * people the heading names go ahead of the others. The store repeats a role's row for each person,
- * and a name may repeat the role, as in `原作：りぃん`.
+ * circle. Only names the detail rows repeat are taken for those, each as often as they do, so a
+ * title that itself contains such a mark stays whole. The rows may list a supervisor or a
+ * photographer first, so the people the heading names go ahead of the others. The store repeats a
+ * role's row for each person, and a name may repeat the role, as in `原作：りぃん`.
  */
 export function surugayaWork(
   heading: string,
@@ -87,18 +107,14 @@ export function surugayaWork(
       credit(name.startsWith(`${role}：`) ? name.slice(role.length + 1) : name, role),
     ),
   );
-  const key = (name = "") => name.normalize("NFKC").trim();
-  const known = new Set([key(publisher), ...credits.map(({ name }) => key(name))]);
-  const parts = heading
-    .replace(/^<<[^<>]+>>\s*/u, "")
-    .replace(closingNote, "")
-    .split(" / ");
-  // The last name first, which leaves a person the heading does not name behind all it does.
-  const named: string[] = [];
-  while (parts.length > 1 && known.has(key(parts.at(-1)))) named.push(key(parts.pop()));
+  const [title, named] = withoutNames(
+    heading.replace(/^<<[^<>]+>>\s*/u, "").replace(closingNote, ""),
+    [publisher, ...credits.map(({ name }) => name)].map(key).filter(Boolean),
+  );
+  // Counted from the last name, a person the heading does not name comes behind all it does.
   const place = ({ name }: Credit) => named.indexOf(key(name));
   return {
-    title: withoutNotes(parts.join(" / ")).replace(originalNote, ""),
+    title: withoutNotes(title).replace(originalNote, ""),
     credits: credits.toSorted((one, other) => place(other) - place(one)),
   };
 }

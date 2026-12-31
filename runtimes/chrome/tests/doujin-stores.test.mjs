@@ -148,6 +148,12 @@ void test("駿河屋's own notes leave the title, but words the details do not r
     ["<<TRPG>> 卓の記録 / 猫又 / 猫又＆潮屋Ｇ", "猫又", "猫又＆潮屋G", "卓の記録"],
     ["光 / 影", "夏目漱石", "集英社", "光 / 影"],
     ["夏目漱石", "夏目漱石", undefined, "夏目漱石"],
+    // The other marks ahead of a name, which a title may hold as well.
+    ["<<電気工学>> TCP/IP入門☆夏目漱石", "夏目漱石", "集英社", "TCP/IP入門"],
+    ["ネットワーク / 猫又/第二I/O編集部", "第二I/O編集部", "猫又", "ネットワーク"],
+    ["卓の☆猫又 / 猫又", "夏目漱石", "猫又", "卓の☆猫又"],
+    ["卓の記録 / 猫又 / 猫又", "猫又", "猫又", "卓の記録"],
+    ["☆猫又", "猫又", undefined, "☆猫又"],
     // Notes on the copy, ahead of the title and behind the names.
     ["<<化学>> 冬の国 / 夏目漱石 / 集英社（ランクB）", "夏目漱石", "集英社", "冬の国"],
     ["<<教育>> ランクB)付録付)冬の国", "夏目漱石", "集英社", "冬の国"],

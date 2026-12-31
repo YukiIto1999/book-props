@@ -280,9 +280,13 @@ jobs:
           releases="repos/$GH_REPO/releases"
           printf -v install_notes "## Installation\n\nDownload \`book-props-%s.zip\` from **Assets** and follow the [Windows and Linux installation guide (Japanese)](%s/%s/blob/%s/docs/installation.md). No certificate installation or GitHub CLI is required.\n\n\`main.js\` and \`manifest.json\` are the Obsidian plugin files, and \`book-props-chrome-%s.zip\` is the Chrome extension package for the Chrome Web Store. They hold the same files as the ZIP.\n" \
             "$TAG" "$GITHUB_SERVER_URL" "$GH_REPO" "$COMMIT" "$TAG"
+          # GitHub に任せると直前のタグが起点になり、Release を出さなかった版の変更が抜ける
+          previous=$(gh api "$releases/latest" --jq .tag_name)
+          changes=$(gh api --method POST "$releases/generate-notes" \
+            -f tag_name="$TAG" -f target_commitish="$COMMIT" -f previous_tag_name="$previous" --jq .body)
           draft=$(gh api --method POST "$releases" \
-            -f tag_name="$TAG" -f target_commitish="$COMMIT" -f name="$TAG" -f body="$install_notes" \
-            -F draft=true -F generate_release_notes=true --jq '[.id, .upload_url] | @tsv')
+            -f tag_name="$TAG" -f target_commitish="$COMMIT" -f name="$TAG" \
+            -f body="$install_notes"$'\n'"$changes" -F draft=true --jq '[.id, .upload_url] | @tsv')
           IFS=$'\t' read -r draft_id upload_url <<< "$draft"
           [[ $draft_id =~ ^[0-9]+$ ]]
           test "$upload_url" = "https://uploads.github.com/$releases/$draft_id/assets{?name,label}"

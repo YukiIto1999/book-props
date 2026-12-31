@@ -138,7 +138,11 @@ async function runLookup(
         "国立国会図書館サーチが混み合っています。少し待ってから、もう一度取得してください。手入力でも登録できます。",
       );
     else if (outcome.candidates.length) showCandidates(view, outcome.candidates, context.choose);
-    else lookupFailed(view, url);
+    else if (method === "url") lookupFailed(view, url);
+    else
+      view.status.setText(
+        "国立国会図書館の蔵書に、当てはまる本は見つかりませんでした。手入力でも登録できます。",
+      );
   } catch {
     if (isCurrent()) lookupFailed(view, url);
   } finally {

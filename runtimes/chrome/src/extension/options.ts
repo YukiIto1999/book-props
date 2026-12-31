@@ -41,6 +41,7 @@ const pairingLabel = {
   dormant:
     "接続用フォルダの許可が切れています。「今後も自動で接続する」を押して許可してください。毎回許可する選択肢が出たらそれを選ぶと、以後は自動で接続します。",
 } as const;
+const checking = "接続を確認しています…";
 const folderProblem = {
   notConnectionFolder: "Obsidian の Book Props 設定に表示される接続用フォルダを選んでください。",
   cancelled: "接続用フォルダの選択が取り消されました。",
@@ -99,7 +100,7 @@ export class Options {
 
   private async check(): Promise<void> {
     if (this.changed) return;
-    this.view.say("接続を確認しています…");
+    this.view.say(checking);
     let current: ConnectionStatus;
     try {
       current = await this.requests.status();
@@ -157,6 +158,7 @@ export class Options {
         return;
       }
       this.view.offerAllow(false);
+      this.view.say(checking);
       this.view.say(pairingLabel[(await this.requests.status()).state]);
     } catch {
       this.view.say(pairingLabel.unknown);

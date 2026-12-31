@@ -165,3 +165,34 @@ void test("the opening status check does not overwrite a pairing the user starte
   await opening;
   assert.equal(said.at(-1), paired);
 });
+
+void test("a folder allowed again no longer asks for the permission while the connection is checked", async () => {
+  const answers = [{ configured: "https://vault.localhost", state: "unknown" }];
+  const checked = Promise.withResolvers();
+  const said = [];
+  const shown = {};
+  const options = new Options(
+    {
+      status: async () => answers.shift() ?? checked.promise,
+      pair: async () => ({ kind: "saved" }),
+      disconnect: async () => ({ kind: "saved" }),
+    },
+    {
+      permission: async () => "prompt",
+      select: async () => ({ kind: "cancelled" }),
+      restore: async () => "granted",
+    },
+    agreed(),
+    optionsView(said, shown),
+  );
+  await options.open();
+  assert.equal(shown.allow, true);
+  const asked = said.at(-1);
+  const allowing = options.allow();
+  await settle();
+  assert.equal(shown.allow, false);
+  assert.notEqual(said.at(-1), asked);
+  checked.resolve({ configured: "https://vault.localhost", state: "paired" });
+  await allowing;
+  assert.equal(said.at(-1), "ペアリング済みです。");
+});

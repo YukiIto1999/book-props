@@ -108,7 +108,7 @@ export function optionsView(said, shown = {}) {
     disclose: (disclosed) => (shown.disclosed = disclosed),
     agreeing: () => {},
     say: (text) => said.push(text),
-    offerAllow: () => {},
+    offerAllow: (offered) => (shown.allow = offered),
     pairing: () => {},
     allowing: () => {},
   };

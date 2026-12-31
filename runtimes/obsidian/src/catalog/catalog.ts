@@ -137,6 +137,11 @@ export class Catalog {
     return this.context.rules.normalizeIsbns(isbns);
   }
 
+  /** 著者の一覧を、一人ずつに保存する役割を添えた表記(「島田 浩二 (訳)」など)にする。 */
+  authorEntries(authors: readonly string[]): string[] {
+    return this.core.authorEntries([...authors]);
+  }
+
   /** 人が書いた実在する日付をYYYY-MM-DDにする。実在しない日付なら`undefined`。 */
   calendarDate(value: string): string | undefined {
     return this.context.rules.calendarDate(value);

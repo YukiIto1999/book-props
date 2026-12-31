@@ -83,7 +83,7 @@ class RegistrationForm {
   ) {
     this.details = initial;
     this.action = intent;
-    this.values = inputValues(initial);
+    this.values = inputValues(initial, context.catalog);
     this.bookChoice = parent.doc.createElement("div");
     this.editionChoice = parent.doc.createElement("div");
     this.status = parent.doc.createElement("p");
@@ -158,7 +158,7 @@ class RegistrationForm {
 
   private applyProduct(product: Product): void {
     this.details = product;
-    Object.assign(this.values, inputValues(product));
+    Object.assign(this.values, inputValues(product, this.context.catalog));
     for (const key of productInputs) this.inputs[key]?.setValue(this.values[key]);
     this.codes?.replace(product.identifiers);
     this.change();

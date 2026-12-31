@@ -1,5 +1,6 @@
 use book_props_vault::{
-    BibliographyRequest, ChangeRequest, EnrichmentPlan, plan_change, plan_enrichment, plan_review,
+    BibliographyRequest, ChangeRequest, EnrichmentPlan, author_entries, plan_change,
+    plan_enrichment, plan_review,
 };
 use serde_json::{Value, json};
 
@@ -469,6 +470,32 @@ fn names_listed_with_a_comma_are_separate_authors() {
         proposed["authorRoles"],
         json!([{"name": "加茂儀一", "role": "訳"}])
     );
+}
+
+#[test]
+fn author_entries_name_one_person_each() {
+    let entries = |authors: &[&str]| {
+        let authors: Vec<String> = authors.iter().map(|author| (*author).to_owned()).collect();
+        let entries = author_entries(&authors);
+        // Saving reads the entries again, and finds the same people.
+        assert_eq!(author_entries(&entries), entries);
+        entries
+    };
+    assert_eq!(
+        entries(&[
+            "マイケル・ウィットワー (著)",
+            "朱鷺田 祐介、岡和田 晃 (監修)",
+            "岡和田 晃、見田 航介 (翻訳)"
+        ]),
+        [
+            "マイケル・ウィットワー",
+            "朱鷺田 祐介 (監修)",
+            "岡和田 晃 (監修・訳)",
+            "見田 航介 (訳)"
+        ]
+    );
+    // Without its mark, the given name would be read as a role.
+    assert_eq!(entries(&["佐々木 文 (著)"]), ["佐々木 文 (著)"]);
 }
 
 #[test]

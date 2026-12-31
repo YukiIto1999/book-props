@@ -16,7 +16,8 @@ mod shelf;
 mod text;
 
 pub use bibliography::{
-    describe_record, ndc_classes, ndc_section, ndc_subsection, plan_enrichment, plan_review,
+    author_entries, describe_record, ndc_classes, ndc_section, ndc_subsection, plan_enrichment,
+    plan_review,
 };
 pub use change::plan_change;
 pub use claims::{Citation, CitationRequest};
@@ -67,6 +68,13 @@ pub fn conflicting_predecessors(request: &str) -> Result<Vec<String>, JsError> {
 pub fn describe_record_request(request: &str) -> Result<Ts<DescribedRecord>, JsError> {
     let record: CatalogueRecord = serde_json::from_str(request)?;
     Ok(describe_record(&record).into_ts()?)
+}
+
+/// Author entries with one person each, in the spelling and with the role the book is saved with.
+#[wasm_bindgen(js_name = authorEntries)]
+#[must_use]
+pub fn author_entry_values(authors: Vec<String>) -> Vec<String> {
+    author_entries(&authors)
 }
 
 /// What finishing the National Diet Library lookups of a book leads to, from the JSON text of a

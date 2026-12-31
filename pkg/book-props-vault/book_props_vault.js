@@ -125,6 +125,20 @@ export function allowsStep(request) {
 }
 
 /**
+ * Author entries with one person each, in the spelling and with the role the book is saved with.
+ * @param {string[]} authors
+ * @returns {string[]}
+ */
+export function authorEntries(authors) {
+    const ptr0 = passArrayJsValueToWasm0(authors, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.authorEntries(ptr0, len0);
+    var v2 = getArrayJsValueFromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+    return v2;
+}
+
+/**
  * Which management commands one book takes, from the JSON text of an `OptionsRequest`.
  *
  * # Errors

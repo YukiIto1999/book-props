@@ -2,6 +2,7 @@ import wasm from "../../../../pkg/book-props-vault/book_props_vault_bg.wasm";
 import {
   admits,
   allowsStep,
+  authorEntries,
   bookOptions,
   calendarDate,
   checkPortableNotes,
@@ -127,6 +128,7 @@ export type CatalogCore = Readonly<{
   conflictingPredecessors: typeof conflictingPredecessors;
   encodePortableLibrary: typeof encodePortableLibrary;
   planImport: typeof planImport;
+  authorEntries: typeof authorEntries;
   describeRecord: typeof describeRecord;
   planEnrichment: typeof planEnrichment;
   planReview: typeof planReview;
@@ -163,6 +165,7 @@ export function startCatalogCore(): CatalogCore {
     conflictingPredecessors,
     encodePortableLibrary,
     planImport,
+    authorEntries,
     describeRecord,
     planEnrichment,
     planReview,

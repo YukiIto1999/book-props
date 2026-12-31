@@ -196,6 +196,13 @@ pub(crate) fn describe(record: &CatalogueRecord) -> Described {
     }
 }
 
+/// Author entries with one person each, from entries that may name several, for the registration
+/// screen: a name carries the role the book is saved with, as in `島田 浩二 (訳)`.
+#[must_use]
+pub fn author_entries(authors: &[String]) -> Vec<String> {
+    names::people(authors).iter().map(names::entry).collect()
+}
+
 /// A National Diet Library record in the stored spelling, for the registration screen.
 #[must_use]
 pub fn describe_record(record: &CatalogueRecord) -> DescribedRecord {

@@ -4,6 +4,7 @@ import { optionalField } from "../shared/optional-field.ts";
 
 export type ProductInput = "title" | "authors" | "isbns" | "label" | "publisher";
 type DraftValues = Record<ProductInput, string>;
+type AuthorReader = Pick<Catalog, "authorEntries">;
 type IsbnReader = Pick<Catalog, "normalizeIsbns">;
 
 export const inputLabels: Record<ProductInput, string> = {
@@ -21,10 +22,17 @@ export const productInputs: readonly ProductInput[] = [
   "publisher",
 ];
 
-export function inputValues(details: Product): DraftValues {
+/**
+ * 取得した書誌を入力欄に出す値
+ * @param details - 拡張か書誌検索から受け取った書誌
+ * @param catalog - 著者を読む蔵書
+ * @returns 著者は一人ずつに分け、保存する役割を添える。並べて書いた名前のまま出すと、欄を直した
+ * ときに、最後の名前に付いた役割がほかの人から落ちる
+ */
+export function inputValues(details: Product, catalog: AuthorReader): DraftValues {
   return {
     title: details.title ?? "",
-    authors: details.authors?.join("、") ?? "",
+    authors: catalog.authorEntries(details.authors ?? []).join("、"),
     isbns: details.isbns?.join("、") ?? "",
     label: details.label ?? "",
     publisher: details.publisher ?? "",
@@ -47,17 +55,24 @@ function sameList(entered: readonly string[] | undefined, shown: readonly string
   return (entered ?? []).join("\n") === shown.join("\n");
 }
 
+/** 著者欄の項目。直していない欄は取得した項目のままとし、「Martin, Robert C.」のような名前を分けない。 */
+function enteredAuthors(source: Product, shown: DraftValues, values: DraftValues): string[] {
+  return values.authors.trim() === shown.authors.trim()
+    ? [...(source.authors ?? [])]
+    : listedValues(values.authors);
+}
+
 // 出版日と表紙は取得元の版に、別商品の番号と巻次・部編名は取得したままの書誌に属する。
 function retainedSource(
   source: Product,
+  shown: DraftValues,
   entered: Product,
   catalog: IsbnReader,
 ): "none" | "edition" | "all" {
-  const shown = inputValues(source);
   const sameHeading =
     entered.title === shown.title.trim() &&
     entered.label === (shown.label.trim() || undefined) &&
-    sameList(entered.authors, listedValues(shown.authors));
+    sameList(entered.authors, source.authors ?? []);
   const fetched = readIsbns(catalog, source.isbns);
   if (fetched.length) {
     const current = readIsbns(catalog, entered.isbns);
@@ -82,7 +97,7 @@ function retainedSource(
  * @param details - 出版日や表紙を含む取得済みの書誌
  * @param values - 画面に表示している入力値
  * @param identifiers - 画面に表示しているISBN以外の識別子。空の行を除いたもの
- * @param catalog - ISBNの正規化に使う蔵書
+ * @param catalog - 著者とISBNを読む蔵書
  * @returns 取得元の版を引き続き指定している場合だけ表示していない項目を含む書誌。同じ本の別の
  * 商品の番号は取得元の商品についての手掛かりなので、本や版を名指す入力を直したら引き継がない。
  * 出版者の表示は出版社の入力を直したら引き継がない
@@ -91,11 +106,12 @@ export function draftProduct(
   details: Product,
   values: DraftValues,
   identifiers: readonly EditionIdentifier[],
-  catalog: IsbnReader,
+  catalog: AuthorReader & IsbnReader,
 ): Product {
+  const original = inputValues(details, catalog);
   const entered = {
     title: values.title.trim(),
-    authors: listedValues(values.authors),
+    authors: enteredAuthors(details, original, values),
     isbns: listedValues(values.isbns),
     ...optionalField("identifiers", identifiers.length ? [...identifiers] : undefined),
     ...optionalField("label", values.label.trim() || undefined),
@@ -113,7 +129,7 @@ export function draftProduct(
     issuers,
     ...hidden
   } = details;
-  const retained = retainedSource(details, entered, catalog);
+  const retained = retainedSource(details, original, entered, catalog);
   if (retained === "none") return entered;
   const shown = {
     ...hidden,

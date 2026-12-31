@@ -185,7 +185,7 @@ void test("登録画面で出版社を直すと、取得した書誌の出版者
     issuers: ["ドワンゴ", "KADOKAWA (発売)"],
     publishedMonth: "2018-07",
   };
-  const values = inputValues(fetched);
+  const values = inputValues(fetched, catalog);
   const kept = draftProduct(fetched, values, [], catalog);
   assert.deepEqual(kept.issuers, fetched.issuers);
   assert.equal(kept.publishedMonth, "2018-07");

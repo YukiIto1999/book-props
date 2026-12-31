@@ -1193,6 +1193,11 @@ export function admits(request: string): boolean;
 export function allowsStep(request: string): boolean;
 
 /**
+ * Author entries with one person each, in the spelling and with the role the book is saved with.
+ */
+export function authorEntries(authors: string[]): string[];
+
+/**
  * Which management commands one book takes, from the JSON text of an `OptionsRequest`.
  *
  * # Errors
@@ -1419,6 +1424,7 @@ export interface InitOutput {
     readonly __wbg_openshelf_free: (a: number, b: number) => void;
     readonly admits: (a: number, b: number) => [number, number, number];
     readonly allowsStep: (a: number, b: number) => [number, number, number];
+    readonly authorEntries: (a: number, b: number) => [number, number];
     readonly bookOptions: (a: number, b: number) => [number, number, number];
     readonly calendarDate: (a: number, b: number) => [number, number];
     readonly checkPortableNotes: (a: number, b: number) => [number, number, number];
@@ -1455,9 +1461,9 @@ export interface InitOutput {
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __externref_table_dealloc: (a: number) => void;
-    readonly __wbindgen_free: (a: number, b: number, c: number) => void;
-    readonly __externref_drop_slice: (a: number, b: number) => void;
     readonly __externref_table_alloc: () => number;
+    readonly __externref_drop_slice: (a: number, b: number) => void;
+    readonly __wbindgen_free: (a: number, b: number, c: number) => void;
     readonly __wbindgen_start: () => void;
 }
 

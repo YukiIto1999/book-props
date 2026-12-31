@@ -19,6 +19,7 @@ use text::{folded, format, length, ordinal, same_statement, spelled};
 use title::{CORE, Overlap, Title, TitleSignals};
 
 use super::{EditionMatch, Evidence, main_heading, unarchived_ids};
+use crate::bibliography::credited;
 use crate::identity::{is_isbn_key, normalized};
 use crate::model::{Book, Decision, Edition, IdentifierKind, MatchReason as R, Product};
 use book_props_statement::{distinct_editions, names_revision, same_label};
@@ -49,8 +50,8 @@ pub(super) fn supports_reference(product: &Product, book: &Book) -> bool {
     listing.supports_reference(&stored)
         && !matches!(
             credits::credit(
-                &credits::names(&product.authors, &product.roles),
-                &credits::names(&book.authors, &book.author_roles),
+                &credits::names(&product.people()),
+                &credits::names(&credited(&book.authors, &book.author_roles)),
             ),
             Credit::Conflict
         )

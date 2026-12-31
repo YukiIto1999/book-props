@@ -1,7 +1,6 @@
 //! Compare names in like roles, allowing variant spellings across scripts.
 use super::text::{Script, alike, folded, kana_sound, kept, key, latin_sound, length, script};
-use crate::model::AuthorRole;
-use book_props_statement::supporting;
+use book_props_statement::{Person, is_lifetime, supporting};
 
 /// What a person credited on a book did.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -12,6 +11,16 @@ enum Role {
     Credited,
     /// Only helped, as a supervisor: stores list such people and catalogues often leave them out.
     Supporting,
+}
+
+impl Role {
+    fn of(stored: Option<&str>) -> Self {
+        match stored {
+            None => Self::Writer,
+            Some(role) if supporting(role) => Self::Supporting,
+            Some(_) => Self::Credited,
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -27,6 +36,97 @@ pub(super) struct Name {
     role: Role,
 }
 
+pub(super) fn names(people: &[Person]) -> Vec<Name> {
+    people.iter().filter_map(Name::of).collect()
+}
+
+impl Name {
+    /// None when nothing of the name can be compared.
+    fn of(person: &Person) -> Option<Self> {
+        let folded = folded(&person.name);
+        let text = without_remarks(&folded);
+        let key = glyph_key(text);
+        if key.is_empty() {
+            return None;
+        }
+        let mut words: Vec<String> = latin_words(text).map(str::to_owned).collect();
+        words.sort_unstable();
+        words.dedup();
+        let script = script(&key);
+        Some(Self {
+            alternate: original(text)
+                .or_else(|| transcribed_order(text))
+                .or_else(|| (words.len() >= 2).then(|| latin_order(text)).flatten()),
+            spoken: Spoken::of(text, script),
+            script,
+            key,
+            words,
+            role: Role::of(person.role.as_deref()),
+        })
+    }
+}
+
+/// The name without what a source writes behind it to tell the person: the original spelling, as
+/// in `ポール・オースター(Paul Auster)`, or the years of a catalogue, as in `Ewers,H.G,1930-`.
+fn without_remarks(text: &str) -> &str {
+    let names = |name: &&str| !key(name).is_empty();
+    let text = text
+        .find(['(', '['])
+        .map(|at| &text[..at])
+        .filter(names)
+        .unwrap_or(text);
+    text.rsplit_once(',')
+        .filter(|(_, part)| is_lifetime(part))
+        .map(|(name, _)| name)
+        .filter(names)
+        .unwrap_or(text)
+}
+
+/// The key of a name. Historical glyphs of 一, 二 and 三 also occur in given names.
+fn glyph_key(text: &str) -> String {
+    text.chars()
+        .filter(|c| kept(*c))
+        .map(|c| match c {
+            '弌' => '一',
+            '弍' => '二',
+            '弎' => '三',
+            _ => c,
+        })
+        .collect()
+}
+
+/// The words of a name in Latin letters, without its initials.
+fn latin_words(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|c: char| !c.is_alphanumeric())
+        .filter(|word| word.len() >= 2 && word.bytes().all(|b| b.is_ascii_alphabetic()))
+}
+
+/// The key of the original spelling that a name ends with in `〈〉`.
+fn original(text: &str) -> Option<String> {
+    let (_, name) = text.strip_suffix('〉')?.rsplit_once('〈')?;
+    let whole = name.is_ascii() && name.contains([',', ' ']);
+    whole.then(|| key(name)).filter(|key| !key.is_empty())
+}
+
+/// The key of a two-part katakana name with the family name first, as a catalogue heading that
+/// joins the parts gives it.
+fn transcribed_order(text: &str) -> Option<String> {
+    let katakana =
+        |part: &str| !part.is_empty() && part.chars().all(|c| matches!(c, 'ァ'..='ヺ' | 'ー'));
+    let (given, family) = text.split_once('・')?;
+    (katakana(given) && katakana(family)).then(|| format!("{family}{given}"))
+}
+
+/// The key of a Latin name in its natural order, as a catalogue may join all the names without
+/// spaces. Only a comma gives a reliable boundary for inversion.
+fn latin_order(text: &str) -> Option<String> {
+    let (family, given) = text.split_once(',')?;
+    (text.is_ascii() && !given.contains(',')).then(|| {
+        let turned = given.chars().chain(family.chars());
+        turned.filter(|c| kept(*c)).collect()
+    })
+}
+
 /// A name in katakana or Latin letters as [`kana_sound`] and [`latin_sound`] give it.
 #[derive(Clone)]
 struct Spoken {
@@ -37,146 +137,44 @@ struct Spoken {
     whole: Vec<Vec<char>>,
 }
 
-pub(super) fn names(list: &[String], roles: &[AuthorRole]) -> Vec<Name> {
-    list.iter()
-        .filter_map(|name| {
-            let role = match roles.iter().find(|role| role.name == *name) {
-                None => Role::Writer,
-                Some(role) if supporting(&role.role) => Role::Supporting,
-                Some(_) => Role::Credited,
-            };
-            let folded = folded(name);
-            // Bookshops sometimes give an editorial credit inline instead of a role.
-            let role = if role == Role::Writer
-                && (folded.ends_with('編')
-                    || folded.ends_with("(editor)")
-                    || folded.ends_with("(編集)"))
-            {
-                Role::Credited
-            } else {
-                role
-            };
-            // A remark after the name, as `(原名)` or `(その他)`, is not part of it.
-            let text = folded
-                .find(['(', '['])
-                .map(|at| &folded[..at])
-                .filter(|name| !key(name).is_empty())
-                .unwrap_or(&folded);
-            // A catalogue appends the years of birth and death, as `1930-` in
-            // `Ewers,H.G,1930-`.
-            let text = text
-                .rsplit_once(',')
-                .filter(|(name, years)| !key(name).is_empty() && life_years(years))
-                .map_or(text, |(name, _)| name);
-            // Historical glyphs of 一, 二 and 三 also occur in given names.
-            let name_key: String = text
-                .chars()
-                .filter(|c| kept(*c))
-                .map(|c| match c {
-                    '弌' => '一',
-                    '弍' => '二',
-                    '弎' => '三',
-                    _ => c,
-                })
-                .collect();
-            if name_key.is_empty() || matches!(name_key.as_str(), "ほか" | "他" | "その他" | "etal")
-            {
-                return None;
-            }
-            let mut words: Vec<String> = text
-                .split(|c: char| !c.is_alphanumeric())
-                .filter(|word| word.len() >= 2 && word.bytes().all(|b| b.is_ascii_alphabetic()))
-                .map(str::to_owned)
-                .collect();
-            words.sort_unstable();
-            words.dedup();
-            let alternate = text
-                .strip_suffix('〉')
-                .and_then(|s| s.rsplit_once('〈'))
-                .map(|(_, name)| name)
-                .filter(|name| name.is_ascii() && name.contains([',', ' ']))
-                .map(key)
-                .filter(|s| !s.is_empty())
-                .or_else(|| {
-                    // NDL displays a two-part katakana heading in reverse
-                    // catalogue order, separated by a middle dot.
-                    if let Some((given, family)) = text.split_once('・')
-                        && !given.is_empty()
-                        && !family.is_empty()
-                        && given
-                            .chars()
-                            .chain(family.chars())
-                            .all(|c| matches!(c, 'ァ'..='ヺ' | 'ー'))
-                    {
-                        return Some(format!("{family}{given}"));
-                    }
-                    // A catalogue may join all the names without spaces.
-                    // Only a comma gives a reliable boundary for inversion.
-                    let (family, given) = text.split_once(',')?;
-                    if !text.is_ascii() || given.contains(',') || words.len() < 2 {
-                        return None;
-                    }
-                    Some(
-                        given
-                            .chars()
-                            .chain(family.chars())
-                            .filter(|c| kept(*c))
-                            .collect(),
-                    )
-                });
-            let script = script(&name_key);
-            let parts = text
-                .split(|c: char| !c.is_alphanumeric())
-                .filter(|part| !part.is_empty());
-            let spoken = match script {
-                // A foreign name in katakana, with initials in Latin letters at most, as
-                // `H・P・ラヴクラフト`; not a group, as `グループSNE`.
-                Script::Kana => {
-                    let katakana =
-                        |part: &str| part.chars().all(|c| matches!(c, '\u{30a0}'..='\u{30ff}'));
-                    let initial = |part: &str| part.len() == 1 && part.is_ascii();
-                    let words: Vec<&str> = parts.filter(|part| !initial(part)).collect();
-                    words.iter().all(|word| katakana(word)).then(|| Spoken {
-                        whole: vec![kana_sound(&words.concat())],
-                        words: words.iter().map(|word| kana_sound(word)).collect(),
-                    })
-                }
-                Script::Latin => {
-                    let mut order: Vec<&str> = parts
-                        .filter(|word| {
-                            word.len() >= 2 && word.bytes().all(|b| b.is_ascii_alphabetic())
-                        })
-                        .collect();
-                    (!order.is_empty()).then(|| {
-                        let words = order.iter().map(|word| latin_sound(word)).collect();
-                        let written = latin_sound(&order.join(" "));
-                        order.rotate_right(1);
-                        Spoken {
-                            words,
-                            whole: vec![written, latin_sound(&order.join(" "))],
-                        }
-                    })
-                }
-                Script::Kanji => None,
-            };
-            Some(Name {
-                script,
-                key: name_key,
-                words,
-                alternate,
-                spoken,
-                role,
-            })
-        })
-        .collect()
-}
+impl Spoken {
+    fn of(text: &str, script: Script) -> Option<Self> {
+        match script {
+            Script::Kana => Self::katakana(text),
+            Script::Latin => Self::latin(text),
+            Script::Kanji => None,
+        }
+    }
 
-/// Years of birth and death, as `1930-` or `1805-1859`.
-fn life_years(text: &str) -> bool {
-    text.trim().split_once('-').is_some_and(|(born, died)| {
-        let year = |text: &str| text.len() == 4 && text.bytes().all(|b| b.is_ascii_digit());
-        year(born) && (died.is_empty() || year(died))
-    })
+    /// A foreign name in katakana, with initials in Latin letters at most, as
+    /// `H・P・ラヴクラフト`; not a group, as `グループSNE`.
+    fn katakana(text: &str) -> Option<Self> {
+        let words: Vec<&str> = text
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|word| !word.is_empty() && !(word.len() == 1 && word.is_ascii()))
+            .collect();
+        let foreign = words
+            .iter()
+            .all(|word| word.chars().all(|c| matches!(c, '\u{30a0}'..='\u{30ff}')));
+        foreign.then(|| Self {
+            whole: vec![kana_sound(&words.concat())],
+            words: words.iter().map(|word| kana_sound(word)).collect(),
+        })
+    }
+
+    fn latin(text: &str) -> Option<Self> {
+        let mut words: Vec<&str> = latin_words(text).collect();
+        if words.is_empty() {
+            return None;
+        }
+        let sounds = words.iter().map(|word| latin_sound(word)).collect();
+        let written = latin_sound(&words.join(" "));
+        words.rotate_right(1);
+        Some(Self {
+            words: sounds,
+            whole: vec![written, latin_sound(&words.join(" "))],
+        })
+    }
 }
 
 /// Whether two names spell one person or group: the same key, one Japanese name inside the

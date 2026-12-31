@@ -14,7 +14,7 @@ mod title;
 mod volume;
 pub(crate) use volume::heading_key;
 
-pub(crate) use authors::{author_key, author_keys, credited};
+pub(crate) use authors::{author_key, author_keys, credited, writer_keys};
 pub(crate) use classification::ndc_number;
 pub use classification::{ndc_classes, ndc_section, ndc_subsection};
 pub use lookup::plan_enrichment;

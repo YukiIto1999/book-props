@@ -4,9 +4,9 @@ use std::borrow::Cow;
 
 use unicode_normalization::UnicodeNormalization;
 
-use crate::bibliography::{author_keys, tidy_title};
-use crate::model::{AuthorRole, Edition, EditionIdentifier, IdentifierKind};
-use book_props_statement::{supporting, tidy};
+use crate::bibliography::tidy_title;
+use crate::model::{Edition, EditionIdentifier, IdentifierKind};
+use book_props_statement::tidy;
 
 /// The words that end the name of a collection a publisher files books under.
 pub(crate) const COLLECTIONS: &[&str] = &[
@@ -110,35 +110,6 @@ pub(crate) fn title_edition(tidied: &str) -> Option<String> {
     title_parts(tidied)
         .find_map(|(_, label)| label)
         .map(str::to_owned)
-}
-
-/// Whether two author lists name the same writers, whatever the order, the spelling of each name,
-/// or the roles written with them; people whose role only names help, such as `協力`, are left out.
-pub(crate) fn same_authors(
-    stored: (&[String], &[AuthorRole]),
-    source: (&[String], &[AuthorRole]),
-) -> bool {
-    writer_keys(stored.0, stored.1) == writer_keys(source.0, source.1)
-}
-
-pub(crate) fn writer_keys(names: &[String], roles: &[AuthorRole]) -> Vec<String> {
-    if roles.is_empty() {
-        return author_keys(names);
-    }
-    author_keys(&writers(names, roles).cloned().collect::<Vec<_>>())
-}
-
-fn writers<'a>(names: &'a [String], roles: &'a [AuthorRole]) -> impl Iterator<Item = &'a String> {
-    names.iter().filter(|name| {
-        !roles
-            .iter()
-            .any(|role| role.name == **name && supporting(&role.role))
-    })
-}
-
-/// A contributor excluded from author comparison cannot establish authorship on their own.
-pub(crate) fn has_author(names: &[String], roles: &[AuthorRole]) -> bool {
-    writers(names, roles).any(|name| !name.trim().is_empty())
 }
 
 /// Canonical ISBN-13s of the inputs without duplicates, or the first input that is not an ISBN.

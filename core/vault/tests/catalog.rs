@@ -3136,6 +3136,24 @@ fn supporting_credits_alone_only_suggest_a_book_even_when_the_titles_match() {
 }
 
 #[test]
+fn a_role_written_into_a_stored_name_reads_as_one_kept_beside_it() {
+    // A note filled in by hand may write the role with the name, as the store pages do.
+    for (credit, written, role, ownership) in [
+        ("田中（編）", "田中編", "編", "unknownEdition"),
+        ("田中（編）", "田中(編集)", "編", "unknownEdition"),
+        ("田中（監修）", "監修:田中", "監修", "undetermined"),
+    ] {
+        let page = json!({"title":"設計入門","authors":[credit]});
+        let mut books = stored_book("設計入門", json!([written]));
+        let inline = request("inspect", page.clone(), books.clone());
+        assert_eq!(inline["ownership"], ownership, "{written}: {inline}");
+        books[0]["authors"] = json!(["田中"]);
+        books[0]["authorRoles"] = json!([{"name":"田中","role":role}]);
+        assert_eq!(inline, request("inspect", page, books), "{written}");
+    }
+}
+
+#[test]
 fn a_store_listing_is_not_a_substring_search_for_a_volume_or_similar_title() {
     let mut books = catalog();
     books[0]["title"] = json!("6");

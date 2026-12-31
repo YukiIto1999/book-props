@@ -6,7 +6,8 @@ use super::{
     EditionMatch, Evidence, TitleMatch, contains_title, creates_book, listing_words_for_book,
     product_key, same_title, stored_key, unarchived_ids,
 };
-use crate::identity::{is_isbn_key, listing_words, normalized, writer_keys};
+use crate::bibliography::writer_keys;
+use crate::identity::{is_isbn_key, listing_words, normalized};
 use crate::model::{Action, Book, Decision, Edition, MatchReason as R, Product};
 use book_props_statement::{
     distinct_editions, edition_number, name_key, names_revision, same_label,

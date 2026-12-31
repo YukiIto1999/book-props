@@ -33,7 +33,8 @@ const AGES: [&str; 7] = ["時代", "前期", "中期", "後期", "初期", "末�
 
 /// Whether a part of a catalogue heading tells when the person lived, as `1951-`, `552-479B. C`,
 /// `pub. 1888` or `平安中期`.
-fn is_lifetime(part: &str) -> bool {
+#[must_use]
+pub fn is_lifetime(part: &str) -> bool {
     part.contains(|character: char| character.is_ascii_digit())
         || AGES.iter().any(|age| part.ends_with(age))
 }

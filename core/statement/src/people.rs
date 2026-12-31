@@ -16,6 +16,7 @@ use crate::text::tidy;
 pub use catalogue::record_people;
 use credit::{Credit, share_roles};
 pub(crate) use inverted::from_listing;
+pub use inverted::is_lifetime;
 use listing::{combined, listed, slashed};
 pub use roles::{Roles, supporting};
 

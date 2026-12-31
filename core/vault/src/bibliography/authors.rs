@@ -2,7 +2,7 @@
 
 use super::stated_role;
 use crate::model::AuthorRole;
-use book_props_statement::{Person, Roles, name_key, people};
+use book_props_statement::{Person, Roles, name_key, people, supporting};
 
 /// The people a stored author list names in the stored spelling, with the roles kept beside the
 /// list and those written into its entries, as in a note filled in by hand.
@@ -12,6 +12,18 @@ pub(crate) fn credited(authors: &[String], kept: &[AuthorRole]) -> Vec<Person> {
             .iter()
             .map(|name| (name, stated_role(kept, name).map(Roles::kept))),
     )
+}
+
+/// The comparison key of each writer a stored author list names, sorted. People whose role only
+/// names help, such as `協力`, are left out: they do not tell who wrote a book.
+pub(crate) fn writer_keys(authors: &[String], kept: &[AuthorRole]) -> Vec<String> {
+    let mut keys: Vec<String> = credited(authors, kept)
+        .iter()
+        .filter(|person| !person.role.as_deref().is_some_and(supporting))
+        .map(|person| name_key(&person.name))
+        .collect();
+    keys.sort_unstable();
+    keys
 }
 
 /// The comparison key of each person an author list names, sorted.

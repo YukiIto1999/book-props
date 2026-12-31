@@ -14,5 +14,7 @@ pub use edition::{
 };
 pub use forms::current_form;
 pub use page::{PageCredit, page_authors};
-pub use people::{Person, Roles, credited, entry, name_key, people, record_people, supporting};
+pub use people::{
+    Person, Roles, credited, entry, is_lifetime, name_key, people, record_people, supporting,
+};
 pub use text::{is_space, tidy};

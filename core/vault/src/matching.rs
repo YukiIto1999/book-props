@@ -4,10 +4,10 @@ mod linkage;
 mod publisher;
 mod resolution;
 mod text;
-use crate::bibliography::{before_known_series, heading_key};
+use crate::bibliography::{before_known_series, heading_key, writer_keys};
 use crate::identity::{
-    added_identifiers, canonical_isbns, has_author, identifier_key, identity_keys, is_isbn_key,
-    names_edition, normalize_identifiers, normalized, same_authors,
+    added_identifiers, canonical_isbns, identifier_key, identity_keys, is_isbn_key, names_edition,
+    normalize_identifiers, normalized,
 };
 use crate::model::MatchReason as R;
 use crate::model::{
@@ -219,9 +219,9 @@ impl Details {
     }
 }
 
-/// Nothing but a title names the product: no author, no code, and no publisher with a date.
+/// Nothing but a title names the product: no writer, no code, and no publisher with a date.
 fn sparse(product: &Product, codes: &Codes, title: &str) -> bool {
-    let named = !title.is_empty() && has_author(&product.authors, &product.roles);
+    let named = !title.is_empty() && !writer_keys(&product.authors, &product.roles).is_empty();
     let publication = !title.is_empty()
         && product.details.publishers().next().is_some()
         && product.details.publication_date().is_some();
@@ -298,10 +298,8 @@ impl<'a> Spelling<'a> {
 
     fn names(self, product: &Product, title: &str) -> bool {
         self.key() == title
-            && same_authors(
-                (self.authors, self.roles),
-                (&product.authors, &product.roles),
-            )
+            && writer_keys(self.authors, self.roles)
+                == writer_keys(&product.authors, &product.roles)
     }
 }
 
@@ -504,7 +502,7 @@ fn locate_book<'a>(
 ) -> Result<Option<(&'a Book, Route)>, Decision> {
     let inspect_only = action == Action::Inspect;
     let title = product_key(product);
-    let named = !title.is_empty() && has_author(&product.authors, &product.roles);
+    let named = !title.is_empty() && !writer_keys(&product.authors, &product.roles).is_empty();
     if selection.is_none() && sparse(product, codes, &title) && (!inspect_only || title.is_empty())
     {
         // A title alone settles no book for a write, yet `unsettled` still notes the books it names.
@@ -550,10 +548,8 @@ fn locate_book<'a>(
             named
                 && !book.authors.is_empty()
                 && same_title(book, product, &title, &stored_key(book)).is_some()
-                && same_authors(
-                    (&book.authors, &book.author_roles),
-                    (&product.authors, &product.roles),
-                )
+                && writer_keys(&book.authors, &book.author_roles)
+                    == writer_keys(&product.authors, &product.roles)
         })
     };
     let contradicts_title = |book: &Book| {

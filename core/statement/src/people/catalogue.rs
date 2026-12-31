@@ -5,7 +5,7 @@ use super::credit::{Credit, bracketed, share_roles};
 use super::inverted::from_catalogue;
 use super::listing::{listed, without_others};
 use super::roles::{Roles, is_brief, role_of};
-use super::{Known, Person, add, unkeyed};
+use super::{Known, Person, add, name_key, unkeyed};
 use crate::text::{is_japanese, tidy};
 
 /// Whether the last word of an entry says what `name` did rather than ending the name: it is made
@@ -68,12 +68,15 @@ fn statement_people(statement: &str) -> Vec<Known> {
 /// follow when every heading matched.
 #[must_use]
 pub fn record_people(creators: &[String], statement: Option<&str>) -> Vec<Person> {
+    let mut stated = statement.map(statement_people).unwrap_or_default();
     let mut people: Vec<Known> = Vec::with_capacity(creators.len());
     for creator in creators {
-        let name = from_catalogue(&tidy(creator));
+        let name = from_catalogue(&tidy(creator), |name| {
+            let key = name_key(name);
+            stated.iter().any(|named| named.key == key)
+        });
         add(&mut people, &name, &Roles::default());
     }
-    let mut stated = statement.map(statement_people).unwrap_or_default();
     let mut headings = Vec::new();
     for heading in &mut people {
         match stated.iter().position(|named| named.key == heading.key) {

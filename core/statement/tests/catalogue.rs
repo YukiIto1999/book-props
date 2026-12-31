@@ -34,8 +34,8 @@ fn writes_catalogue_names_in_display_order() {
         ("Google, Inc.", "Google Inc."),
         ("マーチン, ロバート・C.", "ロバート・C・マーチン"),
         ("角, 征典", "角 征典"),
-        ("ポランニー, マイケル, 1891-1976", "マイケル・ポランニー"),
         ("山田, Taro", "山田 Taro"),
+        ("조, 기호", "조 기호"),
         ("スミス, 太郎", "スミス 太郎"),
         ("岩波書店辞典編集部", "岩波書店辞典編集部"),
         ("1101", "1101"),
@@ -87,6 +87,53 @@ fn what_tells_namesakes_apart_is_not_part_of_a_catalogue_name() {
     ] {
         assert_eq!(displayed(form), name);
     }
+}
+
+#[test]
+fn a_name_in_katakana_keeps_the_order_the_book_prints() {
+    for (heading, statement, name) in [
+        (
+            "ヨシタケ, シンスケ, 1973-",
+            "ヨシタケシンスケ 著",
+            "ヨシタケ シンスケ",
+        ),
+        (
+            "モリナガ, ヨウ, 1966-",
+            "モリナガ・ヨウ 絵",
+            "モリナガ ヨウ",
+        ),
+        (
+            "クリスティ, アガサ",
+            "アガサ・クリスティ 著",
+            "アガサ・クリスティ",
+        ),
+        // The book prints the name in other letters, so only its own can tell.
+        (
+            "キタムラ, モトコ, 1966-",
+            "喜多村素子 著",
+            "キタムラ モトコ",
+        ),
+        (
+            "マカーシー,ラルフ・F.",
+            "ラルフ・マッカーシー 著",
+            "ラルフ・F・マカーシー",
+        ),
+    ] {
+        let people = record_people(&list(&[heading]), Some(statement));
+        let names: Vec<&str> = people.iter().map(|person| person.name.as_str()).collect();
+        assert_eq!(names, [name], "{heading} / {statement}");
+    }
+    assert_eq!(displayed("ヨシタケ, シンスケ, 1973-"), "ヨシタケ シンスケ");
+    assert_eq!(
+        record_people(
+            &list(&["今泉, 忠明, 1944-", "フクイ, サチヨ"]),
+            Some("フクイサチヨ イラスト,今泉忠明 監修")
+        ),
+        [
+            person("今泉 忠明", Some("監修")),
+            person("フクイ サチヨ", Some("イラスト"))
+        ]
+    );
 }
 
 #[test]

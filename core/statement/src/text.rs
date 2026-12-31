@@ -30,6 +30,10 @@ pub(crate) const fn is_kanji(character: char) -> bool {
     matches!(character, '\u{4e00}'..='\u{9fff}' | '々')
 }
 
+pub(crate) const fn is_hangul(character: char) -> bool {
+    matches!(character, '\u{ac00}'..='\u{d7a3}')
+}
+
 /// Kana, ideographs, and Japanese punctuation: characters only Japanese text uses.
 pub(crate) const fn is_japanese(character: char) -> bool {
     matches!(

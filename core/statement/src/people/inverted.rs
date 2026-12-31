@@ -1,6 +1,6 @@
 //! Names written around a comma, as `Thomas, David`, in the order and with the marks a book prints.
 
-use crate::text::{is_japanese, is_katakana, tidy};
+use crate::text::{is_hangul, is_japanese, is_katakana, tidy};
 
 /// Whether the parts write a foreign name as Japanese text does: in katakana, with at most
 /// initials in Latin letters, as `マーチン` and `ロバート・C.`.
@@ -60,21 +60,37 @@ fn unremarked(part: &str) -> &str {
         .unwrap_or(part)
 }
 
-/// Whether the letters of a name are those of a foreign one, which has the given name first.
+/// Whether the letters of a name are those of a foreign one, which has the given name first. A
+/// Japanese, Chinese or Korean name may be written in katakana too, but without the marks and
+/// initials inside its parts that `ロバート・C.` has.
 fn foreign(family: &str, given: &str) -> bool {
-    transcribed(family, given) || !family.chars().chain(given.chars()).any(is_japanese)
+    let mut letters = family.chars().chain(given.chars());
+    if transcribed(family, given) {
+        !letters.all(is_katakana)
+    } else {
+        !letters.any(|character| is_japanese(character) || is_hangul(character))
+    }
 }
 
 /// The name of a catalogue heading, as `Family, Given (fuller form), 1951-` of the National Diet
 /// Library, without what tells the person from others of the name: years, a title or a place. The
-/// catalogue turns foreign names around, which a book prints with the given name first.
-pub(super) fn from_catalogue(heading: &str) -> String {
+/// catalogue turns foreign names around, which its letters do not always tell, as in
+/// `クリスティ, アガサ` beside `フクイ, サチヨ`; the order in which the book prints the name decides,
+/// where `printed` knows it.
+pub(super) fn from_catalogue(heading: &str, printed: impl Fn(&str) -> bool) -> String {
     let (suffixes, parts) = parted(heading);
     let mut parts = parts.into_iter().map(unremarked);
     let family = parts.next().unwrap_or_default();
     let name = match parts.next().and_then(given_name) {
-        Some(given) if foreign(family, given) => turned(family, given),
-        Some(given) => format!("{family} {given}"),
+        Some(given) => {
+            let kept = format!("{family} {given}");
+            let turned = turned(family, given);
+            if !printed(&kept) && (foreign(family, given) || printed(&turned)) {
+                turned
+            } else {
+                kept
+            }
+        }
         None => family.to_owned(),
     };
     closed(name, suffixes)

@@ -85,7 +85,8 @@ const nobody = /^(?:他|ほか|[-－.．\s]+(?:[(（][^()（）]*[)）])?)$/u;
 export function names(source: unknown): string[] {
   return (Array.isArray(source) ? source : [source]).flatMap((item: unknown) => {
     const name = clean(personName(item))
-      ?.replace(/\s*(?:\((?:著|著者|Author)\)|（(?:著|著者)）| 著)$/u, "")
+      // Without the mark the Vault would read the given name of `佐々木 文 (著)` as a role.
+      ?.replace(/(?<!\s[文絵画]\s*)\s*(?:\((?:著|著者|Author)\)|（(?:著|著者)）| 著)$/u, "")
       // `山田/他` names 山田 and leaves the others out.
       .replace(/\s*[/／]\s*(?:他|ほか)$/u, "");
     return name && !nobody.test(name) ? [name] : [];

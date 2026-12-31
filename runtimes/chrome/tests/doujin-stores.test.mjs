@@ -97,6 +97,13 @@ void test("a mark a store writes in place of an author is no name", () => {
   );
 });
 
+void test("a store's note of authorship leaves a name, except one the Vault would misread alone", () => {
+  assert.deepEqual(
+    names(["夏目漱石 (著)", "森鷗外（著者）", "幸田露伴 著", "佐々木 文 (著)", "水原 文"]),
+    ["夏目漱石", "森鷗外", "幸田露伴", "佐々木 文 (著)", "水原 文"],
+  );
+});
+
 void test("駿河屋's departments decide what is a book, and 卓上ゲーム only by its title", () => {
   assert.equal(surugayaBook(["同人誌", "男性向け"], "短編集"), true);
   assert.equal(surugayaBook(["書籍", "コミック"], "短編集"), true);

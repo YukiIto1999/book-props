@@ -3,7 +3,7 @@
 
 use unicode_normalization::UnicodeNormalization;
 
-use super::text::{is_japanese, is_katakana, tidy};
+use super::text::{is_japanese, is_kanji, is_katakana, tidy};
 use crate::model::Person;
 
 /// Role words as sources write them, and the role Book Props stores. `None` is plain authorship,
@@ -86,10 +86,23 @@ const KANA_ROLES: &[(&str, &str)] = &[
     ("へん", "編"),
 ];
 
+/// Adds the roles of `more` that `roles` lacks, as when `監修` and `訳` name the parts of one person.
+fn add_roles(roles: &mut Option<String>, more: &str) {
+    let roles = roles.get_or_insert_default();
+    for role in more.split('・') {
+        if !roles.split('・').any(|known| known == role) {
+            if !roles.is_empty() {
+                roles.push('・');
+            }
+            roles.push_str(role);
+        }
+    }
+}
+
 /// A word or words joined by `・`, `と` or `,` that all name roles, as the stored role; `Some(None)`
 /// for plain authorship. A role held for a group, as `編集代表`, is that role.
 fn role_of(text: &str) -> Option<Option<String>> {
-    let words: Vec<&str> = text
+    let mut words = text
         .split(['・', 'と', ',', '、', '/'])
         .map(str::trim)
         .map(|word| word.trim_start_matches("ほか").trim_start_matches('他'))
@@ -100,21 +113,17 @@ fn role_of(text: &str) -> Option<Option<String>> {
                 .unwrap_or(word)
         })
         .filter(|word| !word.is_empty())
-        .collect();
-    if words.is_empty() {
-        return None;
-    }
-    let mut roles: Vec<&str> = Vec::new();
+        .peekable();
+    words.peek()?;
+    let mut roles = None;
     for word in words {
         let lower = word.to_lowercase();
         let (_, role) = ROLES.iter().find(|(spelling, _)| *spelling == lower)?;
-        if let Some(role) = role
-            && !roles.contains(role)
-        {
-            roles.push(role);
+        if let Some(role) = role {
+            add_roles(&mut roles, role);
         }
     }
-    Some((!roles.is_empty()).then(|| roles.join("・")))
+    Some(roles)
 }
 
 /// The name without the others a list leaves out, written after it as `ほか`, `他` or `[ほか]`.
@@ -137,19 +146,41 @@ fn closing_pair(character: char) -> Option<char> {
     }
 }
 
-/// Splits a bracketed role off the end, as in `島田 浩二(翻訳)` or `Kent Beck (Author)`.
+/// Splits the bracketed roles off the end, as in `Kent Beck (Author)` or
+/// `島田 浩二(翻訳) (Translator)`.
 fn bracketed(text: &str) -> Option<(&str, Option<String>)> {
-    let open = closing_pair(text.chars().last()?)?;
+    let close = text.chars().last()?;
+    let open = closing_pair(close)?;
     let start = text.rfind(open)?;
-    let close = text.len() - text.chars().last()?.len_utf8();
-    let role = role_of(&text[start + open.len_utf8()..close])?;
+    let role = role_of(&text[start + open.len_utf8()..text.len() - close.len_utf8()])?;
     let name = text[..start].trim();
-    (!name.is_empty()).then_some((name, role))
+    if name.is_empty() {
+        return None;
+    }
+    let (name, mut roles) = bracketed(name).unwrap_or((name, None));
+    if let Some(role) = role {
+        add_roles(&mut roles, &role);
+    }
+    Some((name, roles))
 }
 
-/// Splits a role word written after a space, as in `島田浩二 訳`.
+/// Whether `name` is as short as a family name written alone: one or two kanji.
+fn is_family_name(name: &str) -> bool {
+    name.chars().count() <= 2 && name.chars().all(is_kanji)
+}
+
+/// Whether `word` is a role word that is also a given name, as in `水原 文`.
+fn is_given_name(word: &str) -> bool {
+    matches!(word, "文" | "絵" | "画")
+}
+
+/// Splits a role word written after a space, as in `島田浩二 訳`. A role follows the full name, as
+/// in `谷川俊太郎 文`, so after a family name the word is the given name.
 fn spaced(text: &str) -> Option<(&str, Option<String>)> {
     let (name, word) = text.rsplit_once(' ')?;
+    if is_given_name(word) && is_family_name(name) {
+        return None;
+    }
     let word = word.trim_start_matches('[').trim_end_matches(']');
     if !word.chars().any(is_japanese) {
         return None;
@@ -235,10 +266,14 @@ pub(crate) fn people(entries: &[String]) -> Vec<Person> {
     for entry in entries {
         let tidied = tidy(entry);
         let (whole, shared) = split_role(&tidied);
-        for part in combined(whole) {
-            let (name, own) = split_role(part);
-            let role = own.or_else(|| shared.clone()).flatten();
-            add(&mut result, name, role);
+        let names = combined(whole);
+        if let [name] = names.as_slice() {
+            add(&mut result, name, shared.flatten());
+            continue;
+        }
+        for (name, own) in names.into_iter().map(split_role) {
+            let role = own.or_else(|| shared.clone());
+            add(&mut result, name, role.flatten());
         }
     }
     result
@@ -441,12 +476,15 @@ pub(crate) fn record_people(creators: &[String], statement: Option<&str>) -> Vec
     people
 }
 
-/// An author entry carrying its role, as a product passes it on: `島田 浩二 (訳)`.
+/// An author entry carrying its role, as a product passes it on: `島田 浩二 (訳)`. A name without a
+/// role that would itself read as a name and a role is marked as the author's: `佐々木 文 (著)`.
 pub(crate) fn entry(person: &Person) -> String {
-    match &person.role {
-        Some(role) => format!("{} ({role})", person.name),
-        None => person.name.clone(),
-    }
+    let role = match &person.role {
+        Some(role) => role.as_str(),
+        None if split_role(&person.name).1.is_some() => "著",
+        None => return person.name.clone(),
+    };
+    format!("{} ({role})", person.name)
 }
 
 #[cfg(test)]
@@ -504,6 +542,44 @@ mod tests {
         assert_eq!(
             people(&list(&["監修: 山田 太郎 (訳)"])),
             [person("山田 太郎", Some("訳"))]
+        );
+        assert_eq!(
+            people(&list(&["島田 浩二（翻訳） (Translator)"])),
+            [person("島田 浩二", Some("訳"))]
+        );
+    }
+
+    #[test]
+    fn takes_one_role_off_a_name() {
+        // What is left may itself end in a role word, which belongs to the name.
+        for written in ["佐々木 文(著)", "佐々木 文 著"] {
+            assert_eq!(people(&list(&[written])), [person("佐々木 文", None)]);
+        }
+    }
+
+    #[test]
+    fn a_given_name_spelled_like_a_role_stays_in_the_name() {
+        assert_eq!(
+            people(&list(&["水原 文", "石橋 絵(イラスト)", "林 文 訳"])),
+            [
+                person("水原 文", None),
+                person("石橋 絵", Some("イラスト")),
+                person("林 文", Some("訳"))
+            ]
+        );
+        assert_eq!(
+            people(&list(&[
+                "谷川俊太郎 文",
+                "林 明子 絵",
+                "tupera tupera 絵",
+                "ゆう 文"
+            ])),
+            [
+                person("谷川俊太郎", Some("文")),
+                person("林 明子", Some("絵")),
+                person("tupera tupera", Some("絵")),
+                person("ゆう", Some("文"))
+            ]
         );
     }
 

@@ -28,20 +28,62 @@ fn displayed(form: &str) -> String {
 fn writes_catalogue_names_in_display_order() {
     for (form, name) in [
         ("Boswell, Dustin", "Dustin Boswell"),
-        ("Richards, Mark (W. Mark)", "Mark Richards"),
         ("Martin, Robert C", "Robert C Martin"),
-        ("Polanyi, Michael, 1891-1976", "Michael Polanyi"),
         ("King, Martin Luther, Jr.", "Martin Luther King Jr."),
         ("Smith, John, 3rd", "John Smith 3rd"),
-        ("Smith, John, ?", "John Smith ?"),
         ("Google, Inc.", "Google Inc."),
         ("マーチン, ロバート・C.", "ロバート・C・マーチン"),
         ("角, 征典", "角 征典"),
-        ("藤本, ひとみ, 1951-", "藤本 ひとみ"),
         ("ポランニー, マイケル, 1891-1976", "マイケル・ポランニー"),
         ("山田, Taro", "山田 Taro"),
         ("スミス, 太郎", "スミス 太郎"),
         ("岩波書店辞典編集部", "岩波書店辞典編集部"),
+        ("1101", "1101"),
+    ] {
+        assert_eq!(displayed(form), name);
+    }
+}
+
+#[test]
+fn what_tells_namesakes_apart_is_not_part_of_a_catalogue_name() {
+    for (form, name) in [
+        ("藤本, ひとみ, 1951-", "藤本 ひとみ"),
+        ("小林, 一期", "小林 一期"),
+        ("Polanyi, Michael, 1891-1976", "Michael Polanyi"),
+        ("孔子, 552-479B. C", "孔子"),
+        (
+            "Cicero, Marcus Tullius, 106-43B. C",
+            "Marcus Tullius Cicero",
+        ),
+        (
+            "Seneca, Lucius Annaeus, 4B.C.?-65 A.D",
+            "Lucius Annaeus Seneca",
+        ),
+        (
+            "Seneca, Lucius Annaeus, ca. 4 B.C.-65 A.D.",
+            "Lucius Annaeus Seneca",
+        ),
+        (
+            "O'Connor, William Frederick Travers, Sir, b. 1870",
+            "William Frederick Travers O'Connor",
+        ),
+        ("清少納言, 平安時代", "清少納言"),
+        ("紫式部, 平安中期", "紫式部"),
+        ("佐々木, 賢二, 医師", "佐々木 賢二"),
+        ("武田, 友紀 1983-", "武田 友紀"),
+        ("立川, 談志 5世, 1936-2011", "立川 談志"),
+        ("Keiko, 1963- 占星術師", "Keiko"),
+        ("ゆう, pub. 2022", "ゆう"),
+        ("藤村, 作（１８７５－１９５３）", "藤村 作"),
+        ("范, 阮攸 (或1787)", "范 阮攸"),
+        ("古今亭, 志ん生 (5代目)", "古今亭 志ん生"),
+        ("Richards, Mark (W. Mark)", "Mark Richards"),
+        ("石山寺 (大津市)", "石山寺"),
+        ("源氏物語を読む会 (2004年)", "源氏物語を読む会"),
+        (
+            "賀茂御祖神社(下鴨神社)京都学問所",
+            "賀茂御祖神社(下鴨神社)京都学問所",
+        ),
     ] {
         assert_eq!(displayed(form), name);
     }

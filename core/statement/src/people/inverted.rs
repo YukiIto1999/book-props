@@ -28,31 +28,54 @@ fn turned(first: &str, second: &str) -> String {
     format!("{second}{mark}{first}")
 }
 
-/// Whether a part of a catalogue heading is the years the person lived in, as `1951-`.
-fn is_life_dates(part: &str) -> bool {
+/// The words that end the time a person lived in, when a heading knows no year.
+const AGES: [&str; 7] = ["時代", "前期", "中期", "後期", "初期", "末期", "頃"];
+
+/// Whether a part of a catalogue heading tells when the person lived, as `1951-`, `552-479B. C`,
+/// `pub. 1888` or `平安中期`.
+fn is_lifetime(part: &str) -> bool {
     part.contains(|character: char| character.is_ascii_digit())
-        && part
-            .chars()
-            .all(|character| character.is_ascii_digit() || matches!(character, '-' | '?' | ' '))
+        || AGES.iter().any(|age| part.ends_with(age))
+}
+
+/// The given name in the part of a catalogue heading behind the family name: none when that part
+/// tells when the person lived. The comma before the years may be missing, as in
+/// `武田, 友紀 1983-`.
+fn given_name(part: &str) -> Option<&str> {
+    let Some(year) = part.find(|character: char| character.is_ascii_digit()) else {
+        return (!is_lifetime(part)).then_some(part);
+    };
+    let (name, _) = part[..year].rsplit_once(' ')?;
+    // The abbreviations before a year, as in `pub. 1888`, name nobody.
+    (!name.starts_with(|character: char| character.is_ascii_lowercase())).then_some(name)
+}
+
+/// A part of a catalogue heading without the remark in brackets behind it: a place, a year or the
+/// fuller form of the name, as in `石山寺 (大津市)` or `Mark (W. Mark)`.
+fn unremarked(part: &str) -> &str {
+    part.strip_suffix(')')
+        .and_then(|part| part.rsplit_once('('))
+        .map(|(name, _)| name.trim_end())
+        .filter(|name| !name.is_empty())
+        .unwrap_or(part)
+}
+
+/// Whether the letters of a name are those of a foreign one, which has the given name first.
+fn foreign(family: &str, given: &str) -> bool {
+    transcribed(family, given) || !family.chars().chain(given.chars()).any(is_japanese)
 }
 
 /// The name of a catalogue heading, as `Family, Given (fuller form), 1951-` of the National Diet
-/// Library. The catalogue turns foreign names around, which a book prints with the given name
-/// first.
+/// Library, without what tells the person from others of the name: years, a title or a place. The
+/// catalogue turns foreign names around, which a book prints with the given name first.
 pub(super) fn from_catalogue(heading: &str) -> String {
     let (suffixes, parts) = parted(heading);
-    let mut parts = parts.into_iter().filter(|part| !is_life_dates(part));
+    let mut parts = parts.into_iter().map(unremarked);
     let family = parts.next().unwrap_or_default();
-    let Some(given) = parts.next() else {
-        return closed(family.to_owned(), suffixes);
-    };
-    let given = given.split_once(" (").map_or(given, |(name, _)| name);
-    let name = if transcribed(family, given) {
-        turned(family, given)
-    } else if family.chars().chain(given.chars()).any(is_japanese) {
-        format!("{family} {given}")
-    } else {
-        parts.fold(turned(family, given), |name, part| format!("{name} {part}"))
+    let name = match parts.next().and_then(given_name) {
+        Some(given) if foreign(family, given) => turned(family, given),
+        Some(given) => format!("{family} {given}"),
+        None => family.to_owned(),
     };
     closed(name, suffixes)
 }

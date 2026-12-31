@@ -30,6 +30,7 @@ fn splits_roles_off_author_names() {
         ("山田太郎ほか 解説", "山田太郎", Some("解説")),
         ("角征典訳", "角征典", Some("訳")),
         ("山田訳", "山田", Some("訳")),
+        ("青山しおり・編", "青山しおり", Some("編")),
         // The longest word is the role, and more may follow it.
         ("山田太郎共編", "山田太郎", Some("編")),
         ("山田太郎総監修", "山田太郎", Some("総合監修")),

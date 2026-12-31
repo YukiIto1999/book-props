@@ -34,8 +34,8 @@ impl<'a> Credit<'a> {
         }
     }
 
-    /// A name with its roles written `beside` it. Only ones a mark sets apart are split off the end
-    /// of such a name: any other word there belongs to it, as in `佐々木 文`.
+    /// A name with its roles written `beside` it. Only the ones that [`marked`] tells from the name
+    /// are split off its end.
     pub(super) fn labelled(text: &'a str, beside: &Roles) -> Self {
         let (name, mut roles) = marked(uncovered(without_others(text)));
         roles.join(beside);
@@ -110,10 +110,18 @@ fn unbracketed<'a>(name: &'a str, last: &Roles) -> (&'a str, Roles) {
     (name, roles)
 }
 
-/// Splits the roles a mark sets apart off the end of a name, as in `鎌田定雄/著`. Any other word
-/// belongs to the name, as in `佐々木 文`.
+/// Splits the roles off the end of a name that is not expected to carry any, as in `鎌田定雄/著` or
+/// `村上春樹訳`. Any other word belongs to the name, as in `佐々木 文`.
 pub(super) fn marked(text: &str) -> (&str, Roles) {
-    closing(text, bracketed).unwrap_or((text, Roles::default()))
+    closing(text, unmistakable).unwrap_or((text, Roles::default()))
+}
+
+/// Splits off the roles that cannot end a name: those in brackets, and a word such as `訳` behind
+/// more than a family name. Behind one alone it may be the given name, as in `亀井編` or the heading
+/// `亀井, 編`.
+fn unmistakable(text: &str) -> Option<(&str, Roles)> {
+    bracketed(text)
+        .or_else(|| joined(text).filter(|(name, _)| !is_brief(name) && !name.ends_with(',')))
 }
 
 /// Whether `word` completes the family name written before it, as in `水原 文`. A role word that is
@@ -138,7 +146,8 @@ fn spaced(text: &str) -> Option<(&str, Roles)> {
 }
 
 /// Splits a role word written straight after a name, as in `角征典訳` or `Robert C. Martin著`, and
-/// the ones listed behind it, as in `斎藤孝訳・責任編集`.
+/// the ones listed behind it, as in `斎藤孝訳・責任編集`. A `・` before the first of them parts it from
+/// the name, as in `青山しおり・編`.
 fn joined(text: &str) -> Option<(&str, Roles)> {
     if let Some((first, last)) = text.rsplit_once('・')
         && let Some(last) = role_of(last)
@@ -149,7 +158,7 @@ fn joined(text: &str) -> Option<(&str, Roles)> {
     }
     let text = text.trim_end_matches(']');
     let word = joined_word(text)?;
-    let name = text[..text.len() - word.len()].trim_end_matches('[');
+    let name = text[..text.len() - word.len()].trim_end_matches(['[', '・', ' ']);
     name.chars().nth(1)?;
     Some((name, role_of(word)?))
 }

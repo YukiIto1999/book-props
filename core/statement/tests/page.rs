@@ -31,7 +31,7 @@ const NAMES: [&str; 12] = [
     "Simon & Schuster",
     "F.E.A.R.",
     "角訳",
-    "角征典訳",
+    "亀井編",
     "佐々木 文",
     "谷川俊太郎 文",
     "翔企画",
@@ -60,6 +60,29 @@ fn a_role_set_apart_from_a_name_leaves_the_name_whole() {
                 "{name} + {words}"
             );
         }
+    }
+}
+
+#[test]
+fn a_role_left_at_the_end_of_a_name_joins_the_ones_beside_it() {
+    for (name, words, entry) in [
+        ("村上春樹訳", "著", "村上春樹 (訳)"),
+        ("角征典 訳", "監修", "角征典 (訳・監修)"),
+        ("青山しおり・編", "編", "青山しおり (編)"),
+        ("講談社 編", "著", "講談社 (編)"),
+        ("斎藤孝訳・責任編集", "著", "斎藤孝 (訳・責任編集)"),
+        ("Robert C. Martin著", "翻訳", "Robert C. Martin (訳)"),
+        (
+            "山田太郎編、鈴木一郎訳",
+            "著",
+            "山田太郎 (編); 鈴木一郎 (訳)",
+        ),
+    ] {
+        assert_eq!(
+            authors(&[(name, words)]).join("; "),
+            entry,
+            "{name} + {words}"
+        );
     }
 }
 

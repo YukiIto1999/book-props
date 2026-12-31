@@ -1,10 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { asProduct } from "@book-props/vault-contract";
 import { amazonBook, amazonEdition } from "../../../libs/book-products/amazon-book.ts";
 import { Codes } from "../../../libs/book-products/codes.ts";
-import { titleStatement, withoutImprint } from "../../../libs/book-products/page-text.ts";
+import {
+  readProduct,
+  titleStatement,
+  withoutImprint,
+} from "../../../libs/book-products/page-text.ts";
 import { rakutenBook } from "../../../libs/book-products/rakuten.ts";
-import { readStatement } from "./statement-reader.mjs";
+import { pageReading } from "../src/adapters/wire.ts";
+import { reader, readStatement } from "./statement-reader.mjs";
 
 const titleEvidence = (...page) => readStatement(titleStatement(...page));
 
@@ -52,6 +58,26 @@ void test("a reissued omnibus states its edition, which a different stated editi
   for (const title of ["設計入門 新装合本版", "設計入門（新装合本版）"]) {
     assert.deepEqual(titleEvidence(title), { title: "設計入門", label: "新装合本版" });
     assert.equal(titleEvidence(title, "新装版"), undefined);
+  }
+});
+
+void test("a book of more people than a product may name is still a book, by the first of them", () => {
+  const people = Array.from({ length: 300 }, (_, index) => `寄稿者${index}`);
+  const credited = people.map((name) => ({ name, role: "著" }));
+  for (const credits of [
+    [{ name: "", role: "編" }, ...credited],
+    // A store may write everyone in one line, or a text that is no name.
+    [{ name: people.join("、") }],
+    [{ name: "執筆者紹介".repeat(200) }, ...credited],
+  ]) {
+    const heading = titleStatement("記念論集 第2版");
+    const reading = pageReading.parse({ heading, credits, isbns: [] });
+    assert.deepEqual(asProduct(readProduct(reading, reader)), {
+      title: "記念論集",
+      label: "第2版",
+      authors: people.slice(0, 24),
+      isbns: [],
+    });
   }
 });
 

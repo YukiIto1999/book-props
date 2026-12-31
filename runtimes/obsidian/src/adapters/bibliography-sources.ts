@@ -3,7 +3,7 @@ import { get } from "node:https";
 import { pipeline, type Readable, type Transform } from "node:stream";
 import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
 import { extractProduct, productAddress, readProduct } from "@book-props/book-products";
-import { product, type Product } from "@book-props/vault-contract";
+import { asProduct, type Product } from "@book-props/vault-contract";
 import type { BibliographyLookup } from "../catalog/ports.ts";
 import type { CatalogCore, CatalogueRecord } from "../core/catalog-core.ts";
 import { optionalField } from "../shared/optional-field.ts";
@@ -181,7 +181,7 @@ function publishedOn(issued: string | undefined): string | undefined {
 /** 国立国会図書館サーチの書誌を、保存する表記の登録画面の候補にする。 */
 function candidate(rules: SourceRules, item: NdlItem): FoundProduct[] {
   const described = rules.describeRecord(JSON.stringify(item.record));
-  const parsed = product.safeParse({
+  const book = asProduct({
     title: described.title,
     authors: described.authors,
     isbns: item.isbns,
@@ -189,10 +189,10 @@ function candidate(rules: SourceRules, item: NdlItem): FoundProduct[] {
     ...optionalField("publisher", described.publisher),
     ...optionalField("publishedOn", publishedOn(item.issued)),
   });
-  if (!parsed.success || !parsed.data.title) return [];
+  if (!book?.title) return [];
   return [
     {
-      ...parsed.data,
+      ...book,
       ...optionalField("volume", described.volume),
       ...optionalField("partTitle", described.partTitle),
       ...optionalField("series", described.series),
@@ -229,8 +229,8 @@ async function lookupProduct(
   if (!address) return undefined;
   const html = await publicText(address, "text/html", signal, "interactive");
   const reading = extractProduct(new DOMParser().parseFromString(html, "text/html"), address.href);
-  const parsed = product.safeParse(reading && readProduct(reading, rules));
-  return parsed.success ? parsed.data : undefined;
+  const book = reading && readProduct(reading, rules);
+  return book && asProduct(book);
 }
 
 /**

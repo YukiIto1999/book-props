@@ -29,10 +29,13 @@ const workReference = z.discriminatedUnion("kind", [
 ]);
 const workIsbn = z.string().regex(/^\d{9}[\dX]$/);
 
+// The first ones still tell a book of more authors apart.
+const authorLimit = 24;
+
 // An absent field has no key, so the inferred type matches the extension's and the plugin's own records.
 export const product = z.strictObject({
   title: text.exactOptional(),
-  authors: z.array(text).max(24).exactOptional(),
+  authors: z.array(text).max(authorLimit).exactOptional(),
   isbns: z.array(z.string().min(1).max(40)).max(12).exactOptional(),
   identifiers: z.array(editionIdentifier).max(24).exactOptional(),
   workReferences: z.array(workReference).min(1).max(16).exactOptional(),
@@ -42,6 +45,20 @@ export const product = z.strictObject({
   publishedOn: text.exactOptional(),
   cover: pageText.exactOptional(),
 });
+export type Product = z.output<typeof product>;
+
+/**
+ * A book as a product, naming only the authors a product has room for: the first ones, past any text too
+ * long for a name. None when another of its fields does not fit.
+ */
+export function asProduct(
+  book: Readonly<{ authors: readonly string[]; [field: string]: unknown }>,
+): Product | undefined {
+  const authors = book.authors.filter((author) => text.safeParse(author).success);
+  const parsed = product.safeParse({ ...book, authors: authors.slice(0, authorLimit) });
+  return parsed.success ? parsed.data : undefined;
+}
+
 const purchaseKey = z.strictObject({
   clientId: id,
   requestId: id,
@@ -252,7 +269,6 @@ export const response = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("unauthorized") }),
   z.strictObject({ kind: z.literal("invalidRequest") }),
 ]);
-export type Product = z.output<typeof product>;
 export type Response = z.output<typeof response>;
 export type Request = z.output<typeof request>;
 /** The book operations a paired extension may ask for: every request but pairing and the status probe. */

@@ -101,6 +101,22 @@ void test("検索候補は書名に含まれる巻次と部編名を重ねず、
   assert.equal(candidate.partTitle, "応用編");
 });
 
+void test("著者が登録できる人数より多い書誌も、先頭の24人で登録画面の候補になる", async (t) => {
+  const ndl = slowNdl(t);
+  const found = bibliographySources(core).search("isbn", isbn, new AbortController().signal);
+  await settle();
+  const people = Array.from({ length: 30 }, (_, index) => `寄稿者${index}`);
+  const creators = people.map((name) => `<dc:creator>${name}</dc:creator>`).join("");
+  const xml = answer.toString().replace(/<dc:creator>.*<\/dc:creator>/s, creators);
+  ndl.asked[0].respond(200, Buffer.from(xml));
+  const outcome = await found;
+  assert.equal(outcome.kind, "found");
+  assert.deepEqual(
+    outcome.candidates.map(({ authors }) => authors),
+    [people.slice(0, 24)],
+  );
+});
+
 void test("待っている検索は、画面を閉じると答えを待たずにやめる", async (t) => {
   const ndl = slowNdl(t);
   const closing = new AbortController();

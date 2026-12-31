@@ -1,5 +1,5 @@
 import { readProduct } from "@book-props/book-products";
-import { product, type Product } from "@book-props/vault-contract";
+import { asProduct, type Product } from "@book-props/vault-contract";
 import initialize, {
   pageAuthors,
   pageEdition,
@@ -19,6 +19,6 @@ export async function readPage(value: unknown): Promise<Product | undefined> {
   await (wasm ??= initialize({
     module_or_path: chrome.runtime.getURL("book_props_statement_bg.wasm"),
   }));
-  const parsed = product.safeParse(readProduct(reading.data, { pageEdition, pageAuthors }));
-  return parsed.success ? parsed.data : undefined;
+  const book = readProduct(reading.data, { pageEdition, pageAuthors });
+  return book && asProduct(book);
 }

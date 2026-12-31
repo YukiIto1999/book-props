@@ -33,7 +33,7 @@ const known =
  * The roles the Vault knows in a phrase such as `原作・脚本`, `絵と文`, `監修、翻訳` or `編集代表`,
  * when it knows any.
  */
-function knownRoles(phrase: string): string | undefined {
+export function knownRoles(phrase: string): string | undefined {
   const roles = phrase
     .split(/\s*(?:[・／/、,，と]|及び)\s*/u)
     .flatMap((word) => vaultRole(word.replace(/^ほか|代表$/gu, "")).split("・"))
@@ -48,4 +48,26 @@ function knownRoles(phrase: string): string | undefined {
 export function credited(name: string, phrase: string): string {
   const roles = knownRoles(phrase);
   return roles ? `${name}(${roles})` : name;
+}
+
+// What stays behind the whole name, wherever the store writes it.
+const suffix = /^(?:[JS]r\.?|I{2,3}|IV|\d|Inc\.?|Ltd\.?|LLC)$/u;
+
+/**
+ * A name a store turns around, such as `Thomas,David`, `マーチン，ロバート・Ｃ．` or `雅章, 村上`, in the
+ * order and with the marks a book prints: `David Thomas`, `ロバート・Ｃ・マーチン` and `村上 雅章`.
+ */
+export function displayName(name: string): string {
+  const [first = "", ...rest] = name.split(/\s*[,，]\s*/u);
+  const ends = rest.filter((part) => suffix.test(part.normalize("NFKC")));
+  const [second, ...more] = rest.filter((part) => !ends.includes(part));
+  if (!first || !second || more.length) return name;
+  const katakana = /^[\p{Script=Katakana}ー・＝=A-ZＡ-Ｚ.．]+$/u;
+  let turned = `${second} ${first}`;
+  if (katakana.test(first) && katakana.test(second) && /\p{Script=Katakana}/u.test(first)) {
+    // `J.K.ローリング` needs no mark after its initials, and `ロバート・Ｃ・マーチン` no dot.
+    const given = second.replace(/(?<=・\p{L})[.．]$/u, "");
+    turned = /[.．]$/u.test(given) ? given + first : `${given}・${first}`;
+  }
+  return [turned, ...ends].join(" ");
 }

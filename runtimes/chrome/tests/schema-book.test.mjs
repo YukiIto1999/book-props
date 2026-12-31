@@ -3,7 +3,7 @@ import test from "node:test";
 import { bookoff } from "../../../libs/book-products/bookoff.ts";
 import { mainBook } from "../../../libs/book-products/schema-book.ts";
 import { productOf } from "../../../libs/book-products/store.ts";
-import { valuebooks } from "../../../libs/book-products/valuebooks.ts";
+import { valuebooks, valuebooksCredits } from "../../../libs/book-products/valuebooks.ts";
 
 const page = "https://shopping.bookoff.co.jp/used/123?source=list";
 const other = { "@type": "Book", name: "関連本", url: "/used/456" };
@@ -81,4 +81,31 @@ void test("an inline main book and BOOKOFF's unlinked workExample each stand on 
   assert.deepEqual(select(page, [{ "@type": "WebPage", mainEntity: book }, other]), book);
   assert.deepEqual(select(page, [product]), product);
   assert.deepEqual(select(page, [book]), book);
+});
+
+void test("バリューブックス's one text for all of a book's people names each with the role", () => {
+  for (const [text, credits] of [
+    ["マイク・ジュリアン 著,松浦隼人 訳", ["マイク・ジュリアン(著)", "松浦隼人(訳)"]],
+    ["中川李枝子 さく,山脇百合子（絵本作家） え", ["中川李枝子(作)", "山脇百合子(絵)"]],
+    ["アルノー・ロレ 〔著〕,クイープ 訳／監修", ["アルノー・ロレ(著)", "クイープ(訳・監修)"]],
+    ["ジーン・ウェブスター，岩本 正恵（翻訳）", ["ジーン・ウェブスター", "岩本 正恵（翻訳）"]],
+    // A word that is no role is a part of the name.
+    ["茨木のり子,CANACANA family", ["茨木のり子", "CANACANA family"]],
+    // Only the Vault can tell the given name of 水原 文 from a role.
+    ["水原 文", ["水原 文"]],
+    ["谷川俊太郎 文,和田誠 絵", ["谷川俊太郎 文", "和田誠 絵"]],
+    ["著:山田太郎, 翻訳:島田浩二", ["山田太郎(著)", "島田浩二(翻訳)"]],
+    ["著:山田太郎,協力者:佐藤一郎", ["山田太郎(著)", "佐藤一郎(協力者)"]],
+    [
+      "著:レイチェル カーソン,原著:Carson,Rachel,翻訳:簗一, 青樹",
+      ["レイチェル カーソン(著)", "Rachel Carson(原著)", "青樹 簗一(翻訳)"],
+    ],
+    [
+      "著:マーチン,Jr.,ビル,イラスト:カール,エリック,原著:O’Reilly,Charles A.,3",
+      ["ビル・マーチン Jr.(著)", "エリック・カール(イラスト)", "Charles A. O’Reilly 3(原著)"],
+    ],
+    ["Unknown:喜一郎, 長谷川,出演:七海ひろき", ["長谷川 喜一郎", "七海ひろき"]],
+  ]) {
+    assert.deepEqual(valuebooksCredits(text), credits);
+  }
 });

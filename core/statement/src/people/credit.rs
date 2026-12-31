@@ -112,13 +112,13 @@ fn unbracketed<'a>(name: &'a str, last: &Roles) -> (&'a str, Roles) {
 
 /// Splits the roles a mark sets apart off the end of a name, as in `鎌田定雄/著`. Any other word
 /// belongs to the name, as in `佐々木 文`.
-fn marked(text: &str) -> (&str, Roles) {
+pub(super) fn marked(text: &str) -> (&str, Roles) {
     closing(text, bracketed).unwrap_or((text, Roles::default()))
 }
 
 /// Whether `word` completes the family name written before it, as in `水原 文`. A role word that is
 /// also a given name follows the full name, as in `谷川俊太郎 文`.
-fn completes(name: &str, word: &str) -> bool {
+pub(super) fn completes(name: &str, word: &str) -> bool {
     is_brief(name) && is_given_name(word)
 }
 

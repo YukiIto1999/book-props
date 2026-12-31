@@ -137,6 +137,34 @@ fn a_name_in_katakana_keeps_the_order_the_book_prints() {
 }
 
 #[test]
+fn reads_the_marks_of_other_catalogues() {
+    for (form, name, role) in [
+        ("大和／和紀", "大和 和紀", None),
+        ("山口‖仲美", "山口 仲美", None),
+        ("幸田/文", "幸田 文", None),
+        ("AC/DC", "AC/DC", None),
+        ("[デイリー", "デイリー", None),
+        ("鎌田定雄/著", "鎌田定雄", None),
+        ("西谷, 元夫/編", "西谷 元夫", Some("編")),
+        ("京都女子大学図書館／[編]", "京都女子大学図書館", Some("編")),
+    ] {
+        assert_eq!(
+            record_people(&list(&[form]), None),
+            [person(name, role)],
+            "{form}"
+        );
+    }
+    for (statement, name, role) in [
+        ("紀野恵∥文", "紀野恵", Some("文")),
+        ("[紫式部原著]", "紫式部", Some("原著")),
+        ("日本放送協会編集", "日本放送協会", Some("編")),
+        ("斎藤孝訳・責任編集", "斎藤孝", Some("訳・責任編集")),
+    ] {
+        assert_eq!(stated(statement), [person(name, role)], "{statement}");
+    }
+}
+
+#[test]
 fn reads_roles_from_a_responsibility_statement() {
     assert_eq!(
         stated("Mark Richards, Neal Ford 著,島田浩二 訳"),
@@ -237,6 +265,15 @@ fn a_name_the_catalogue_supplies_loses_its_brackets() {
             person("藤嶌果歩", None),
             person("菊地泰久", None),
             person("角征典", Some("訳"))
+        ]
+    );
+    // The brackets may enclose a part of a name, or several names.
+    assert_eq!(
+        stated("[夏目]漱石 著,[山田太郎, 鈴木次郎] 絵"),
+        [
+            person("夏目漱石", None),
+            person("山田太郎", Some("絵")),
+            person("鈴木次郎", Some("絵"))
         ]
     );
 }

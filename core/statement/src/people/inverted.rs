@@ -73,10 +73,10 @@ fn foreign(family: &str, given: &str) -> bool {
 }
 
 /// The name of a catalogue heading, as `Family, Given (fuller form), 1951-` of the National Diet
-/// Library, without what tells the person from others of the name: years, a title or a place. The
-/// catalogue turns foreign names around, which its letters do not always tell, as in
-/// `クリスティ, アガサ` beside `フクイ, サチヨ`; the order in which the book prints the name decides,
-/// where `printed` knows it.
+/// Library, without what tells the person from others of the name: years, a title or a place.
+/// Other catalogues also part a Japanese name with a slash, as in `大和/和紀`. A catalogue turns
+/// foreign names around, which its letters do not always tell, as in `クリスティ, アガサ` beside
+/// `フクイ, サチヨ`; the order in which the book prints the name decides, where `printed` knows it.
 pub(super) fn from_catalogue(heading: &str, printed: impl Fn(&str) -> bool) -> String {
     let (suffixes, parts) = parted(heading);
     let mut parts = parts.into_iter().map(unremarked);
@@ -91,6 +91,7 @@ pub(super) fn from_catalogue(heading: &str, printed: impl Fn(&str) -> bool) -> S
                 kept
             }
         }
+        None if family.chars().all(|c| c == '/' || is_japanese(c)) => family.replace('/', " "),
         None => family.to_owned(),
     };
     closed(name, suffixes)

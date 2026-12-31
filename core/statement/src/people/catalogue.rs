@@ -1,7 +1,8 @@
 //! The people a record of the National Diet Library's search names: its catalogue headings, and the
-//! roles its responsibility statement gives them.
+//! roles its responsibility statement gives them. The search also passes on the records of other
+//! catalogues, which write some marks otherwise.
 
-use super::credit::{Credit, bracketed, share_roles};
+use super::credit::{Credit, bracketed, completes, marked, share_roles};
 use super::inverted::from_catalogue;
 use super::listing::{listed, without_others};
 use super::roles::{Roles, is_brief, role_of};
@@ -34,19 +35,24 @@ fn stated(entry: &str) -> Credit<'_> {
     }
 }
 
-/// The name without the brackets that mark it as the catalogue's own finding, not stated in the
-/// book, as in `[田形千紘] [撮影]`.
-fn supplied(name: &str) -> &str {
-    name.strip_prefix('[')
-        .and_then(|name| name.strip_suffix(']'))
-        .unwrap_or(name)
+/// The name without the brackets that mark what the catalogue found out itself, not stated in the
+/// book, as in `[田形千紘] [撮影]` or `[夏目]漱石`. They may enclose several names, or one and its
+/// role, as in `[紫式部原著]`, so the name need not have both.
+fn unmarked(name: &str) -> String {
+    name.replace(['[', ']'], "")
+}
+
+/// A field of a record in the stored spelling, with one mark for the slashes catalogues write, as
+/// in `山口‖仲美` or `紀野恵∥文`.
+fn field(text: &str) -> String {
+    tidy(text).replace(['‖', '∥'], "/")
 }
 
 /// The people a responsibility statement names with their roles, such as
 /// `Mark Richards, Neal Ford 著,島田浩二 訳`. A name without a role takes the role written after
 /// the names it is listed with, even when the entry that carries the role names nobody.
 fn statement_people(statement: &str) -> Vec<Known> {
-    let statement = tidy(statement);
+    let statement = field(statement);
     let mut credits: Vec<Credit<'_>> = statement
         .split([',', ';'])
         .flat_map(listed)
@@ -56,10 +62,19 @@ fn statement_people(statement: &str) -> Vec<Known> {
     share_roles(&mut credits);
     let mut result = Vec::with_capacity(credits.len());
     for credit in credits {
-        let name = supplied(credit.name);
-        add(&mut result, name, &credit.roles().unwrap_or_default());
+        let name = unmarked(credit.name);
+        add(&mut result, &name, &credit.roles().unwrap_or_default());
     }
     result
+}
+
+/// Splits the roles other catalogues write behind a heading off it, as in `鎌田定雄/著`. A slash may
+/// also part the names of one person, as in `幸田/文`.
+fn headed(heading: &str) -> (&str, Roles) {
+    match heading.split_once('/') {
+        Some((family, given)) if completes(family, given) => (heading, Roles::default()),
+        _ => marked(heading),
+    }
 }
 
 /// The authors of a record: the names of its headings in display order, each with the role the
@@ -71,11 +86,13 @@ pub fn record_people(creators: &[String], statement: Option<&str>) -> Vec<Person
     let mut stated = statement.map(statement_people).unwrap_or_default();
     let mut people: Vec<Known> = Vec::with_capacity(creators.len());
     for creator in creators {
-        let name = from_catalogue(&tidy(creator), |name| {
+        let heading = field(creator);
+        let (name, roles) = headed(&heading);
+        let name = from_catalogue(&unmarked(name), |name| {
             let key = name_key(name);
             stated.iter().any(|named| named.key == key)
         });
-        add(&mut people, &name, &Roles::default());
+        add(&mut people, &name, &roles);
     }
     let mut headings = Vec::new();
     for heading in &mut people {

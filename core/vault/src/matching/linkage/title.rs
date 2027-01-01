@@ -20,6 +20,7 @@ const ALIKE: f64 = 0.75;
 /// heading a series shares.
 const CUT: usize = 16;
 /// A word or number the other title must state to name the same book.
+#[derive(PartialEq)]
 enum Need {
     /// A volume number, which must stand as a word of its own: `1Q84` is not volume 1.
     Word(String),

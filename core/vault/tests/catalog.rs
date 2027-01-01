@@ -6354,6 +6354,26 @@ fn a_kanji_volume_glued_to_the_end_of_the_recorded_title_is_not_read_twice() {
     }
 }
 
+/// A title can hold more numbers than its volume, and words that end like one.
+#[test]
+fn a_page_names_the_book_stored_under_the_same_title() {
+    for title in [
+        "鉄道の史料 第21巻 (統計の資料 昭和8年 第1編)",
+        "黒田花子集 第7巻 (黒い潮 第1篇)",
+        "星の図鑑 : 暮らしを支える実験50 v.3 (食事・睡眠・おしゃれ)",
+        "かつての部下 = I was the leader,and my wife,who said,\"I will never leave,\"was a friend.",
+        "少女になったおじさん = I'm a pretty girl. Case file05",
+        "竜の騎士 = DRAGON no04",
+        "会計の教科書消費税法Ⅲ応用編【2024年度版】",
+        "星の少女「蘭」 4(闇からのささやき 後編)",
+        "機械009完結編 : conclusion GOD'S WAR. 2",
+    ] {
+        let page = json!({"title":title,"authors":["山田 太郎"]});
+        let books = json!([{"id":"b","title":title,"authors":["山田 太郎"]}]);
+        assert_eq!(verdict("inspect", page, books), "b", "{title}");
+    }
+}
+
 /// An earlier version stored a hyphen after katakana as the long vowel mark.
 #[test]
 fn a_book_stored_with_the_mark_for_its_hyphens_answers_every_page_as_the_hyphens_do() {

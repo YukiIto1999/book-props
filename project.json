@@ -5,7 +5,7 @@
   "projectType": "application",
   "targets": {
     "format": {
-      "command": "cargo fmt --all -- --check && oxfmt --check --ignore-path=.gitignore --ignore-path=.oxfmtignore .",
+      "command": "oxfmt --check --ignore-path=.gitignore --ignore-path=.oxfmtignore .",
       "inputs": [
         "{workspaceRoot}/**/*",
         "!{workspaceRoot}/docs/**/*",
@@ -14,10 +14,7 @@
         "!{workspaceRoot}/pnpm-workspace.yaml",
         "devenv",
         {
-          "runtime": "readlink -f $(command -v cargo rustfmt oxfmt)"
-        },
-        {
-          "runtime": "sh tools/scripts/cache-inputs.sh rustfmt"
+          "runtime": "readlink -f $(command -v oxfmt)"
         },
         {
           "runtime": "sh tools/scripts/cache-inputs.sh oxfmt"
@@ -25,22 +22,65 @@
       ],
       "cache": true
     },
-    "lint": {
-      "command": "cargo clippy --locked --workspace --all-targets -- -D warnings && oxlint --type-aware --deny-warnings && knip",
+    "format-rust": {
+      "command": "cargo fmt --all -- --check",
       "inputs": [
-        "{workspaceRoot}/**/*",
-        "!{workspaceRoot}/**/*.md",
         "rust",
-        "node",
         {
-          "runtime": "readlink -f $(command -v cargo-clippy clippy-driver oxlint)"
+          "runtime": "readlink -f $(command -v rustfmt)"
+        },
+        {
+          "runtime": "sh tools/scripts/cache-inputs.sh rustfmt"
         }
       ],
       "cache": true
     },
-    "types": {
-      "command": "tsc -p runtimes/obsidian && tsc -p runtimes/chrome && tsc -p contracts/book-vault && tsc -p libs/book-products",
-      "inputs": ["obsidian", "chrome", "node"],
+    "lint": {
+      "command": "oxlint --type-aware --deny-warnings",
+      "inputs": [
+        "{workspaceRoot}/**/*",
+        "!{workspaceRoot}/**/*.md",
+        "node",
+        {
+          "runtime": "readlink -f $(command -v oxlint)"
+        }
+      ],
+      "cache": true
+    },
+    "lint-rust": {
+      "command": "cargo clippy --locked --workspace --all-targets --keep-going -- -D warnings",
+      "inputs": [
+        "rust",
+        "{workspaceRoot}/clippy.toml",
+        {
+          "runtime": "readlink -f $(command -v cargo-clippy clippy-driver)"
+        }
+      ],
+      "cache": true
+    },
+    "lint-unused": {
+      "command": "knip",
+      "inputs": ["{workspaceRoot}/**/*", "!{workspaceRoot}/**/*.md", "node"],
+      "cache": true
+    },
+    "types-obsidian": {
+      "command": "tsc -p runtimes/obsidian",
+      "inputs": ["obsidian", "node"],
+      "cache": true
+    },
+    "types-chrome": {
+      "command": "tsc -p runtimes/chrome",
+      "inputs": ["chrome", "node"],
+      "cache": true
+    },
+    "types-book-vault": {
+      "command": "tsc -p contracts/book-vault",
+      "inputs": ["typescript", "node"],
+      "cache": true
+    },
+    "types-book-products": {
+      "command": "tsc -p libs/book-products",
+      "inputs": ["typescript", "node"],
       "cache": true
     },
     "obsidian-review": {
@@ -71,7 +111,7 @@
       "cache": true
     },
     "test-rust": {
-      "command": "cargo test --locked --workspace",
+      "command": "cargo test --locked --workspace --no-fail-fast",
       "inputs": ["rust", "locale"],
       "cache": true
     },
@@ -141,8 +181,14 @@
       "executor": "nx:noop",
       "dependsOn": [
         "format",
+        "format-rust",
         "lint",
-        "types",
+        "lint-rust",
+        "lint-unused",
+        "types-obsidian",
+        "types-chrome",
+        "types-book-vault",
+        "types-book-products",
         "obsidian-review",
         "architecture",
         "wasm-check",

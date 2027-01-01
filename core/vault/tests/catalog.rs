@@ -984,6 +984,22 @@ fn a_distant_sibling_is_not_a_reprint_and_a_series_is_not_one_of_its_parts() {
 }
 
 #[test]
+fn a_title_without_its_subtitle_reaches_another_printing_only_with_every_writer() {
+    let books = json!([{"id":"a","title":"氷河の研究 : 南極調査の記録","authors":["佐藤 花子","田中 一郎"],"wanted":false,
+        "editions":[{"id":"copy","owned":true,"isbns":[],
+            "details":{"publisher":"東社","publishedOn":"2010-04-12"}}]}]);
+    for (credited, expected) in [
+        (json!(["佐藤 花子", "田中 一郎"]), "otherEdition"),
+        (json!(["佐藤 花子"]), "unowned"),
+    ] {
+        let page = json!({"title":"氷河の研究","authors":credited,
+            "details":{"publisher":"東社","publishedOn":"2023-01-01"}});
+        let found = request("inspect", page, books.clone());
+        assert_eq!(found["ownership"], expected, "{credited} {found}");
+    }
+}
+
+#[test]
 fn an_edition_in_the_heading_belongs_only_to_a_single_unlabelled_copy() {
     let mut book = json!({"id":"a","title":"観測の手引き（第3版）","authors":["佐藤"],"wanted":false,
         "editions":[{"id":"copy","owned":true,"isbns":["9780306406157"]}]});
@@ -1201,6 +1217,156 @@ fn a_foreign_name_in_the_other_order_is_the_same_writer_but_a_japanese_one_is_an
             expected,
             "{author} / {other}"
         );
+    }
+}
+
+/// A book credited to `stored`, and a page of its title credited to `credited` with an ISBN the
+/// book does not have.
+fn renumbered(stored: &Value, credited: &Value) -> (Value, Value) {
+    (
+        json!([{"id":"book","title":"氷河の研究","authors":stored,"wanted":false,
+            "editions":[{"id":"copy","owned":true,"isbns":["9780306406157"],
+                "details":{"publisher":"北社","publishedOn":"2020-04-10"}}]}]),
+        json!({"title":"氷河の研究","authors":credited,"isbns":["9780262033848"]}),
+    )
+}
+
+#[test]
+fn a_new_isbn_names_the_book_however_a_source_writes_its_writers() {
+    for (one, other) in [
+        (json!(["J.K.Rowling"]), json!(["Rowling, J. K, 1965-"])),
+        (json!(["C・G・ユング"]), json!(["ユングC.G."])),
+        (
+            json!(["ポール・オースター(Paul Auster)"]),
+            json!(["ポール・オースター"]),
+        ),
+        (
+            json!(["鈴木 花子", "田中 一郎"]),
+            json!(["田中 一郎", "鈴木 花子"]),
+        ),
+        (json!(["大和和紀"]), json!(["大和", "和紀"])),
+        // Neither side counts a person whom one of them says only to have helped.
+        (
+            json!(["田中 一郎", "鈴木 花子"]),
+            json!(["田中 一郎", "鈴木 花子(監修)"]),
+        ),
+        (
+            json!(["田中 一郎"]),
+            json!(["田中 一郎", "協力：鈴木 花子"]),
+        ),
+    ] {
+        for (stored, credited) in [(&one, &other), (&other, &one)] {
+            let (books, page) = renumbered(stored, credited);
+            let found = request("inspect", page.clone(), books.clone());
+            assert_eq!(found["ownership"], "unknownEdition", "{found}");
+            let bought = request("purchase", page, books);
+            assert_eq!(bought["bookId"], "book", "{stored} {credited} {bought}");
+            assert_eq!(bought["decision"]["kind"], "chooseEdition", "{bought}");
+        }
+    }
+}
+
+#[test]
+fn a_writer_who_may_be_another_is_asked_about_before_a_write() {
+    for (stored, credited) in [
+        ("Martin Fowler", "マーティン・ファウラー"),
+        ("架空規格協会", "架空規格協会編集部"),
+        ("Anne Rose Martin", "Anne Martin"),
+        // Given names after one family name, and a name in two scripts, may be spelled otherwise.
+        ("松村 みか", "松村 美香"),
+        ("細川 知栄子", "細川 智栄子"),
+        ("夏目 漱石", "ナツメ・ソウセキ"),
+    ] {
+        let (mut books, mut page) = renumbered(&json!([stored]), &json!([credited]));
+        for action in ["inspect", "purchase"] {
+            let r = request(action, page.clone(), books.clone());
+            assert!(offered(&r), "{action} {stored} {credited} {r}");
+        }
+        // The same numbered edition shows the book, and still does not tell who wrote it.
+        page["label"] = json!("第2版");
+        books[0]["editions"][0]["label"] = json!("第2版");
+        let found = request("inspect", page.clone(), books.clone());
+        assert_eq!(found["bookId"], "book", "{stored} {credited} {found}");
+        let reasons = found["reasons"].as_array().expect("reasons");
+        assert!(reasons.contains(&json!("inferredBook")), "{found}");
+        let bought = request("purchase", page, books);
+        assert!(offered(&bought), "{stored} {credited} {bought}");
+    }
+}
+
+#[test]
+fn a_society_that_supervises_the_book_of_its_committee_is_not_taken_for_the_committee() {
+    let committee = json!(["架空医学会(監修)", "架空医学会指針委員会(編)"]);
+    for (credited, kind) in [
+        (committee.clone(), "chooseEdition"),
+        (
+            json!(["架空医学会", "架空医学会指針委員会"]),
+            "chooseEdition",
+        ),
+        (json!(["架空医学会指針委員会"]), "chooseEdition"),
+        (json!(["架空医学会"]), "chooseBook"),
+        // Another committee of the society is not the society itself.
+        (
+            json!([
+                "架空医学会(監修)",
+                "架空医学会指針委員会(編)",
+                "架空医学会腰痛部会(編)"
+            ]),
+            "chooseBook",
+        ),
+    ] {
+        for (one, other) in [(&committee, &credited), (&credited, &committee)] {
+            let (books, page) = renumbered(one, other);
+            let bought = request("purchase", page, books);
+            assert_eq!(bought["decision"]["kind"], kind, "{one} {other} {bought}");
+        }
+    }
+}
+
+#[test]
+fn a_person_who_may_be_the_supervisor_of_another_source_settles_no_book() {
+    for (one, other) in [
+        // The only name of one side is, or sounds like, that of the supervisor of the other.
+        (
+            json!(["山田 太郎", "佐藤 花子(監修)"]),
+            json!(["佐藤 花子"]),
+        ),
+        (
+            json!(["山田 太郎", "Smith, John(監修)"]),
+            json!(["ジョン・スミス"]),
+        ),
+        (
+            json!(["山田 太郎", "Smith, John(監修)"]),
+            json!(["山田 太郎", "ジョン・スミス"]),
+        ),
+    ] {
+        for (stored, credited) in [(&one, &other), (&other, &one)] {
+            let (books, page) = renumbered(stored, credited);
+            for action in ["inspect", "purchase"] {
+                let r = request(action, page.clone(), books.clone());
+                assert!(offered(&r), "{action} {stored} {credited} {r}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_page_of_the_title_of_a_book_by_others_is_another_book_with_or_without_an_isbn() {
+    for (stored, credited) in [
+        ("田中 花子", "鈴木 一郎"),
+        ("小林 幸子", "小林 重芳"),
+        ("夜光, 花", "花夜光"),
+        ("Martin, Anne Rose", "Anne Ruth Martin"),
+        ("Martin Fowler", "ロバート・グリーン"),
+    ] {
+        let (books, mut page) = renumbered(&json!([stored]), &json!([credited]));
+        for isbns in [json!(["9780262033848"]), json!([])] {
+            page["isbns"] = isbns;
+            for action in ["inspect", "purchase"] {
+                let r = request(action, page.clone(), books.clone());
+                assert_eq!(r["ownership"], "unowned", "{stored} {page} {r}");
+            }
+        }
     }
 }
 
@@ -2403,14 +2569,20 @@ fn a_publisher_credited_as_the_writer_does_not_contradict_the_people_who_wrote_t
     let books = json!([{"id":"a","title":"設計の作法","authors":["北社"],"wanted":false,
         "editions":[{"id":"copy","owned":true,"isbns":["9780306406157"],
             "details":{"publisher":"北社","publishedOn":"2020-04-10"}}]}]);
-    for (title, edition) in [("設計の作法", json!("copy")), ("設計の流儀", Value::Null)] {
-        let page = json!({"title":title,"authors":["山田 太郎","鈴木 花子"],
+    for (title, edition, renumbered) in [
+        ("設計の作法", json!("copy"), "undetermined"),
+        ("設計の流儀", Value::Null, "unowned"),
+    ] {
+        let mut page = json!({"title":title,"authors":["山田 太郎","鈴木 花子"],
             "details":{"publisher":"北社","publishedOn":"2020-04-10"}});
         assert_eq!(
-            request("inspect", page, books.clone())["editionId"],
+            request("inspect", page.clone(), books.clone())["editionId"],
             edition,
             "{title}"
         );
+        page["isbns"] = json!(["9780262033848"]);
+        let found = request("inspect", page, books.clone());
+        assert_eq!(found["ownership"], renumbered, "{title}: {found}");
     }
 }
 
@@ -2775,6 +2947,33 @@ fn only_a_different_position_in_the_same_series_separates_simultaneous_publicati
         let page = json!({"title":"文学選","authors":["著者"],"series":series,"details":details,"isbns":["9784296070992"]});
         assert_eq!(request("inspect", page, books.clone())["ownership"], status);
     }
+    // A new edition may take another number of the series, unless others wrote it too.
+    for (credited, status) in [
+        (json!(["著者"]), "unknownEdition"),
+        (json!([]), "unknownEdition"),
+        (json!(["著者", "共著者"]), "unowned"),
+    ] {
+        let page = json!({"title":"文学選","authors":credited,"label":"新装版",
+            "series":"北文庫 ; ハ15-4","details":details,"isbns":["9784296070992"]});
+        let found = request("inspect", page, books.clone());
+        assert_eq!(found["ownership"], status, "{credited} {found}");
+    }
+    // Only books that carry an ISBN and the same label are volumes of a set.
+    for (numbered, label, status) in [
+        (true, "新装版", "unowned"),
+        (true, "改訂版", "unknownEdition"),
+        (false, "新装版", "sameEdition"),
+    ] {
+        let mut stored = books.clone();
+        stored[0]["editions"][0]["label"] = json!(label);
+        if !numbered {
+            stored[0]["editions"][0]["isbns"] = json!([]);
+        }
+        let page = json!({"title":"文学選","authors":["著者"],"label":"新装版",
+            "series":"北文庫 ; ハ15-4","details":details,"isbns":["9784296070992"]});
+        let found = request("inspect", page, stored);
+        assert_eq!(found["ownership"], status, "{numbered} {label} {found}");
+    }
 }
 
 fn identifiers(values: &Value) -> Vec<EditionIdentifier> {
@@ -2891,6 +3090,12 @@ fn a_dated_creator_publication_needs_a_unique_unlabelled_edition() {
         request("inspect", page.clone(), books.clone())["editionId"],
         "base"
     );
+    for (published, edition) in [("2020-03-01", json!("base")), ("2019-03-01", Value::Null)] {
+        let mut dated = books.clone();
+        dated[0]["editions"][0]["details"]["publishedOn"] = json!(published);
+        let found = request("inspect", page.clone(), dated);
+        assert_eq!(found["editionId"], edition, "{published} {found}");
+    }
     assert_eq!(
         request("purchase", page.clone(), books.clone())["decision"]["kind"],
         "chooseEdition"
@@ -2909,6 +3114,68 @@ fn a_dated_creator_publication_needs_a_unique_unlabelled_edition() {
         request("inspect", page, books)["ownership"],
         "unknownEdition"
     );
+}
+
+#[test]
+fn a_book_without_writers_takes_a_new_number_only_from_a_page_that_credits_its_publisher() {
+    for (publisher, credited, kind) in [
+        ("創作会", "創作会", "chooseEdition"),
+        ("創作会（発売）", "創作会", "chooseEdition"),
+        ("創作会", "創作会(協力)", "chooseBook"),
+        ("創作会", "山田", "chooseBook"),
+    ] {
+        let books = json!([{"id":"work","title":"冒険の手引き","authors":[],"wanted":false,
+            "editions":[{"id":"base","owned":true,"isbns":["9780306406157"],
+                "details":{"publisher":publisher}}]}]);
+        let page = json!({"title":"冒険の手引き","authors":[credited],"isbns":["9780262033848"]});
+        let bought = request("purchase", page, books);
+        assert_eq!(
+            bought["decision"]["kind"], kind,
+            "{publisher} {credited} {bought}"
+        );
+    }
+}
+
+#[test]
+fn a_numbered_edition_nobody_is_credited_for_takes_a_product_with_a_number_of_its_own() {
+    let books = json!([{"id":"work","title":"冒険の手引き","authors":[],"wanted":false,
+        "editions":[{"id":"copy","owned":true,"isbns":["9780306406157"],"label":"第2版"}]}]);
+    for (isbns, identifiers, kind) in [
+        (json!(["9780262033848"]), json!([]), "update"),
+        (
+            json!([]),
+            json!([{"kind":"amazonAsin","value":"B0ABCDEF12"}]),
+            "update",
+        ),
+        (json!([]), json!([]), "insufficientEvidence"),
+    ] {
+        let page = json!({"title":"冒険の手引き","authors":[],"label":"第2版",
+            "isbns":isbns,"identifiers":identifiers});
+        let bought = request("purchase", page, books.clone());
+        assert_eq!(bought["decision"]["kind"], kind, "{bought}");
+    }
+}
+
+#[test]
+fn a_reference_is_followed_under_the_title_of_a_library_unless_it_credits_others() {
+    // Nobody is credited on a game or a magazine.
+    for (stored, credited, kind) in [
+        (json!([]), json!([]), "none"),
+        (json!(["田中"]), json!(["田中"]), "none"),
+        (json!(["田中"]), json!(["佐藤"]), "conflictingEvidence"),
+    ] {
+        let mut books = stored_book("森を歩く", stored.clone());
+        books[0]["editions"][0]["alternates"] =
+            json!([{"isbn":"9780306406157","title":"原生林の散歩道"}]);
+        let page = json!({"title":"原生林の散歩道","authors":credited,
+            "identifiers":[{"kind":"amazonAsin","value":"B0ABCDEF12"}],
+            "workIsbns":["9780306406157"]});
+        let found = request("inspect", page, books);
+        assert_eq!(
+            found["decision"]["kind"], kind,
+            "{stored} {credited} {found}"
+        );
+    }
 }
 
 #[test]
@@ -3142,6 +3409,12 @@ fn supporting_credits_alone_only_suggest_a_book_even_when_the_titles_match() {
         assert_eq!(result["ownership"], "undetermined");
         assert_eq!(result["decision"]["bookIds"], json!(["book"]));
     }
+    // The spelling of a library credits nobody else either.
+    let mut spelled = stored_book("別の書名", json!(["別の著者"]));
+    spelled[0]["editions"][0]["alternates"] = json!([{"isbn":"9780306406157","title":"設計入門",
+        "authors":["監修者"],"authorRoles":[{"name":"監修者","role":"監修"}]}]);
+    let page = json!({"title":"設計入門","authors":["監修者"],"isbns":["9780262033848"]});
+    assert_eq!(request("inspect", page, spelled)["bookId"], Value::Null);
     let credits = json!({"title":"設計入門","authors":["監修者(総合監修)"],"label":"2012年版"});
     assert_eq!(
         request("inspect", credits, catalog())["decision"]["kind"],
@@ -5673,7 +5946,7 @@ fn writers_spelled_in_another_script_or_order_are_the_same_people() {
             json!(["D Sculley", "川 花"]),
             "b",
         ),
-        (json!(["山田 太郎"]), json!(["山田 花子"]), "chooseBook"),
+        (json!(["松村 みか"]), json!(["松村 美香"]), "chooseBook"),
         (
             json!(["スタチェル，ジョン", "青木 花"]),
             json!(["John J Stachel", "青木 花"]),
@@ -6407,6 +6680,19 @@ fn a_writer_is_read_past_a_role_a_life_span_or_a_script() {
             json!([{"id":"b","title":"星の設計","authors":["Hugo, Victor"]}]),
             "other",
         ),
+        (
+            // Another writer in the same script does not rule out the one in Latin letters.
+            json!({"title":"星の設計","authors":["ジョージ・オーウェル"]}),
+            json!([{"id":"b","title":"星の設計","authors":["Orwell, George","カール・セーガン"]}]),
+            "chooseBook title",
+        ),
+        (
+            // Whom a store lists without a role may be the one person both sides credit.
+            json!({"title":"星の設計","authors":["佐藤 花子"]}),
+            json!([{"id":"b","title":"星の設計","authors":["山田 太郎","佐藤 花子"],
+                "authorRoles":[{"name":"佐藤 花子","role":"監修"}]}]),
+            "chooseBook title partialAuthors",
+        ),
     ] {
         assert_eq!(
             explained("inspect", page.clone(), books.clone()),
@@ -6642,10 +6928,24 @@ fn a_collection_name_after_the_title_leaves_the_edition_to_the_other_facts() {
             }
         }
     }
-    let two = json!(["山田太郎", "佐藤花子"]);
-    for (publisher, expected) in [("北社", json!("work")), ("南社", Value::Null)] {
-        let page = page("図録 北ライブラリー", two.clone(), publisher);
-        let found = request("inspect", page, books(Value::Null, dated.clone()));
-        assert_eq!(found["bookId"], expected, "{publisher} {found}");
+    // Names that cannot be compared tell of no reissue either.
+    for (credited, publisher, writers) in [
+        (one, "北社", Some("authors")),
+        (
+            json!(["山田太郎", "佐藤花子"]),
+            "北社",
+            Some("partialAuthors"),
+        ),
+        (json!(["山田太郎", "佐藤花子"]), "南社", None),
+        (json!(["ヤマダ・タロウ"]), "北社", None),
+        (json!([]), "北社", None),
+    ] {
+        let page = page("図録 北ライブラリー", credited, publisher);
+        let found = request("inspect", page.clone(), books(Value::Null, dated.clone()));
+        let expected = writers.map_or(Value::Null, |reason| {
+            json!(["listingTitle", reason, "inferredBook"])
+        });
+        assert_eq!(found["reasons"], expected, "{page} {found}");
+        assert_eq!(found["bookId"].is_string(), writers.is_some(), "{found}");
     }
 }

@@ -1,10 +1,14 @@
-//! Compare names in like roles, allowing variant spellings across scripts.
+//! Compare the names credited on a book, whether or not a number names the edition.
+//!
+//! One name has many spellings: a store writes it in the order of the book, a catalogue with the
+//! family name first and the years behind it, and either in katakana or Latin letters. Every
+//! route compares names here, so that a book is not found by one and missed by another.
 use super::text::{Script, alike, folded, kana_sound, kept, key, latin_sound, length, script};
 use book_props_statement::{Person, is_lifetime, supporting};
 
 /// What a person credited on a book did.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Role {
+pub(super) enum Role {
     /// Wrote the book: no role is written with the name.
     Writer,
     /// Translated, edited or illustrated it.
@@ -23,6 +27,18 @@ impl Role {
     }
 }
 
+/// How surely two names are one person's or group's.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Likeness {
+    /// Nothing tells that they are.
+    Unlike,
+    /// One name is probably the other: it lies inside it, has its Latin words with or without a
+    /// middle name, or sounds like it in another script.
+    Likely,
+    /// One name, whichever way a source writes it.
+    Same,
+}
+
 #[derive(Clone)]
 pub(super) struct Name {
     pub(super) key: String,
@@ -32,28 +48,30 @@ pub(super) struct Name {
     alternate: Option<String>,
     /// How a name in katakana or Latin letters sounds.
     spoken: Option<Spoken>,
-    script: Script,
-    role: Role,
+    pub(super) script: Script,
+    pub(super) role: Role,
 }
 
 pub(super) fn names(people: &[Person]) -> Vec<Name> {
-    people.iter().filter_map(Name::of).collect()
+    people
+        .iter()
+        .map(|person| Name::new(&person.name, Role::of(person.role.as_deref())))
+        .collect()
 }
 
 impl Name {
-    /// None when nothing of the name can be compared.
-    fn of(person: &Person) -> Option<Self> {
-        let folded = folded(&person.name);
+    pub(super) fn new(text: &str, role: Role) -> Self {
+        let folded = folded(text);
         let text = without_remarks(&folded);
-        let key = glyph_key(text);
-        if key.is_empty() {
-            return None;
-        }
+        // A name of marks alone, as a circle may go by, is compared as it is written.
+        let key = Some(glyph_key(text))
+            .filter(|key| !key.is_empty())
+            .unwrap_or_else(|| text.to_owned());
         let mut words: Vec<String> = latin_words(text).map(str::to_owned).collect();
         words.sort_unstable();
         words.dedup();
         let script = script(&key);
-        Some(Self {
+        Self {
             alternate: original(text)
                 .or_else(|| family_first(text))
                 .or_else(|| given_first(text, script)),
@@ -61,9 +79,49 @@ impl Name {
             script,
             key,
             words,
-            role: Role::of(person.role.as_deref()),
-        })
+            role,
+        }
     }
+
+    /// Whether the person made the book: one who only helped does not tell who wrote it.
+    pub(super) fn tells(&self) -> bool {
+        self.role != Role::Supporting
+    }
+
+    pub(super) fn likeness(&self, other: &Self) -> Likeness {
+        let otherwise = |name: &Self, written: &Self| {
+            name.alternate
+                .as_deref()
+                .is_some_and(|key| same_key(key, &written.key))
+        };
+        if same_key(&self.key, &other.key) || otherwise(self, other) || otherwise(other, self) {
+            return Likeness::Same;
+        }
+        let (short, long) = if length(&self.key) <= length(&other.key) {
+            (self, other)
+        } else {
+            (other, self)
+        };
+        // A group with its member, or an editor with the editing department.
+        let inside =
+            !short.key.is_ascii() && length(&short.key) >= 3 && long.key.contains(&short.key);
+        let same_words =
+            || short.words.len() >= 2 && short.words.iter().all(|word| long.words.contains(word));
+        if inside || same_words() || sounded(self, other) == Some(true) {
+            Likeness::Likely
+        } else {
+            Likeness::Unlike
+        }
+    }
+}
+
+/// Whether two keys spell one name, with or without its long vowel marks. A key holds no hyphen,
+/// and an earlier version stored the one in `シュミット-アスマン` as the mark.
+fn same_key(left: &str, right: &str) -> bool {
+    fn unmarked(key: &str) -> impl Iterator<Item = char> {
+        key.chars().filter(|c| *c != 'ー')
+    }
+    unmarked(left).eq(unmarked(right))
 }
 
 /// The name without what a source writes behind it to tell the person: the original spelling, as
@@ -172,44 +230,13 @@ impl Spoken {
     }
 }
 
-/// Whether two names spell one person or group: the same key, one Japanese name inside the
-/// other (a group with its member, an editor with the editing department), or the same Latin
-/// words with or without a middle name.
-pub(super) fn same_name(left: &Name, right: &Name) -> bool {
-    if same_key(&left.key, &right.key)
-        || left.alternate.as_ref() == Some(&right.key)
-        || right.alternate.as_ref() == Some(&left.key)
-    {
-        return true;
-    }
-    let (short, long) = if length(&left.key) <= length(&right.key) {
-        (left, right)
-    } else {
-        (right, left)
-    };
-    if !short.key.is_ascii() && length(&short.key) >= 3 && long.key.contains(&short.key) {
-        return true;
-    }
-    short.words.len() >= 2 && short.words.iter().all(|word| long.words.contains(word))
-        || sounded(left, right) == Some(true)
-}
-
-/// Whether two keys spell one name, with or without its long vowel marks. A key holds no hyphen,
-/// and an earlier version stored the one in `シュミット-アスマン` as the mark.
-fn same_key(left: &str, right: &str) -> bool {
-    fn unmarked(key: &str) -> impl Iterator<Item = char> {
-        key.chars().filter(|c| *c != 'ー')
-    }
-    unmarked(left).eq(unmarked(right))
-}
-
 /// Whether a name in katakana sounds like one in Latin letters, as `フラナガン，デイビッド` like
 /// `David Flanagan` and `H・P・ラヴクラフト` like `Howard Phillips Lovecraft`: alike when the
 /// whole names sound alike or each word of the katakana sounds like a word of the Latin name,
 /// unlike when neither the whole names nor a word long enough to tell sound even half alike,
 /// unknown otherwise or when either name is too short to tell. A word too short to tell, as
 /// `アッシャー`, leaves the name unknown: a given name like `デイヴィッド` is shared by many.
-fn sounded(left: &Name, right: &Name) -> Option<bool> {
+pub(super) fn sounded(left: &Name, right: &Name) -> Option<bool> {
     let (kana, latin) = match (left.script, right.script) {
         (Script::Kana, Script::Latin) => (left.spoken.as_ref()?, right.spoken.as_ref()?),
         (Script::Latin, Script::Kana) => (right.spoken.as_ref()?, left.spoken.as_ref()?),
@@ -242,117 +269,5 @@ fn sounded(left: &Name, right: &Name) -> Option<bool> {
         Some(false)
     } else {
         None
-    }
-}
-
-/// Two names in kanji that start with the same family name of two characters.
-fn same_surname(left: &Name, right: &Name) -> bool {
-    let start = |name: &Name| -> Option<[char; 2]> {
-        let mut chars = name.key.chars();
-        let pair = [chars.next()?, chars.next()?];
-        (chars.next().is_some() && pair.iter().all(|c| script(&c.to_string()) == Script::Kanji))
-            .then_some(pair)
-    };
-    start(left).is_some_and(|pair| start(right) == Some(pair))
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Credit {
-    /// Writers in one script on both sides, and nobody shared: another book.
-    Conflict,
-    /// An anthology can credit its contributors on one side and only its editor on the other.
-    Collective,
-    /// People in other roles in one script on both sides, and nobody shared.
-    Clash,
-    Missing,
-    /// No name on one side can be compared with a name on the other, or the product names only
-    /// people who helped.
-    Unknown,
-    /// Nobody is credited on either side, as for a game or a magazine.
-    Anonymous,
-    Surname,
-    Partial,
-    /// Every writer the stored book names, or everybody when it names no writer.
-    Same,
-}
-
-impl Credit {
-    /// The sides share a writer.
-    pub(super) const fn shared(self) -> bool {
-        matches!(self, Self::Same | Self::Partial)
-    }
-}
-
-pub(super) fn only_supporting(names: &[Name]) -> bool {
-    !names.is_empty() && names.iter().all(|name| name.role == Role::Supporting)
-}
-
-pub(super) fn credit(product: &[Name], stored: &[Name]) -> Credit {
-    if product.is_empty() && stored.is_empty() {
-        return Credit::Anonymous;
-    }
-    if product.is_empty() || stored.is_empty() {
-        return Credit::Missing;
-    }
-    // A slash may separate surname from given name rather than two
-    // contributors. Read it that way only against a single complete name.
-    let split_name = |parts: &[Name], whole: &[Name]| {
-        matches!((parts, whole), ([family, given], [person])
-            if [family, given, person].iter().all(|name| name.script == Script::Kanji && name.role == Role::Writer)
-                && person.key.strip_prefix(&family.key) == Some(given.key.as_str()))
-    };
-    if split_name(product, stored) || split_name(stored, product) {
-        return Credit::Same;
-    }
-    let named = |name: &Name| product.iter().any(|other| same_name(name, other));
-    let writers: Vec<&Name> = stored
-        .iter()
-        .filter(|name| name.role != Role::Supporting)
-        .collect();
-    if writers.iter().all(|name| named(name)) && stored.iter().any(named) {
-        return Credit::Same;
-    }
-    if stored.iter().any(named) {
-        return Credit::Partial;
-    }
-    if product
-        .iter()
-        .any(|name| stored.iter().any(|other| same_surname(name, other)))
-    {
-        return Credit::Surname;
-    }
-    // A translator and a writer can be listed in the same script without contradicting
-    // one another. Compare like roles only. A name the other side writes in a script that can
-    // spell it otherwise may be the person it lacks, in whatever role: a name in kanji in
-    // hiragana alone, as `いまい まさこ` (原作) for `今井 雅子` in a picture book, a name in katakana
-    // in Latin letters, as a catalogue gives the original name of a foreign writer.
-    let hiragana = |name: &Name| {
-        name.key
-            .chars()
-            .all(|c| matches!(c, '\u{3041}'..='\u{309f}'))
-    };
-    // A name in katakana that sounds unlike one in Latin letters is another person.
-    let spells = |name: &Name, other: &Name| {
-        name.script == Script::Kanji && hiragana(other)
-            || name.script == Script::Kana
-                && !hiragana(name)
-                && other.script == Script::Latin
-                && sounded(name, other) != Some(false)
-    };
-    let reads = |left: &Name, right: &Name| spells(left, right) || spells(right, left);
-    let clash = |role| {
-        product.iter().filter(|name| name.role == role).any(|name| {
-            stored.iter().any(|other| {
-                other.role == role
-                    && (name.script == other.script || sounded(name, other).is_some())
-            }) && !stored.iter().any(|other| reads(name, other))
-        })
-    };
-    if clash(Role::Writer) {
-        Credit::Conflict
-    } else if clash(Role::Credited) {
-        Credit::Clash
-    } else {
-        Credit::Unknown
     }
 }

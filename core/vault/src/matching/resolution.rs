@@ -1,17 +1,16 @@
 //! Only independent observations may corroborate each other. Compare candidates by
 //! confidence bands, never by adding points for repeated names, codes or editions.
+use super::credits::{Credit, credit, names_writer};
+use super::names::{Likeness, Name, Role, names};
 use super::publisher::{Imprint, imprint, issuer_names};
 use super::text::similar;
 use super::{
-    EditionMatch, Evidence, TitleMatch, contains_title, creates_book, listing_words_for_book,
-    product_key, same_title, stored_key, unarchived_ids,
+    EditionMatch, Evidence, Spelling, TitleMatch, contains_title, creates_book,
+    listing_words_for_book, product_key, same_title, stored_key, unarchived_ids,
 };
-use crate::bibliography::writer_keys;
 use crate::identity::{is_isbn_key, listing_words, normalized};
 use crate::model::{Action, Book, Decision, Edition, MatchReason as R, Product};
-use book_props_statement::{
-    distinct_editions, edition_number, name_key, names_revision, same_label,
-};
+use book_props_statement::{distinct_editions, edition_number, names_revision, same_label};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Confidence {
@@ -54,23 +53,8 @@ enum Agreement {
     Same,
 }
 
-fn authors(left: &[String], right: &[String]) -> Agreement {
-    if left.is_empty() || right.is_empty() {
-        Agreement::Missing
-    } else if left == right {
-        Agreement::Same
-    } else if left
-        .iter()
-        .any(|name| !name.is_empty() && right.binary_search(name).is_ok())
-    {
-        Agreement::Partial
-    } else {
-        Agreement::Different
-    }
-}
-
 struct Page {
-    writers: Vec<String>,
+    people: Vec<Name>,
     publishers: Vec<String>,
     date: Option<String>,
     label: Option<String>,
@@ -79,10 +63,23 @@ struct Page {
 impl Page {
     fn new(product: &Product) -> Self {
         Self {
-            writers: writer_keys(&product.authors, &product.roles),
+            people: names(&product.people()),
             publishers: issuer_names(&product.details),
             date: product.details.publication_date(),
             label: product.label.as_deref().map(normalized),
+        }
+    }
+
+    /// How the writers agree. A side that credits only people who helped tells nobody who wrote it.
+    fn credit(&self, book: &Book) -> Credit {
+        let stored = Spelling::primary(book).people();
+        match (
+            names_writer(&self.people, &stored),
+            names_writer(&stored, &self.people),
+        ) {
+            (true, true) => credit(&self.people, &self.publishers, book, &stored),
+            (false, false) => Credit::Anonymous,
+            _ => Credit::Missing,
         }
     }
 
@@ -98,9 +95,10 @@ impl Page {
             date,
             // A creator must be credited by name, not merely share a publisher's lineage.
             creator: edition.details.publishers().next().is_some_and(|name| {
-                self.writers.contains(&name_key(
-                    name.trim_end_matches("(発売)").trim_end_matches("（発売）"),
-                ))
+                let publisher = Name::new(name, Role::Writer);
+                self.people
+                    .iter()
+                    .any(|person| person.tells() && person.likeness(&publisher) == Likeness::Same)
             }),
             numbered: self.label.as_ref().is_some_and(|label| {
                 edition_number(label).is_some()
@@ -151,20 +149,40 @@ enum Heading {
 struct Candidate<'a> {
     book: &'a Book,
     title: Heading,
-    writers: Agreement,
+    credit: Credit,
     support: Option<Publication>,
 }
 
 impl Candidate<'_> {
+    /// Whether the match rests on inference, which may show the book and never writes to it.
+    /// `coded` tells that the product has a number of its own.
+    fn inferred(&self, coded: bool) -> bool {
+        match self.credit {
+            Credit::Exact => false,
+            // With nobody to compare, an edition number or the publisher as the writer settles the
+            // book; on a product without a number of its own, even that only suggests it.
+            Credit::Missing | Credit::Anonymous => {
+                self.credit == Credit::Anonymous && !coded
+                    || !self.support.is_some_and(|facts| {
+                        facts.numbered
+                            || facts.creator
+                                && self.book.authors.is_empty()
+                                && self.title == Heading::Full
+                    })
+            }
+            _ => true,
+        }
+    }
+
     fn explain(&self, reasons: &mut Vec<R>) {
         reasons.push(match self.title {
             Heading::Full => R::Title,
             Heading::Listing => R::ListingTitle,
             Heading::Similar => R::SimilarTitle,
         });
-        match self.writers {
-            Agreement::Same => reasons.push(R::Authors),
-            Agreement::Partial => reasons.push(R::PartialAuthors),
+        match self.credit {
+            Credit::Exact => reasons.push(R::Authors),
+            Credit::Same | Credit::Partial | Credit::Respelled => reasons.push(R::PartialAuthors),
             _ => (),
         }
         if let Some(facts) = self.support {
@@ -180,17 +198,16 @@ impl Candidate<'_> {
 }
 
 impl Page {
-    fn matching_credits(&self, book: &Book, title: Heading) -> Option<Agreement> {
-        let writers = authors(
-            &self.writers,
-            &writer_keys(&book.authors, &book.author_roles),
-        );
-        match (title, writers) {
-            (_, Agreement::Different) => None,
-            (Heading::Similar, _) if writers != Agreement::Same => None,
-            (Heading::Listing, _) if writers != Agreement::Missing => None,
-            _ => Some(writers),
-        }
+    /// The agreement that leaves a book under such a title a candidate. Writers that cannot be
+    /// compared, as a name in kanji and one in katakana, rule out no book of the same title.
+    fn matching_credit(&self, book: &Book, title: Heading) -> Option<Credit> {
+        let credit = self.credit(book);
+        let fits = match title {
+            Heading::Full => !matches!(credit, Credit::Conflict | Credit::Clash),
+            Heading::Listing => credit.absent(),
+            Heading::Similar => credit == Credit::Exact,
+        };
+        fits.then_some(credit)
     }
 
     /// A revision may add or drop a co-author. The side without a label predates the
@@ -211,12 +228,12 @@ impl Page {
         &self,
         book: &Book,
         title: Heading,
-        writers: Agreement,
+        credit: Credit,
         full_title: bool,
         numbered: bool,
     ) -> (Option<Publication>, Confidence) {
         use Confidence::{Candidate as Weak, Exact, Strong, Supported};
-        if title == Heading::Full && writers == Agreement::Same {
+        if title == Heading::Full && credit == Credit::Exact {
             return (None, Exact);
         }
         if title == Heading::Similar {
@@ -225,21 +242,20 @@ impl Page {
         let mut best = (None, Weak);
         for edition in book.editions.iter().filter(|e| e.archived_at.is_none()) {
             let facts = self.compare(edition);
-            if facts.numbered
-                && (writers != Agreement::Missing || facts.publisher != Imprint::Different)
+            if facts.numbered && (credit.shared() || facts.publisher != Imprint::Different)
                 || book.authors.is_empty() && full_title && facts.creator
             {
                 return (Some(facts), Strong);
             }
             if full_title
-                && writers == Agreement::Partial
+                && credit.shared()
                 && facts.publisher == Imprint::Same
                 && self.revision_of(edition, numbered)
             {
                 return (Some(facts), Strong);
             }
             if title == Heading::Full && facts.corroboration() {
-                let rank = if writers == Agreement::Partial && facts.date == Agreement::Same {
+                let rank = if credit.shared() && facts.date == Agreement::Same {
                     Strong
                 } else {
                     Supported
@@ -285,7 +301,7 @@ impl Page {
         &self,
         product: &Product,
         book: &Book,
-        writers: Agreement,
+        credit: Credit,
         unmatched_reference: bool,
     ) -> bool {
         let mut editions = book
@@ -306,7 +322,7 @@ impl Page {
                 match (self.label.as_deref(), stored.as_deref()) {
                     (Some(a), Some(b)) => same_label(a, b),
                     (None, None) => true,
-                    _ => unmatched_reference || writers == Agreement::Partial,
+                    _ => unmatched_reference || credit != Credit::Exact && !credit.absent(),
                 }
             })
     }
@@ -350,6 +366,7 @@ pub(super) fn resolve<'a>(
         return Ok(None);
     }
     let page = Page::new(product);
+    let named = page.people.iter().any(Name::tells);
     let listing = listing_words(&product.title, product.identifiers.iter());
     let mut choices = Vec::new();
     for book in books {
@@ -360,10 +377,10 @@ pub(super) fn resolve<'a>(
         let stored = stored_key(book);
         let primary = same_title(book, product, key, &stored);
         let alternate = !archived
-            && !page.writers.is_empty()
-            && super::alternatives(book).any(|spelling| spelling.names(product, key));
-        let (title, writers) = if alternate {
-            (Heading::Full, Agreement::Same)
+            && named
+            && super::alternatives(book).any(|spelling| spelling.names(key, &page.people));
+        let (title, credit) = if alternate {
+            (Heading::Full, Credit::Exact)
         } else {
             let title = if primary.is_some() {
                 Heading::Full
@@ -371,15 +388,15 @@ pub(super) fn resolve<'a>(
                 || listing_words_for_book(book).is_some_and(|s| contains_title(&s, key))
             {
                 Heading::Listing
-            } else if !page.writers.is_empty() && similar(&stored, key) {
+            } else if named && similar(&stored, key) {
                 Heading::Similar
             } else {
                 continue;
             };
-            let Some(writers) = page.matching_credits(book, title) else {
+            let Some(credit) = page.matching_credit(book, title) else {
                 continue;
             };
-            (title, writers)
+            (title, credit)
         };
         if action == Action::Inspect
             && title == Heading::Listing
@@ -387,7 +404,7 @@ pub(super) fn resolve<'a>(
         {
             continue;
         }
-        let exact = title == Heading::Full && writers == Agreement::Same;
+        let exact = title == Heading::Full && credit == Credit::Exact;
         if archived && !exact {
             continue;
         }
@@ -396,27 +413,27 @@ pub(super) fn resolve<'a>(
         if action == Action::Inspect
             && title == Heading::Full
             && (numbered || unmatched_reference)
-            && page.separate_publication(product, book, writers, unmatched_reference)
+            && page.separate_publication(product, book, credit, unmatched_reference)
         {
             continue;
         }
         let needs_choice = alternate
             && action != Action::Inspect
-            && !(primary.is_some() && page.matching_credits(book, title) == Some(Agreement::Same));
+            && !(primary.is_some() && page.credit(book) == Credit::Exact);
         let (support, rank) =
             if needs_choice || unresolved_number(&page, book, unmatched_reference, numbered) {
                 (None, Confidence::Candidate)
-            } else if writers == Agreement::Partial && reissued(product, book) {
+            } else if credit != Credit::Exact && reissued(product, book) {
                 (None, Confidence::Strong)
             } else {
                 let complete = primary == Some(TitleMatch::Complete);
-                page.support(book, title, writers, complete, numbered)
+                page.support(book, title, credit, complete, numbered)
             };
         choices.push((
             Candidate {
                 book,
                 title,
-                writers,
+                credit,
                 support,
             },
             rank,
@@ -426,17 +443,7 @@ pub(super) fn resolve<'a>(
         return Ok(None);
     }
     if let Some(best) = winner(&choices, Confidence::Supported) {
-        let inferred = best.writers == Agreement::Missing
-            && (best.support.is_none()
-                || page.writers.is_empty()
-                    && best.book.authors.is_empty()
-                    && !numbered
-                    && product.identifiers.is_empty())
-            || best.writers == Agreement::Partial
-            || best.support.is_some_and(|facts| {
-                !(facts.numbered
-                    || facts.creator && best.book.authors.is_empty() && best.title == Heading::Full)
-            });
+        let inferred = best.inferred(numbered || !product.identifiers.is_empty());
         if !inferred || action == Action::Inspect {
             best.explain(reasons);
             if inferred {
@@ -481,13 +488,7 @@ pub(super) fn reissued(product: &Product, book: &Book) -> bool {
             edition,
             label.as_deref().and_then(year_label),
         )
-        && matches!(
-            authors(
-                &page.writers,
-                &writer_keys(&book.authors, &book.author_roles)
-            ),
-            Agreement::Same | Agreement::Partial
-        )
+        && page.credit(book).shared()
         && (same_title(book, product, &product_key(product), &stored_key(book))
             == Some(TitleMatch::Complete)
             || super::linkage::reissues_title(product, book))
@@ -517,14 +518,11 @@ pub(super) fn collected<'a>(
         if book.archived_at.is_some() || !super::linkage::reissues_title(product, book) {
             return None;
         }
-        let writers = authors(
-            &page.writers,
-            &writer_keys(&book.authors, &book.author_roles),
-        );
+        let credit = page.credit(book);
         let mut active = book.editions.iter().filter(|e| e.archived_at.is_none());
-        let known = match writers {
-            Agreement::Same if active.clone().all(|e| e.series.is_empty()) => true,
-            Agreement::Same | Agreement::Partial => {
+        let known = match credit {
+            Credit::Exact if active.clone().all(|e| e.series.is_empty()) => true,
+            _ if credit.shared() => {
                 reissued(product, book)
                     || active.next().is_some_and(|edition| {
                         let details = &edition.details;
@@ -543,12 +541,12 @@ pub(super) fn collected<'a>(
             }
             _ => false,
         };
-        known.then_some((book, writers))
+        known.then_some((book, credit))
     });
-    let (book, writers) = found.next().filter(|_| found.next().is_none())?;
+    let (book, credit) = found.next().filter(|_| found.next().is_none())?;
     reasons.extend([
         R::ListingTitle,
-        if writers == Agreement::Same {
+        if credit == Credit::Exact {
             R::Authors
         } else {
             R::PartialAuthors
@@ -583,16 +581,13 @@ impl<'a> Evidence<'a> {
         {
             return None;
         }
-        let writers = authors(
-            &page.writers,
-            &writer_keys(&self.book.authors, &self.book.author_roles),
-        );
+        let credit = page.credit(self.book);
         let mut choices = Vec::new();
         for &stored in active.iter().filter(|e| self.selectable(e)) {
             let facts = page.compare(stored);
             let label = stored.label.as_deref().map(normalized);
             let companion = matches!(label.as_deref(), Some("特別版" | "限定版" | "通常版"))
-                && writers == Agreement::Same
+                && credit == Credit::Exact
                 && facts.corroboration()
                 && !stored.isbns.is_empty()
                 && !self.codes.isbns.is_empty();
@@ -604,10 +599,7 @@ impl<'a> Evidence<'a> {
                 label.is_none() && stored.keys().next().is_none() && self.codes.isbns.is_empty();
             let rank = if companion || (unnumbered && creator) {
                 Supported
-            } else if unnumbered
-                && matches!(writers, Agreement::Same | Agreement::Partial)
-                && facts.corroboration()
-            {
+            } else if unnumbered && credit.shared() && facts.corroboration() {
                 if facts.date == Agreement::Same {
                     Strong
                 } else {

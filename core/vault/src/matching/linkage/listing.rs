@@ -1,5 +1,4 @@
 //! Read a listing against a book, accounting for edition labels and series in the title.
-use super::credits::{Credit, Name, credit, names, only_supporting, same_name};
 use super::publication::{When, labels_conflict, when};
 use super::text::{
     SEPARATORS, digit_runs, digits, folded, kana_sound, key, latin_sound, length, piece, pieces,
@@ -7,8 +6,10 @@ use super::text::{
 };
 use super::title::{CORE, SeriesCode, Title, TitleSignals, series_code, telling};
 use super::{Candidate, Signals};
-use crate::bibliography::{before_known_series, credited};
-use crate::matching::publisher::{Imprint, imprint, imprints, issuer_names};
+use crate::bibliography::before_known_series;
+use crate::matching::credits::{Credit, credit, names_writer, same_name};
+use crate::matching::names::{Name, names};
+use crate::matching::publisher::{Imprint, imprint, issuer_names};
 use crate::matching::{Spelling, alternatives, main_heading};
 use crate::model::{Book, Edition, Product};
 
@@ -399,32 +400,7 @@ impl<'p> Page<'p> {
     /// How the people the product names agree with the `authors` of the book, unless others wrote
     /// it.
     fn credit(&self, book: &Book, authors: &[Name]) -> Option<Credit> {
-        let credit = match credit(&self.names, authors) {
-            // A body that publishes the book may stand as its writer, as an association for the
-            // book its committee wrote: names that only repeat a publisher credit nobody.
-            Credit::Conflict | Credit::Clash => {
-                let publishers: Vec<String> = book
-                    .editions
-                    .iter()
-                    .filter(|edition| edition.archived_at.is_none())
-                    .flat_map(|edition| issuer_names(&edition.details))
-                    .chain(self.imprints.iter().cloned())
-                    .collect();
-                let people = |list: &[Name]| -> Vec<Name> {
-                    list.iter()
-                        .filter(|name| {
-                            !imprints(&name.key)
-                                .iter()
-                                .any(|body| publishers.contains(body))
-                        })
-                        .cloned()
-                        .collect()
-                };
-                credit(&people(&self.names), &people(authors))
-            }
-            other => other,
-        };
-        match credit {
+        match credit(&self.names, &self.imprints, book, authors) {
             Credit::Conflict if self.names.len() >= 3 && authors.len() == 1 => {
                 Some(Credit::Collective)
             }
@@ -441,7 +417,7 @@ impl<'p> Page<'p> {
         spelling: Spelling<'a>,
     ) -> Option<Candidate<'a>> {
         // Others wrote most books of a library: tell so before reading the title.
-        let authors = names(&credited(spelling.authors, spelling.roles));
+        let authors = spelling.people();
         let credit = self.credit(book, &authors)?;
         let parse = |text: &str| Title::new(text, spelling.volume, spelling.part);
         let main = main_heading(spelling.title);
@@ -523,8 +499,8 @@ impl<'p> Page<'p> {
         // A supervisor credited only by the library is not a contradictory byline.
         // Require independent support if the listing credits nobody else, or if
         // the matched name itself is only a supporting credit.
-        let supporting =
-            only_supporting(&self.names) || credit.shared() && only_supporting(&authors);
+        let supporting = !self.names.is_empty() && !names_writer(&self.names, &authors)
+            || credit.shared() && !names_writer(&authors, &self.names);
         // The first volume can be filed under a series compiled by a group
         // that bears its name. Require that name in the individual title too.
         let collective_heading = self.names.len() >= 3

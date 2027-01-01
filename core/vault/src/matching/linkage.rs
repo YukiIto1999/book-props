@@ -5,21 +5,20 @@
 //! the best reading of the listing against each book; two readings of one book never compete.
 //! Only corroborated, unambiguous matches can name a book. Nothing here authorizes a write.
 
-mod credits;
 mod listing;
 mod publication;
 mod title;
 
-use super::publisher::{Imprint, imprint, joint_imprint};
+use super::credits::{Credit, credit};
+use super::names::names;
+use super::publisher::{Imprint, imprint, issuer_names, joint_imprint};
 use super::text;
-use credits::Credit;
 use listing::Page;
 use publication::{When, labels_conflict, when};
 use text::{folded, format, length, ordinal, same_statement, spelled};
 use title::{CORE, Overlap, Title, TitleSignals};
 
-use super::{EditionMatch, Evidence, main_heading, unarchived_ids};
-use crate::bibliography::credited;
+use super::{EditionMatch, Evidence, Spelling, main_heading, unarchived_ids};
 use crate::identity::{is_isbn_key, normalized};
 use crate::model::{Book, Decision, Edition, IdentifierKind, MatchReason as R, Product};
 use book_props_statement::{distinct_editions, names_revision, same_label};
@@ -48,13 +47,12 @@ pub(super) fn supports_reference(product: &Product, book: &Book) -> bool {
     let listing = Title::of(product);
     let stored = stored_title(book);
     listing.supports_reference(&stored)
-        && !matches!(
-            credits::credit(
-                &credits::names(&product.people()),
-                &credits::names(&credited(&book.authors, &book.author_roles)),
-            ),
-            Credit::Conflict
-        )
+        && credit(
+            &names(&product.people()),
+            &issuer_names(&product.details),
+            book,
+            &Spelling::primary(book).people(),
+        ) != Credit::Conflict
 }
 
 fn stored_title(book: &Book) -> Title {
@@ -185,7 +183,7 @@ impl<'a> Candidate<'a> {
         if facts.supporting {
             return facts.credit.shared() && (facts.numbered || facts.imprint == Imprint::Same);
         }
-        if !matches!(facts.credit, Credit::Missing | Credit::Anonymous) {
+        if !facts.credit.absent() {
             return true;
         }
         if facts.imprint != Imprint::Same && !facts.when.dated() && !facts.numbered {
@@ -271,8 +269,8 @@ impl Candidate<'_> {
             reasons.push(R::SimilarTitle);
         }
         match basis.credit {
-            Credit::Same => reasons.push(R::Authors),
-            Credit::Partial | Credit::Surname => reasons.push(R::PartialAuthors),
+            Credit::Exact | Credit::Same => reasons.push(R::Authors),
+            Credit::Partial | Credit::Respelled => reasons.push(R::PartialAuthors),
             _ => {}
         }
         explain_publication(self.signals.imprint, self.signals.when, reasons);

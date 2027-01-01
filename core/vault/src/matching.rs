@@ -1,10 +1,12 @@
 //! Matching a product to a stored book and edition, and deciding the state change.
 
+mod credits;
 mod linkage;
+mod names;
 mod publisher;
 mod resolution;
 mod text;
-use crate::bibliography::{before_known_series, heading_key, writer_keys};
+use crate::bibliography::{before_known_series, credited, heading_key};
 use crate::identity::{
     added_identifiers, canonical_isbns, identifier_key, identity_keys, is_isbn_key, names_edition,
     normalize_identifiers, normalized,
@@ -15,6 +17,8 @@ use crate::model::{
     EditionPatch, IdentifierKind, Outcome, Ownership, Product, Selection, SeriesEntry,
 };
 use book_props_statement::{distinct_editions, edition_number, names_revision, same_label};
+use credits::same_writers;
+use names::{Name, names};
 use std::borrow::Cow;
 
 /// The product's ISBNs and other identifiers in canonical form, and the keys they name editions
@@ -221,7 +225,7 @@ impl Details {
 
 /// Nothing but a title names the product: no writer, no code, and no publisher with a date.
 fn sparse(product: &Product, codes: &Codes, title: &str) -> bool {
-    let named = !title.is_empty() && !writer_keys(&product.authors, &product.roles).is_empty();
+    let named = !title.is_empty() && names(&product.people()).iter().any(Name::tells);
     let publication = !title.is_empty()
         && product.details.publishers().next().is_some()
         && product.details.publication_date().is_some();
@@ -296,10 +300,12 @@ impl<'a> Spelling<'a> {
         heading_key(&main_heading(self.title), self.volume, self.part)
     }
 
-    fn names(self, product: &Product, title: &str) -> bool {
-        self.key() == title
-            && writer_keys(self.authors, self.roles)
-                == writer_keys(&product.authors, &product.roles)
+    fn people(self) -> Vec<Name> {
+        names(&credited(self.authors, self.roles))
+    }
+
+    fn names(self, title: &str, people: &[Name]) -> bool {
+        self.key() == title && same_writers(&self.people(), people)
     }
 }
 
@@ -324,7 +330,7 @@ fn alternatives(book: &Book) -> impl Iterator<Item = Spelling<'_>> {
                         part: main.part.or(a.part_title.as_deref()),
                         ..base
                     };
-                    let credited = |spelling| Spelling {
+                    let bylined = |spelling| Spelling {
                         authors: &a.authors,
                         roles: &a.author_roles,
                         ..spelling
@@ -332,8 +338,8 @@ fn alternatives(book: &Book) -> impl Iterator<Item = Spelling<'_>> {
                     // A store may use the local title and the library's byline, or vice versa.
                     [
                         a.title.is_some().then_some(heading),
-                        (!a.authors.is_empty()).then(|| credited(base)),
-                        (a.title.is_some() && !a.authors.is_empty()).then(|| credited(heading)),
+                        (!a.authors.is_empty()).then(|| bylined(base)),
+                        (a.title.is_some() && !a.authors.is_empty()).then(|| bylined(heading)),
                     ]
                     .into_iter()
                     .flatten()
@@ -468,8 +474,10 @@ fn corroborated(book: &Book, product: &Product, title: &str) -> bool {
     let stored = stored_key(book);
     !stored.is_empty()
         && !contradictory_volume(&stored, title)
-        && (linkage::supports_reference(product, book)
-            || alternatives(book).any(|spelling| spelling.names(product, title)))
+        && (linkage::supports_reference(product, book) || {
+            let people = names(&product.people());
+            alternatives(book).any(|spelling| spelling.names(title, &people))
+        })
 }
 
 fn listing_words_for_book(book: &Book) -> Option<String> {
@@ -502,7 +510,8 @@ fn locate_book<'a>(
 ) -> Result<Option<(&'a Book, Route)>, Decision> {
     let inspect_only = action == Action::Inspect;
     let title = product_key(product);
-    let named = !title.is_empty() && !writer_keys(&product.authors, &product.roles).is_empty();
+    let people = names(&product.people());
+    let named = !title.is_empty() && people.iter().any(Name::tells);
     if selection.is_none() && sparse(product, codes, &title) && (!inspect_only || title.is_empty())
     {
         // A title alone settles no book for a write, yet `unsettled` still notes the books it names.
@@ -548,8 +557,7 @@ fn locate_book<'a>(
             named
                 && !book.authors.is_empty()
                 && same_title(book, product, &title, &stored_key(book)).is_some()
-                && writer_keys(&book.authors, &book.author_roles)
-                    == writer_keys(&product.authors, &product.roles)
+                && same_writers(&Spelling::primary(book).people(), &people)
         })
     };
     let contradicts_title = |book: &Book| {
@@ -557,7 +565,7 @@ fn locate_book<'a>(
         names
             .next()
             .is_some_and(|first| first.id != book.id && !names.any(|other| other.id == book.id))
-            && !alternatives(book).any(|spelling| spelling.names(product, &title))
+            && !alternatives(book).any(|spelling| spelling.names(&title, &people))
     };
     if let Some(book) = identified.next() {
         if identified.next().is_some()

@@ -54,7 +54,7 @@ impl Signals {
             different: self.different_edition,
             numbered: self.numbered,
             shared: self.credit.shared(),
-            same: self.credit == Credit::Same,
+            same: self.credit.complete(),
             clash: self.credit == Credit::Clash,
             collective: self.credit == Credit::Collective,
             joint: self.joint,

@@ -59,7 +59,6 @@ pub(super) fn folded(text: &str) -> String {
 /// reads as the mark instead, as an earlier version stored `ナヴィエ-ストークス方程式` with one.
 pub(super) fn title_text(text: &str) -> String {
     let katakana = |c: char| matches!(c, 'ァ'..='ヺ');
-    let kanji = |c: char| matches!(c, '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}' | '々');
     let mut text = joined_years(era_digits(without_readings(&folded(text))));
     // Brackets around a half-year after the year are not a removable
     // store note: both halves carry the same year.
@@ -93,7 +92,7 @@ pub(super) fn title_text(text: &str) -> String {
                 .is_some_and(|before| before.ends_with(|c: char| c.is_ascii_digit()))
         {
             Some("–")
-        } else if before.ends_with(kanji) {
+        } else if before.ends_with(is_kanji) {
             Some("―")
         } else if before.ends_with('ン') {
             Some("-")
@@ -117,13 +116,12 @@ pub(super) fn title_text(text: &str) -> String {
 /// katakana precedes names a circle.
 fn without_circles(text: String) -> String {
     let katakana = |c: char| matches!(c, 'ァ'..='ヺ' | 'ー');
-    let kanji = |c: char| matches!(c, '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}');
     let mut out = String::with_capacity(text.len());
     let mut rest = text.as_str();
     while let Some(at) = rest.find("マル") {
         let after = &rest[at + "マル".len()..];
         out.push_str(&rest[..at]);
-        if out.ends_with(katakana) || !after.starts_with(kanji) {
+        if out.ends_with(katakana) || !after.starts_with(is_kanji) {
             out.push_str("マル");
         }
         rest = after;
@@ -651,10 +649,7 @@ fn without_readings(text: &str) -> String {
         let reading = inner.split_once(')').filter(|(reading, _)| {
             !reading.is_empty()
                 && reading.chars().all(kana)
-                && (before
-                    .chars()
-                    .next_back()
-                    .is_some_and(|c| script(&c.to_string()) == Script::Kanji)
+                && (before.ends_with(is_kanji)
                     || before
                         .trim_end()
                         .ends_with(|c: char| c.is_ascii_alphabetic()))
@@ -1064,9 +1059,12 @@ pub(super) enum Script {
     Kanji,
 }
 
+pub(super) const fn is_kanji(c: char) -> bool {
+    matches!(c, '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}' | '々')
+}
+
 pub(super) fn script(key: &str) -> Script {
-    let kanji = |c: char| matches!(c, '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}' | '々');
-    if key.chars().any(kanji) {
+    if key.chars().any(is_kanji) {
         Script::Kanji
     } else if key.chars().any(|c| matches!(c, '\u{3040}'..='\u{30ff}')) {
         Script::Kana

@@ -228,26 +228,31 @@ fn a_series_number_belongs_to_the_isbn_not_the_heading() {
 
 #[test]
 fn the_library_can_confirm_an_imprint_after_the_purchase_without_changing_the_volume() {
-    let mut product = store_product();
-    product["title"] = json!("物語 2 北文庫 876");
-    let write = plan("recordOwnership", product, json!([]), true);
-    assert_eq!(write["newBook"]["title"], "物語 2 北文庫 876");
-    assert_eq!(write["newBook"]["volume"], "2");
-    let book = stored(&write);
-    let answers = json!([{"isbn":ISBN, "record":{
-        "title":"物語 北文庫 876", "volume":"2", "series":["北文庫 ; 876"]
-    }}]);
-    for revision in [
-        &enrich(&book, answers.clone())["revision"],
-        &review(&book, answers),
+    for (listed, catalogued, series) in [
+        ("物語 2 北文庫 876", "物語 北文庫 876", "北文庫 ; 876"),
+        ("物語 2 (北文庫)", "物語", "北文庫 ; も5-1"),
     ] {
-        assert_eq!(revision["title"], "物語 2");
-        assert!(revision.get("titleConflict").is_none());
-        assert!(revision.get("volume").is_none());
-        assert_eq!(
-            revision["editions"][0]["series"],
-            json!([{"isbn":ISBN,"name":"北文庫 ; 876"}])
-        );
+        let mut product = store_product();
+        product["title"] = json!(listed);
+        let write = plan("recordOwnership", product, json!([]), true);
+        assert_eq!(write["newBook"]["title"], listed);
+        assert_eq!(write["newBook"]["volume"], "2");
+        let book = stored(&write);
+        let answers = json!([{"isbn":ISBN, "record":{
+            "title":catalogued, "volume":"2", "series":[series]
+        }}]);
+        for revision in [
+            &enrich(&book, answers.clone())["revision"],
+            &review(&book, answers),
+        ] {
+            assert_eq!(revision["title"], "物語 2", "{listed}");
+            assert!(revision.get("titleConflict").is_none(), "{listed}");
+            assert!(revision.get("volume").is_none(), "{listed}");
+            assert_eq!(
+                revision["editions"][0]["series"],
+                json!([{"isbn":ISBN,"name":series}])
+            );
+        }
     }
 }
 

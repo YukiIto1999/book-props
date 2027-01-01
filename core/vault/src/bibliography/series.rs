@@ -98,7 +98,12 @@ pub(crate) fn without_series<'t>(title: &'t str, series: &[&str]) -> &'t str {
             .unwrap_or(title);
     };
     let key = series_key(inside);
-    let named = !key.is_empty() && series.iter().any(|name| series_key(name) == key);
+    // The title may leave out the call number, which can hold letters, as in `文春文庫 ; む16-1`.
+    let named = !key.is_empty()
+        && series.iter().any(|name| {
+            let base = name.split_once(';').map_or(*name, |(base, _)| base);
+            series_key(name) == key || series_key(base) == key
+        });
     if named && !before.is_empty() {
         before
     } else {
@@ -151,6 +156,10 @@ mod tests {
             "十戒"
         );
         assert_eq!(
+            without_series("十戒 (講談社文庫)", &["講談社文庫 ; ゆ10-4"]),
+            "十戒"
+        );
+        assert_eq!(
             without_series(
                 "リーダブルコード : より良いコードを書くためのシンプルで実践的なテクニック (Theory in practice)",
                 &["THEORY/IN/PRACTICE"]
@@ -170,6 +179,10 @@ mod tests {
             "はじめての言語ゲーム (講談社現代新書 2004)"
         );
         assert_eq!(without_series("入門 (第2部)", &["入門"]), "入門 (第2部)");
+        assert_eq!(
+            without_series("十戒 (講談社文庫 あ 10-4)", &["講談社文庫 ; ゆ10-4"]),
+            "十戒 (講談社文庫 あ 10-4)"
+        );
         assert_eq!(
             without_series("(講談社文庫)", &["講談社文庫"]),
             "(講談社文庫)"

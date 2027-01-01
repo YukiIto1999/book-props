@@ -12,7 +12,9 @@ mod series;
 mod text;
 mod title;
 mod volume;
-pub(crate) use volume::{heading_key, kanji_number, number as volume_number};
+pub(crate) use volume::{
+    heading_key, kanji_number, number as volume_number, same_heading, split_volume, volume_apart,
+};
 
 pub(crate) use authors::{author_key, author_keys, credited};
 pub(crate) use classification::ndc_number;
@@ -127,6 +129,19 @@ impl Product {
             classification: self.classification.as_deref().and_then(ndc_number),
             roles: roles(&people),
         }
+    }
+
+    /// The product as a store that sets the volume off from the title writes it, where
+    /// [`volume::volume_apart`] finds one beside the other key.
+    pub(crate) fn volume_apart(&self, other: &str) -> Option<Self> {
+        let (title, part) = volume::volume_apart(&self.title, self.part_title.as_deref(), other)?;
+        let heading = volume::Heading::new(title, self.volume.as_deref(), part);
+        Some(Self {
+            title: heading.title,
+            volume: heading.volume,
+            part_title: heading.part_title,
+            ..self.clone()
+        })
     }
 
     /// The people the product names, with their roles.

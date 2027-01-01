@@ -3,7 +3,7 @@
 //! spelling is kept beside them, per ISBN, so that a listing written that way still matches.
 
 use super::title::{BookHeading, conflicts, record_heading};
-use super::volume::{Heading, heading_key};
+use super::volume::{Heading, heading_key, same_heading};
 use super::{Described, roles, with_roles};
 use crate::model::{Alternate, BibliographyRevision, Book, Edition};
 use book_props_statement::{Person, name_key};
@@ -72,7 +72,7 @@ fn fresh(isbn: &str, record: &Described, settled: &Settled) -> Option<Alternate>
     };
     let stored = settled.heading.of(Some(record));
     if let Some(heading) = record_heading(&stored, record)
-        && key(&heading) != key(&stored)
+        && !same_heading(&key(&heading), &key(&stored))
     {
         alternate.volume = heading
             .volume
@@ -116,7 +116,7 @@ fn kept(alternate: &Alternate, settled: &Settled) -> Option<Alternate> {
                 .as_deref()
                 .or(stored.part_title.as_deref()),
         );
-        if key(&heading) == key(&stored) {
+        if same_heading(&key(&heading), &key(&stored)) {
             remaining.title = None;
             remaining.volume = None;
             remaining.part_title = None;

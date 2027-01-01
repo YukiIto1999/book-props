@@ -310,3 +310,112 @@ pub(crate) fn heading_key(title: &str, volume: Option<&str>, part: Option<&str>)
     }
     key
 }
+
+/// The volume that a word of a key states, in capitals as a Roman numeral needs. A key has no
+/// space in `PART2`.
+fn key_number(word: &str) -> Option<Cow<'_, str>> {
+    let word = bare(word);
+    number(word.strip_prefix("PART").unwrap_or(word))
+}
+
+/// Whether two pieces of a key run into one number or one Latin word.
+fn joined(before: &str, after: &str) -> bool {
+    before
+        .chars()
+        .next_back()
+        .zip(after.chars().next())
+        .is_some_and(|(a, b)| {
+            a.is_ascii_digit() && b.is_ascii_digit()
+                || a.is_ascii_alphabetic() && b.is_ascii_alphabetic()
+        })
+}
+
+/// Whether the second key has the volume of the first inside its title, where the source wrote it
+/// without spaces or in other brackets: `魔拳の騎士12` or `魔拳の騎士〈12〉` for `魔拳の騎士(12)`,
+/// `魔拳の騎士12黄昏` for `魔拳の騎士黄昏(12)`. A bare `上` or `二` before another word is a part
+/// of that word, as in `海上の物語` beside `海の物語(上)`.
+fn runs_in(marked: &str, plain: &str) -> bool {
+    let Some((head, tail)) = marked.rsplit_once(')') else {
+        return false;
+    };
+    let Some((stem, volume)) = head.rsplit_once('(') else {
+        return false;
+    };
+    let Some(plain) = plain.strip_suffix(tail) else {
+        return false;
+    };
+    let Some(size) = plain.len().checked_sub(stem.len()) else {
+        return false;
+    };
+    let mut at = 0;
+    for (ours, theirs) in stem.chars().zip(plain.chars()) {
+        if ours != theirs {
+            return false;
+        }
+        at += ours.len_utf8();
+        let (Some(word), Some(after)) = (plain.get(at..at + size), plain.get(at + size..)) else {
+            continue;
+        };
+        if after == &stem[at..]
+            && !joined(word, after)
+            && (!after.starts_with(char::is_alphanumeric)
+                || word.contains(|c: char| c.is_ascii_digit())
+                || word.ends_with(COUNTERS)
+                || bare(word) != word)
+            && split_volume(&plain[..at + size])
+                .is_some_and(|(before, found)| before.len() == at && found == volume)
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether two keys name one book, wherever their titles put spaces around the volume and however
+/// each writes it.
+pub(crate) fn same_heading(a: &str, b: &str) -> bool {
+    a == b
+        || a.chars().next() == b.chars().next()
+            && (runs_in(a, b)
+                || runs_in(b, a)
+                || split_volume(a).is_some_and(|ours| split_volume(b) == Some(ours)))
+}
+
+/// The title with a space before the volume that it runs onto the title of the other key, as
+/// `魔拳の騎士 下巻` for `魔拳の騎士下巻` beside `魔拳の騎士`, `魔拳の騎士(上)` or `魔拳の騎士黄昏(下)`,
+/// and the part, unless that is the word with the volume, as `外伝後編`.
+/// A title alone does not tell such a volume from the end of a word, as in `海上`.
+pub(crate) fn volume_apart<'a>(
+    title: &str,
+    part: Option<&'a str>,
+    other: &str,
+) -> Option<(String, Option<&'a str>)> {
+    let title = tidy_title(title);
+    let states = |word: &str| key_number(&word.to_ascii_uppercase()).is_some();
+    let mut next = 0;
+    title.split([' ', '(']).find_map(|word| {
+        let start = next;
+        next += word.len() + 1;
+        let (stem, _) = split_volume(word).filter(|_| !states(word))?;
+        let at = start + stem.len();
+        let rest = other.strip_prefix(title_key(&title[..at]).as_str())?;
+        (rest.is_empty() || rest.starts_with('(') || rest.split(['(', ')']).any(states)).then(
+            || {
+                (
+                    format!("{} {}", &title[..at], &title[at..]),
+                    part.filter(|&part| part != word),
+                )
+            },
+        )
+    })
+}
+
+/// The volume that ends a key, in any notation, and the key before it.
+pub(crate) fn split_volume(key: &str) -> Option<(&str, String)> {
+    let capitals = key.to_ascii_uppercase();
+    capitals.char_indices().skip(1).find_map(|(at, _)| {
+        let (stem, word) = capitals.split_at(at);
+        let volume = key_number(word).filter(|_| !joined(stem, word))?;
+        Some((&key[..at], volume.into_owned()))
+    })
+}

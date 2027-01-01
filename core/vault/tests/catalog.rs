@@ -505,6 +505,13 @@ fn different_isbns_with_store_series_notes_need_a_revision_and_the_same_volume()
             request("purchase", page.clone(), books.clone())["decision"]["kind"],
             "addEdition"
         );
+        // The page gives another number of its work, and the record has none of them.
+        page["workIsbns"] = json!(["9780262033848"]);
+        assert_eq!(
+            request("inspect", page.clone(), books.clone())["ownership"],
+            "unowned"
+        );
+        page["workIsbns"] = json!([]);
         page["title"] = json!("星の旅 (3) (天体叢書)");
         assert_eq!(
             request("inspect", page.clone(), books.clone())["ownership"],
@@ -2524,6 +2531,10 @@ fn an_unnumbered_heading_cannot_pick_the_first_of_several_volumes() {
     let absent = request("inspect", page.clone(), books.clone());
     assert_eq!(absent["ownership"], "undetermined", "{absent}");
     assert_eq!(absent["bookId"], Value::Null);
+    let mut numbered = page.clone();
+    numbered["title"] = json!("ふたりの旅 1");
+    let first = request("inspect", numbered, books.clone());
+    assert_eq!(first["editionId"], "one", "{first}");
     page["details"]["publishedMonth"] = json!("2021-02");
     assert_eq!(request("inspect", page, books)["editionId"], "one");
 }
@@ -3310,7 +3321,8 @@ fn store_delimiters_work_in_both_directions_without_erasing_parts_of_the_title()
         ("技術社‘設計入門(上)’A1", "undetermined"),
         ("技術社「設計入門（下）」", "unowned"),
         ("技術社【新設計入門(上)】", "unowned"),
-        ("技術社(Tech)設計入門 上", "unowned"),
+        ("技術社(Tech)設計入門 上", "undetermined"),
+        ("技術社(Tech)設計入門 下", "unowned"),
         ("技術社(Tech)設計入門", "unowned"),
     ] {
         books[0]["title"] = json!(title);
@@ -6354,6 +6366,170 @@ fn a_kanji_volume_glued_to_the_end_of_the_recorded_title_is_not_read_twice() {
     }
 }
 
+/// What the pages of a title say of the book stored under another: by the title alone, with another
+/// ISBN, with the ISBN of the book, as the name of an Amazon listing, and with a reference to the
+/// ISBN of the book.
+fn answers(listed: &str, stored: &str) -> [String; 5] {
+    let writer = json!(["山田 太郎"]);
+    let asin = json!([{"kind":"amazonAsin","value":"B0ABCDEF12"}]);
+    let books = json!([{"id":"b","title":stored,"authors":writer,
+        "editions":[{"id":"e","owned":true,"isbns":["9780306406157"]}]}]);
+    [
+        json!({"title":listed,"authors":writer}),
+        json!({"title":listed,"authors":writer,"isbns":["9780262033848"]}),
+        json!({"title":listed,"authors":writer,"isbns":["9780306406157"]}),
+        json!({"title":format!("北社 {listed} A5判"),"identifiers":asin}),
+        json!({"title":listed,"authors":writer,"identifiers":asin,"workIsbns":["9780306406157"]}),
+    ]
+    .map(|page| {
+        let inspected = verdict("inspect", page.clone(), books.clone());
+        let bought = verdict("purchase", page.clone(), books.clone());
+        assert_eq!(inspected, bought, "{page} / {stored}");
+        inspected
+    })
+}
+
+#[test]
+fn a_volume_is_the_same_however_a_title_writes_it_and_whatever_finds_the_book() {
+    let same = ["b", "b", "b/e", "chooseBook", "b/e"];
+    let other = [
+        "other",
+        "other",
+        "conflictingEvidence",
+        "other",
+        "conflictingEvidence",
+    ];
+    for (notations, following) in [
+        (
+            &[
+                " 上",
+                "上",
+                "(上)",
+                " (上)",
+                "〈上〉",
+                "[上]",
+                "【上】",
+                "《上》",
+                " 上巻",
+                "上巻",
+                "(上巻)",
+            ][..],
+            &[("上", "下")][..],
+        ),
+        (
+            &[
+                " 12",
+                "12",
+                "(12)",
+                " (12)",
+                "〈12〉",
+                "[12]",
+                " 12巻",
+                "12巻",
+                " 第12巻",
+                "第12巻",
+                "(第12巻)",
+                " 第12編",
+                " 第12篇",
+                " #12",
+                " vol.12",
+                "vol.12",
+                " XII",
+                "XII",
+                " Ⅻ",
+                "Ⅻ",
+                " Part 12",
+                " PART XII",
+                " Part12",
+                "(Part 12)",
+            ],
+            &[("12", "13"), ("XII", "XIII"), ("Ⅻ", "XIII")],
+        ),
+        (
+            &[
+                " 3",
+                "3",
+                " 三",
+                "三",
+                "(三)",
+                " 参",
+                "参",
+                " Ⅲ",
+                "Ⅲ",
+                " 第三巻",
+                "第三巻",
+            ],
+            &[("3", "4"), ("三", "四"), ("参", "四"), ("Ⅲ", "Ⅳ")],
+        ),
+        (
+            &[" 前編", "前編", "(前編)", " 前篇", "前篇", "(前篇)"],
+            &[("前", "後")],
+        ),
+        (
+            &[" 21", "21", " 二十一", "二十一", "(二十一)", "第二十一巻"],
+            &[("21", "22"), ("二十一", "二十二")],
+        ),
+    ] {
+        let title = |volume: &str| format!("竜の騎士{volume}");
+        let next = |volume: &str| {
+            title(
+                &following
+                    .iter()
+                    .fold(volume.to_owned(), |text, (from, to)| text.replace(from, to)),
+            )
+        };
+        // One shelf holds the volume and the next one in every notation.
+        let volume = notations.iter().map(|stored| title(stored));
+        let books: Vec<Value> = volume
+            .chain(notations.iter().map(|stored| next(stored)))
+            .enumerate()
+            .map(|(id, title)| json!({"id":id.to_string(),"title":title,"authors":["山田 太郎"]}))
+            .collect();
+        let own: Vec<String> = (0..notations.len()).map(|id| id.to_string()).collect();
+        for listed in notations {
+            let page = json!({"title":title(listed),"authors":["山田 太郎"]});
+            let found = request("inspect", page, shelf(json!(books)));
+            assert_eq!(found["decision"]["bookIds"], json!(own), "{listed}");
+        }
+        for (listed, stored) in notations.iter().zip(notations.iter().cycle().skip(1)) {
+            let found = answers(&title(listed), &title(stored));
+            assert_eq!(found, same, "{listed} / {stored}");
+            let found = answers(&title(listed), &next(stored));
+            assert_eq!(found, other, "{listed} / {}", next(stored));
+        }
+    }
+}
+
+#[test]
+fn a_volume_before_other_words_of_the_title_is_the_same_however_it_is_written() {
+    for (listed, stored, expected) in [
+        ("竜の騎士 12 黄昏", "竜の騎士12 黄昏", true),
+        ("竜の騎士12 黄昏", "竜の騎士 12 : 黄昏", true),
+        ("竜の騎士〈12〉黄昏", "竜の騎士12 黄昏", true),
+        ("竜の騎士 第12巻 黄昏", "竜の騎士12 黄昏", true),
+        ("竜の騎士上巻 黄昏", "竜の騎士 (上) 黄昏", true),
+        ("竜の騎士13 黄昏", "竜の騎士 12 黄昏", false),
+        ("竜の騎士下巻 黄昏", "竜の騎士 (上) 黄昏", false),
+        // A word that only begins or ends with the characters of a volume is not one.
+        ("海上の物語", "海の物語 上", false),
+        ("千一夜", "千夜 1", false),
+        ("竜の騎士2", "竜の騎士 12", false),
+        ("竜の騎士1", "竜の騎士 11", false),
+        ("竜のきし2黄昏 1", "竜のきし12 黄昏", false),
+        ("特撮SFX", "特撮SF 10", false),
+    ] {
+        for (listed, stored) in [(listed, stored), (stored, listed)] {
+            let [alone, numbered, _, named, _] = answers(listed, stored);
+            let wanted = if expected {
+                ["b", "b", "chooseBook"]
+            } else {
+                ["other"; 3]
+            };
+            assert_eq!([alone, numbered, named], wanted, "{listed} / {stored}");
+        }
+    }
+}
+
 /// A title can hold more numbers than its volume, and words that end like one.
 #[test]
 fn a_page_names_the_book_stored_under_the_same_title() {
@@ -6391,6 +6567,145 @@ fn a_part_behind_the_number_of_a_volume_is_not_the_volume() {
     }
 }
 
+/// The book has the writer, the publisher and the day of the page, so that the titles decide.
+#[test]
+fn a_page_without_a_number_reads_a_volume_the_same_with_or_without_spaces() {
+    let details = json!({"publisher":"北社","publishedOn":"2014-04-01"});
+    // One stem ends with a long vowel mark, which a comparison may leave out.
+    let titles = |volume: &str| {
+        ["竜の騎士", "竜のマスター"].map(|stem| {
+            [format!("{stem}{volume}"), format!("{stem} {volume}")]
+                .into_iter()
+                .flat_map(|title| [format!("{title} (北文庫)"), title])
+                .collect::<Vec<_>>()
+        })
+    };
+    for (expected, volumes) in [
+        (
+            "b/e",
+            &[
+                ("1", ""),
+                ("", "1"),
+                ("一", ""),
+                ("", "一"),
+                ("2 黄昏", "2"),
+                ("2", "2 黄昏"),
+                ("上 黄昏", "上"),
+                ("上", "上 黄昏"),
+                ("三 黄昏", "三"),
+                ("三", "三 黄昏"),
+            ][..],
+        ),
+        // The book may have been stored without the volume that the page gives.
+        (
+            "chooseBook",
+            &[
+                ("4", ""),
+                ("#4", ""),
+                ("第4巻", ""),
+                ("第4編", ""),
+                ("三", ""),
+                ("上", ""),
+                ("下", ""),
+                ("後編", ""),
+            ],
+        ),
+        (
+            "other",
+            &[
+                ("", "4"),
+                ("", "第4巻"),
+                ("", "三"),
+                ("", "上"),
+                ("", "下"),
+                ("", "2024"),
+                ("4", "5"),
+                ("三", "四"),
+                ("二三", "二"),
+                ("二三", "二四"),
+                ("上", "下"),
+                ("下", "4"),
+                ("2 黄昏", "3"),
+                ("3", "2 黄昏"),
+                ("上 黄昏", "下"),
+                ("下", "上 黄昏"),
+                ("三 黄昏", "四"),
+                ("四", "三 黄昏"),
+            ],
+        ),
+    ] {
+        for (listed, stored) in volumes {
+            // A volume alone may also stand in its own field.
+            let field = Some(stored).filter(|text| !text.is_empty() && !text.contains(' '));
+            for (pages, books) in titles(listed).iter().zip(titles(stored)) {
+                // The pairs have the spaces in every combination and the collection on one side.
+                for (page, title) in pages.iter().zip(books.iter().cycle().skip(1)) {
+                    let page = json!({"title":page,"authors":["山田 太郎"],"details":details});
+                    for volume in std::iter::once(None).chain(field.map(Some)) {
+                        let books = json!([{"id":"b","title":title,"volume":volume,
+                            "authors":["山田 太郎"],
+                            "editions":[{"id":"e","owned":true,"details":details}]}]);
+                        assert_eq!(
+                            verdict("inspect", page.clone(), books.clone()),
+                            expected,
+                            "{page} / {books}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The publisher leaves it to the titles to tell a volume from a part of the name.
+#[test]
+fn a_page_without_a_number_or_a_day_reads_the_word_that_ends_with_a_volume() {
+    let details = json!({"publisher":"北社"});
+    for (listed, stored, part, expected) in [
+        ("竜の騎士上 黄昏", "竜の騎士 上", None, "b/e"),
+        ("竜の騎士#5 黄昏", "竜の騎士 #5", None, "b/e"),
+        (
+            "竜の騎士 外伝後編",
+            "竜の騎士 外伝後編 : 黄昏",
+            Some("黄昏"),
+            "b/e",
+        ),
+        (
+            "竜の騎士 外伝後編 : 黄昏",
+            "竜の騎士 外伝後編",
+            Some("外伝後編"),
+            "b/e",
+        ),
+        (
+            "竜の騎士 外伝 後編",
+            "竜の騎士 外伝後編",
+            Some("外伝後編"),
+            "b/e",
+        ),
+        (
+            "竜の騎士 外伝後編",
+            "竜の騎士 外伝前編 : 黄昏",
+            Some("黄昏"),
+            "other",
+        ),
+        // The number may be the version that the book is about.
+        ("Windows11 入門", "Windows 11", None, "chooseBook"),
+        ("Windows 11 入門", "Windows 11", None, "chooseBook"),
+    ] {
+        let page = json!({"title":listed,"authors":["山田 太郎"],"details":details});
+        for part in [None, part] {
+            let books = json!([{"id":"b","title":stored,"partTitle":part,
+                "authors":["山田 太郎"],
+                "editions":[{"id":"e","owned":true,"details":details}]}]);
+            assert_eq!(
+                verdict("inspect", page.clone(), books),
+                expected,
+                "{listed} / {stored} {part:?}"
+            );
+        }
+    }
+}
+
 #[test]
 fn a_number_of_the_title_stays_part_of_it_beside_a_volume_in_its_own_field() {
     for (stored, volume, listed, expected) in [
@@ -6398,6 +6713,8 @@ fn a_number_of_the_title_stays_part_of_it_beside_a_volume_in_its_own_field() {
         ("Windows 11", "上", "Windows 11 (上)", "b"),
         ("Windows 11", "上", "Windows 10 上", "other"),
         ("Windows 11", "上", "Windows 11 下", "other"),
+        ("Windows11", "上", "Windows 11 上", "b"),
+        ("Windows11", "上", "Windows 10 上", "other"),
         ("竜の騎士 12", "12", "竜の騎士 12", "b"),
         ("竜の騎士 12", "第12巻", "竜の騎士 12", "b"),
     ] {

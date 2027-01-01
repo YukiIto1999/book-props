@@ -19,7 +19,10 @@ use publication::{When, labels_conflict, when};
 use text::{folded, format, length, ordinal, same_statement, spelled};
 use title::{CORE, Overlap, Title, TitleSignals};
 
-use super::{EditionMatch, Evidence, Spelling, creates_book, main_heading, unarchived_ids};
+use super::{
+    EditionMatch, Evidence, Spelling, creates_book, main_heading, product_key, unarchived_ids,
+};
+use crate::bibliography::{same_heading, volume_apart};
 use crate::identity::{is_isbn_key, normalized};
 use crate::model::{Action, Book, Decision, Edition, IdentifierKind, MatchReason as R, Product};
 use book_props_statement::{distinct_editions, names_revision, same_label};
@@ -40,33 +43,46 @@ impl Title {
             product.part_title.as_deref(),
         )
     }
+
+    fn stored(spelling: Spelling<'_>) -> Self {
+        Self::new(
+            &main_heading(spelling.title),
+            spelling.volume,
+            spelling.part,
+        )
+    }
 }
 
 /// Reuse the volume, year and part parser, not the candidate score, for
 /// explicit references. Credits alone cannot corroborate a format link.
-pub(super) fn supports_reference(product: &Product, book: &Book) -> bool {
-    let listing = Title::of(product);
-    let stored = stored_title(book);
-    listing.supports_reference(&stored)
+pub(super) fn supports_reference(product: &Product, heading: &str, book: &Book) -> bool {
+    let stored = Spelling::primary(book);
+    supports_title(product, heading, stored)
         && credit(
             &names(&product.people()),
             &issuer_names(&product.details),
             book,
-            &Spelling::primary(book).people(),
+            &stored.people(),
         ) != Credit::Conflict
 }
 
-fn stored_title(book: &Book) -> Title {
-    Title::new(
-        &main_heading(&book.title),
-        book.volume.as_deref(),
-        book.part_title.as_deref(),
-    )
+fn supports_title(product: &Product, heading: &str, stored: Spelling<'_>) -> bool {
+    let key = stored.key();
+    if same_heading(heading, &key) {
+        return true;
+    }
+    if let Some(apart) = volume_apart(stored.title, stored.part, heading) {
+        return supports_title(product, heading, stored.apart(&apart));
+    }
+    if let Some(product) = product.volume_apart(&key) {
+        return supports_title(&product, &product_key(&product), stored);
+    }
+    Title::of(product).supports_reference(&Title::stored(stored))
 }
 
 /// Whether the product has the title of the book, or adds only the name of a collection.
 pub(super) fn reissues_title(product: &Product, book: &Book) -> bool {
-    let stored = stored_title(book);
+    let stored = Title::stored(Spelling::primary(book));
     // A number after the name is the code of the book in the collection, not a volume.
     if let Some((title, code)) = product.title.trim_end().rsplit_once(char::is_whitespace)
         && code.ends_with(|c: char| c.is_ascii_digit())
@@ -90,7 +106,7 @@ pub(super) fn reissues_title(product: &Product, book: &Book) -> bool {
 /// without one, the listing may be the book under a longer name.
 pub(super) fn names_sibling(product: &Product, book: &Book) -> bool {
     let listing = Title::of(product);
-    let stored = stored_title(book);
+    let stored = Title::stored(Spelling::primary(book));
     let Some((lead, rest)) = listing.around(&stored) else {
         return false;
     };

@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 
-use crate::bibliography::tidy_title;
+use crate::bibliography::{same_heading, tidy_title};
 use crate::model::{Edition, EditionIdentifier, IdentifierKind};
 use book_props_statement::{comparable, tidy};
 
@@ -53,31 +53,61 @@ fn title_characters(text: &str) -> impl Iterator<Item = char> {
     })
 }
 
-/// An ASIN can accompany a listing with a brand and model around the title. This
-/// affects candidate suggestions only, never the title key or the edition.
-pub(crate) fn listing_words<'a>(
-    text: &str,
-    mut identifiers: impl Iterator<Item = &'a EditionIdentifier>,
-) -> Option<String> {
-    if !identifiers.any(|id| id.kind == IdentifierKind::AmazonAsin) {
-        return None;
-    }
-    let mut words = String::with_capacity(text.len());
-    for (word, _) in title_parts(&tidy_title(text)) {
-        for ch in title_characters(word) {
-            // A brand, a quoted title and a model number can touch. Keep the delimiters
-            // as tokens: parentheses inside a title, e.g. (上), must still match literally.
-            if "()[]{}【】〔〕「」『』〈〉《》“”‘’\"|/、,;:".contains(ch) {
-                words.push(' ');
-                words.push(ch);
-                words.push(' ');
-            } else {
-                words.push(ch);
-            }
+/// The name of an Amazon listing, which may put a brand and a model around the title: its words
+/// run together as in a key, and where each begins or ends. This affects candidate suggestions
+/// only, never the title key or the edition.
+pub(crate) struct Listing {
+    text: String,
+    bounds: Vec<usize>,
+}
+
+impl Listing {
+    pub(crate) fn of<'a>(
+        title: &str,
+        mut identifiers: impl Iterator<Item = &'a EditionIdentifier>,
+    ) -> Option<Self> {
+        if !identifiers.any(|id| id.kind == IdentifierKind::AmazonAsin) {
+            return None;
         }
-        words.push(' ');
+        let mut text = String::with_capacity(title.len());
+        let mut bounds = vec![0];
+        for (word, _) in title_parts(&tidy_title(title)) {
+            for ch in title_characters(word) {
+                // A brand, a quoted title and a model number can touch. Keep the delimiters
+                // as words: parentheses inside a title, e.g. (上), must still match literally.
+                let delimits = "()[]{}【】〔〕「」『』〈〉《》“”‘’\"|/、,;:".contains(ch);
+                if delimits {
+                    bounds.push(text.len());
+                }
+                text.push(ch);
+                if delimits {
+                    bounds.push(text.len());
+                }
+            }
+            bounds.push(text.len());
+        }
+        bounds.dedup();
+        Some(Self { text, bounds })
     }
-    Some(words)
+
+    /// Whether some of the words in a row are the complete title of the key. This is only
+    /// evidence for asking the user, never for identifying a book or changing an edition.
+    pub(crate) fn contains(&self, key: &str) -> bool {
+        // A volume or model number alone isn't an embedded book title.
+        let Some(first) = key
+            .chars()
+            .next()
+            .filter(|_| !key.chars().all(char::is_numeric))
+        else {
+            return false;
+        };
+        self.bounds.iter().enumerate().any(|(index, &start)| {
+            self.text[start..].starts_with(first)
+                && self.bounds[index + 1..]
+                    .iter()
+                    .any(|&end| same_heading(&self.text[start..end], key))
+        })
+    }
 }
 
 /// The key a title names its book by: the title in the stored spelling without width, case, or

@@ -5,10 +5,10 @@ use super::names::{Likeness, Name, Role, names};
 use super::publisher::{Imprint, imprint, issuer_names};
 use super::text::similar;
 use super::{
-    EditionMatch, Evidence, Spelling, TitleMatch, contains_title, creates_book,
-    listing_words_for_book, product_key, same_title, stored_key, unarchived_ids,
+    EditionMatch, Evidence, Spelling, TitleMatch, creates_book, listing_of, product_key,
+    same_title, stored_key, unarchived_ids,
 };
-use crate::identity::{is_isbn_key, listing_words, normalized};
+use crate::identity::{Listing, is_isbn_key, normalized};
 use crate::model::{Action, Book, Decision, Edition, MatchReason as R, Product};
 use book_props_statement::{distinct_editions, edition_number, names_revision, same_label};
 
@@ -367,7 +367,7 @@ pub(super) fn resolve<'a>(
     }
     let page = Page::new(product);
     let named = page.people.iter().any(Name::tells);
-    let listing = listing_words(&product.title, product.identifiers.iter());
+    let listing = Listing::of(&product.title, product.identifiers.iter());
     let mut choices = Vec::new();
     for book in books {
         let archived = book.archived_at.is_some();
@@ -384,8 +384,8 @@ pub(super) fn resolve<'a>(
         } else {
             let title = if primary.is_some() {
                 Heading::Full
-            } else if listing.as_ref().is_some_and(|s| contains_title(s, &stored))
-                || listing_words_for_book(book).is_some_and(|s| contains_title(&s, key))
+            } else if listing.as_ref().is_some_and(|name| name.contains(&stored))
+                || listing_of(book).is_some_and(|name| name.contains(key))
             {
                 Heading::Listing
             } else if named && similar(&stored, key) {

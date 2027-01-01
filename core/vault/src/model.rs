@@ -64,7 +64,7 @@ pub struct Selection {
 }
 
 /// Bibliographic evidence for the product.
-#[derive(Deserialize, Tsify)]
+#[derive(Clone, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub struct Product {
     #[serde(default)]

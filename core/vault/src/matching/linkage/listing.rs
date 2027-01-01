@@ -6,11 +6,13 @@ use super::text::{
 };
 use super::title::{CORE, SeriesCode, Title, TitleSignals, series_code, telling};
 use super::{Candidate, Signals};
-use crate::bibliography::before_known_series;
+use crate::bibliography::{before_known_series, same_heading, split_volume, volume_apart};
 use crate::matching::credits::{Credit, credit, names_writer, same_name};
 use crate::matching::names::{Name, names};
 use crate::matching::publisher::{Imprint, imprint, issuer_names};
-use crate::matching::{Spelling, alternatives, main_heading};
+use crate::matching::{
+    Spelling, alternatives, contradictory_volume, main_heading, product_key, stored_key,
+};
 use crate::model::{Book, Edition, Product};
 
 /// The words of a series name or an edition label, split at spaces and separators.
@@ -106,11 +108,11 @@ impl Stated {
 
 /// What the product page states besides the title.
 pub(super) struct Page<'p> {
-    original: &'p str,
-    /// The product title, folded, and its volume and part.
+    product: &'p Product,
+    /// The key of the product title with its volume and part.
+    heading: String,
+    /// The product title, folded.
     text: String,
-    volume: Option<&'p str>,
-    part: Option<&'p str>,
     japanese: bool,
     names: Vec<Name>,
     pub(super) imprints: Vec<String>,
@@ -132,11 +134,10 @@ impl<'p> Page<'p> {
                 .and_then(|series| series_code(&folded(series))),
         );
         Self {
+            product,
             japanese: !key(&text).is_ascii(),
-            original: &product.title,
+            heading: product_key(product),
             text,
-            volume: product.volume.as_deref(),
-            part: product.part_title.as_deref(),
             names: names(&product.people()),
             imprints: issuer_names(&product.details),
             date: product.details.publication_date(),
@@ -153,8 +154,8 @@ impl<'p> Page<'p> {
     /// Without a volume, series number or date, even a verbatim listing
     /// under that heading could describe one of the later volumes.
     pub(super) fn missing_volume(&self, book: &Book, books: &[Book]) -> bool {
-        if self.volume.is_some()
-            || self.part.is_some()
+        if self.product.volume.is_some()
+            || self.product.part_title.is_some()
             || !self.codes.is_empty()
             || self.date.is_some()
             || book.volume.is_some()
@@ -162,13 +163,12 @@ impl<'p> Page<'p> {
         {
             return false;
         }
-        let heading = super::super::stored_key(book);
+        let heading = stored_key(book);
         books.iter().any(|other| {
             other.archived_at.is_none()
                 && other.volume.is_some()
                 && other.authors == book.authors
-                && super::super::volume_suffix(&super::super::stored_key(other))
-                    .is_some_and(|(stem, _)| stem == heading)
+                && split_volume(&stored_key(other)).is_some_and(|(stem, _)| stem == heading)
         })
     }
 
@@ -287,11 +287,13 @@ impl<'p> Page<'p> {
         reduced.push_str(&self.text[copied..]);
         // A volume read from that number goes with it.
         let volume = self
+            .product
             .volume
+            .as_deref()
             .filter(|volume| number.is_none() || volume_word(volume, self.japanese) != number);
         // A part read from the words after the volume goes with them, as the edition
         // `小冊子付き特装版` after `12`.
-        let part = self.part.filter(|part| {
+        let part = self.product.part_title.as_deref().filter(|part| {
             let mut kept = false;
             let text = title_text(part);
             spans(
@@ -414,11 +416,27 @@ impl<'p> Page<'p> {
         title: &Title,
         book: &'a Book,
         books: &[Book],
-        spelling: Spelling<'a>,
+        spelling: Spelling<'_>,
     ) -> Option<Candidate<'a>> {
         // Others wrote most books of a library: tell so before reading the title.
         let authors = spelling.people();
         let credit = self.credit(book, &authors)?;
+        let heading = spelling.key();
+        let same = same_heading(&heading, &self.heading);
+        if !same {
+            // `上巻` run into a title is no word of its own, yet the title beside it tells the
+            // volume.
+            if let Some(apart) = volume_apart(spelling.title, spelling.part, &self.heading) {
+                return self.reading(title, book, books, spelling.apart(&apart));
+            }
+            if contradictory_volume(&heading, &self.heading) {
+                return None;
+            }
+            if let Some(product) = self.product.volume_apart(&heading) {
+                let title = Title::of(&product);
+                return Page::new(&product, &title).reading(&title, book, books, spelling);
+            }
+        }
         let parse = |text: &str| Title::new(text, spelling.volume, spelling.part);
         let main = main_heading(spelling.title);
         let primary = (main != spelling.title)
@@ -469,8 +487,14 @@ impl<'p> Page<'p> {
             .iter()
             .filter(|e| e.archived_at.is_none() && spelling.source.is_none_or(|s| s.id == e.id))
             .flat_map(|edition| &edition.series)
-            .find_map(|series| before_known_series(self.original, &series.name))
-            .map(|text| Title::new(&main_heading(text), self.volume, self.part));
+            .find_map(|series| before_known_series(&self.product.title, &series.name))
+            .map(|text| {
+                Title::new(
+                    &main_heading(text),
+                    self.product.volume.as_deref(),
+                    self.product.part_title.as_deref(),
+                )
+            });
         // With several books under the same heading a suffix can be the name
         // of another book, not a descriptive subtitle.
         let shared = |heading: &str| {
@@ -575,7 +599,8 @@ impl<'p> Page<'p> {
                 .unwrap_or(Imprint::Missing);
             publications.push((imprint, When::Unknown, None, false));
         }
-        [Some(title), reduced.as_ref(), unmarked.as_ref()]
+        let whole = same.then_some(&stored);
+        [Some(title), reduced.as_ref(), unmarked.as_ref(), whole]
             .into_iter()
             .flatten()
             .filter_map(|reading| {

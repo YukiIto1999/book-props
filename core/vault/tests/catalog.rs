@@ -1186,6 +1186,25 @@ fn an_inverted_latin_name_can_match_an_unspaced_credit_only_in_full() {
 }
 
 #[test]
+fn a_foreign_name_in_the_other_order_is_the_same_writer_but_a_japanese_one_is_another() {
+    for (author, other, expected) in [
+        ("J.K.Rowling", "Rowling, J. K, 1965-", "sameEdition"),
+        ("C・G・ユング", "ユングC.G.", "sameEdition"),
+        ("エレーヌ・浜名", "浜名エレーヌ", "sameEdition"),
+        ("花夜光", "夜光, 花", "unowned"),
+    ] {
+        let page = json!({"title":"氷河の研究","authors":[author]});
+        let books = json!([{"id":"book","title":"氷河の研究","authors":[other],"wanted":false,
+            "editions":[{"id":"copy","owned":true,"isbns":[]}]}]);
+        assert_eq!(
+            request("inspect", page, books)["ownership"],
+            expected,
+            "{author} / {other}"
+        );
+    }
+}
+
+#[test]
 fn replacing_a_subject_between_shared_words_changes_the_book() {
     let book = |name: &str| {
         json!({"id":name,"title":format!("はじめて学ぶ {name} の基礎と応用"),"authors":["研究会"],"wanted":false,

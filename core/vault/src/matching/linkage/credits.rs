@@ -28,7 +28,7 @@ pub(super) struct Name {
     pub(super) key: String,
     /// The Latin words of the name, sorted, for names written in either order.
     words: Vec<String>,
-    /// The original spelling in brackets, or the natural order of an inverted name.
+    /// The key of the original spelling in brackets, or of the name in the other order.
     alternate: Option<String>,
     /// How a name in katakana or Latin letters sounds.
     spoken: Option<Spoken>,
@@ -55,8 +55,8 @@ impl Name {
         let script = script(&key);
         Some(Self {
             alternate: original(text)
-                .or_else(|| transcribed_order(text))
-                .or_else(|| (words.len() >= 2).then(|| latin_order(text)).flatten()),
+                .or_else(|| family_first(text))
+                .or_else(|| given_first(text, script)),
             spoken: Spoken::of(text, script),
             script,
             key,
@@ -104,27 +104,22 @@ fn latin_words(text: &str) -> impl Iterator<Item = &str> {
 /// The key of the original spelling that a name ends with in `〈〉`.
 fn original(text: &str) -> Option<String> {
     let (_, name) = text.strip_suffix('〉')?.rsplit_once('〈')?;
-    let whole = name.is_ascii() && name.contains([',', ' ']);
-    whole.then(|| key(name)).filter(|key| !key.is_empty())
+    Some(glyph_key(name))
 }
 
-/// The key of a two-part katakana name with the family name first, as a catalogue heading that
-/// joins the parts gives it.
-fn transcribed_order(text: &str) -> Option<String> {
-    let katakana =
-        |part: &str| !part.is_empty() && part.chars().all(|c| matches!(c, 'ァ'..='ヺ' | 'ー'));
-    let (given, family) = text.split_once('・')?;
-    (katakana(given) && katakana(family)).then(|| format!("{family}{given}"))
+/// The key of a name parted by `・` with its last part, the family name, first, as a catalogue
+/// heading that joins the parts gives it: `ユングC.G.` for `C・G・ユング`.
+fn family_first(text: &str) -> Option<String> {
+    let (given, family) = text.rsplit_once('・')?;
+    Some(glyph_key(family) + &glyph_key(given))
 }
 
-/// The key of a Latin name in its natural order, as a catalogue may join all the names without
-/// spaces. Only a comma gives a reliable boundary for inversion.
-fn latin_order(text: &str) -> Option<String> {
+/// The key of a Latin name in its natural order, as `J.K.Rowling` for `Rowling, J. K`. Only a
+/// comma gives a reliable boundary for inversion. A Japanese name turned around may be another's:
+/// `夜光, 花` is not `花夜光`.
+fn given_first(text: &str, script: Script) -> Option<String> {
     let (family, given) = text.split_once(',')?;
-    (text.is_ascii() && !given.contains(',')).then(|| {
-        let turned = given.chars().chain(family.chars());
-        turned.filter(|c| kept(*c)).collect()
-    })
+    (script == Script::Latin).then(|| glyph_key(given) + &glyph_key(family))
 }
 
 /// A name in katakana or Latin letters as [`kana_sound`] and [`latin_sound`] give it.

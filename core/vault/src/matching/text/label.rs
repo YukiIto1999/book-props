@@ -1,5 +1,5 @@
 //! What states an edition: its number, its year or the words of its revision.
-use book_props_statement::{edition_number, names_revision};
+use book_props_statement::{edition_number, names_revision, with_extra, wording};
 
 /// The inline ordinal in `The 3rd Edition` or `The3rd Edition`. Keep the words in the
 /// heading: a game and its supplements may all carry the same edition statement.
@@ -16,28 +16,6 @@ pub(in crate::matching) fn inline_edition(text: &str) -> Option<&str> {
         edition_number(label).map(|_| label)
     })
 }
-
-/// Words that state an edition without a number.
-const STATEMENTS: &[&str] = &[
-    "新装合本版",
-    "パワーアップ版",
-    "決定版",
-    "完全版",
-    "復刻版",
-    "増補新版",
-    "増補改訂新版",
-    "増補改訂版",
-    "改訂増補版",
-    "増補改訂",
-    "改訂増補",
-    "新装改訂版",
-    "改訂新版",
-    "補訂版",
-    "新装版",
-    "増補版",
-    "改訂版",
-    "新版",
-];
 
 /// The label without a trailing publication year, as `3訂版(2014年)`.
 fn without_year(label: &str) -> &str {
@@ -172,35 +150,34 @@ pub(in crate::matching) fn same_statement(left: &str, right: &str) -> bool {
     left == right && names_revision(left)
 }
 
-/// A special edition may name its extra content inside a bracketed note.
-pub(in crate::matching) fn with_extra(word: &str) -> bool {
-    word.ends_with("付き特装版") || word.ends_with("付特装版")
-}
-
 /// Whether a word only states an edition, as `第3版`, `新装版`, or a numbered edition and its
 /// revision, as `第4版補訂版`.
 pub(in crate::matching) fn statement(word: &str) -> bool {
-    word == "特装版"
+    wording(word).is_some()
         || with_extra(word)
-        || STATEMENTS.contains(&word)
         || ordinal(word).is_some()
         || yearly(word).is_some()
-        || STATEMENTS.iter().any(|revision| {
-            word.strip_suffix(revision)
-                .is_some_and(|edition| ordinal(edition).is_some())
+        || word.match_indices('版').any(|(at, mark)| {
+            let (edition, revision) = word.split_at(at + mark.len());
+            wording(revision).is_some() && ordinal(edition).is_some()
         })
 }
 
-/// The word without an edition statement it ends with, and the statement. A bare `新版` may end
-/// another word, as in `最新版`, so only a whole word states it.
+/// The word without an edition statement it ends with, and the statement. Only a whole word states
+/// one that begins with a bare `新` or `改`, which may end another word, as in `最新版`, or one
+/// without `版`, which may be what the title is about, as in `診療報酬改訂`.
 pub(in crate::matching) fn split_statement(word: &str) -> (&str, Option<&str>) {
     if statement(word) {
         return ("", Some(word));
     }
+    let apart = |tail: &str| {
+        let after = tail.strip_prefix(['新', '改']);
+        tail.ends_with('版') && !after.is_some_and(|rest| rest == "版" || wording(rest).is_some())
+    };
     word.char_indices()
         .skip(1)
         .map(|(at, _)| word.split_at(at))
-        .find(|(_, tail)| *tail != "新版" && statement(tail))
+        .find(|(_, tail)| statement(tail) && (wording(tail).is_none() || apart(tail)))
         .map_or((word, None), |(head, tail)| (head, Some(tail)))
 }
 

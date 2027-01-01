@@ -9,8 +9,8 @@ mod people;
 mod text;
 
 pub use edition::{
-    distinct_editions, edition_label, edition_number, edition_parts, names_revision, same_label,
-    title_parts,
+    Wording, distinct_editions, edition_label, edition_number, edition_parts, names_revision,
+    same_label, special_edition, title_parts, with_extra, wording,
 };
 pub use forms::current_form;
 pub use page::{PageCredit, page_authors};

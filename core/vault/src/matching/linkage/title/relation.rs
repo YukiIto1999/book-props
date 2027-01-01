@@ -539,6 +539,24 @@ impl Title {
         same_volume(self, other) != Some(true) && (lacks(self, other) || lacks(other, self))
     }
 
+    /// Whether the title is the other with one more word, at either end, that names a version and
+    /// states no edition, as `劇場版` or `25周年記念版`: an edition by another name or a work of its
+    /// own.
+    pub(super) fn adds_version(&self, other: &Self) -> bool {
+        let others = other.words.as_slice();
+        let added = self.words.strip_prefix(others);
+        !others.is_empty()
+            && added
+                .or_else(|| self.words.strip_suffix(others))
+                .and_then(<[String]>::split_last)
+                .is_some_and(|(word, numbers)| {
+                    word.ends_with('版')
+                        && numbers
+                            .iter()
+                            .all(|number| number.bytes().all(|b| b.is_ascii_digit()))
+                })
+    }
+
     /// Whether the title is the other, with at most the name of a collection and its number in a
     /// note, as `設計入門 (北文庫 12)`.
     pub(in crate::matching::linkage) fn reissues(&self, other: &Self) -> bool {

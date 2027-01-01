@@ -709,20 +709,30 @@ fn an_edition_word_in_a_store_title_labels_the_edition_it_records() {
             "isbns": ["9784815631338"], "label": "第3版"}})
     );
 
-    let labelled = |title: &str| {
+    for (title, label) in [
+        ("ビジュアル情報処理［改訂新版］", Some("改訂新版")),
+        ("［改訂新版］SQL実践入門", Some("改訂新版")),
+        ("【第３版】設計入門", Some("第3版")),
+        ("入門 第二版 統計学", Some("第二版")),
+        ("設計入門 改版", Some("改版")),
+        ("設計入門【小冊子付き限定版】", Some("小冊子付き限定版")),
+        ("設計入門 完全版", None),
+        ("設計入門 劇場版", None),
+        ("診療報酬 改訂", None),
+        ("［発展編］設計入門", None),
+        ("［新版の研究］設計入門", None),
+        ("［改訂新版）設計入門", None),
+        ("坊っちゃん (上)", None),
+        ("初版本の研究", None),
+    ] {
         let product = json!({"title": title, "authors": ["著者"], "isbns": ["9780262033848"]});
-        change("recordOwnership", product, json!([]), None, None)["change"]["edition"]["label"]
-            .clone()
-    };
-    assert_eq!(labelled("ビジュアル情報処理［改訂新版］"), "改訂新版");
-    assert_eq!(labelled("［改訂新版］SQL実践入門"), "改訂新版");
-    assert_eq!(labelled("【第３版】設計入門"), "第3版");
-    assert_eq!(labelled("［発展編］設計入門"), Value::Null);
-    assert_eq!(labelled("［新版の研究］設計入門"), Value::Null);
-    assert_eq!(labelled("［改訂新版）設計入門"), Value::Null);
-    assert_eq!(labelled("入門 第二版 統計学"), "第二版");
-    assert_eq!(labelled("坊っちゃん (上)"), Value::Null);
-    assert_eq!(labelled("初版本の研究"), Value::Null);
+        let bought = change("recordOwnership", product, json!([]), None, None);
+        assert_eq!(
+            bought["change"]["edition"]["label"],
+            json!(label),
+            "{title}"
+        );
+    }
 }
 
 #[test]

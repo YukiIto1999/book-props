@@ -2,29 +2,89 @@
 //! The statement and extra works are independent evidence. Only the human-readable
 //! book label joins them; the same spelling goes to either generation of the Vault.
 
-/// The words of a title that only name an edition, as the requirements count editions of one book.
-const EDITION_WORDS: &[&str] = &[
-    "新装合本版",
-    "新版",
-    "改訂版",
-    "改訂新版",
-    "増補版",
-    "増補改訂版",
-    "改訂増補版",
-    "新装版",
-    "新装改訂版",
-    "特装版",
+/// What a word that names an edition without a number says of it, from the least to the most.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Wording {
+    /// What the work may be titled from the start, as `完全版` or `決定版`.
+    Claimed,
+    /// How the edition is made, as `新装版` or `限定版`.
+    Made,
+    /// That its text is revised, as `改訂版`, `新訳版` or `新装改訂版`.
+    Revised,
+}
+
+/// What the words that name an edition are made of, each after the longer ones it begins.
+const WORDINGS: [(&str, Wording); 22] = [
+    ("パワーアップ", Wording::Claimed),
+    ("完全", Wording::Claimed),
+    ("決定", Wording::Claimed),
+    ("復刻", Wording::Claimed),
+    ("新装合本", Wording::Made),
+    ("新装", Wording::Made),
+    ("特装", Wording::Made),
+    ("初回", Wording::Made),
+    ("限定", Wording::Made),
+    ("通常", Wording::Made),
+    ("特別", Wording::Made),
+    ("愛蔵", Wording::Made),
+    ("普及", Wording::Made),
+    ("改訂", Wording::Revised),
+    ("増補", Wording::Revised),
+    ("補訂", Wording::Revised),
+    ("新訂", Wording::Revised),
+    ("全訂", Wording::Revised),
+    ("改訳", Wording::Revised),
+    ("新訳", Wording::Revised),
+    ("新", Wording::Revised),
+    ("改", Wording::Revised),
 ];
+
+/// What a word that only names an edition, without a number, says of it: the most that one of its
+/// parts says, as `改訂完全版` or `増補・改訂版`. Only parts such as `改訂` and `増補` may stand
+/// without `版`.
+#[must_use]
+pub fn wording(word: &str) -> Option<Wording> {
+    let stem = word.strip_suffix('版');
+    let mut rest = stem.unwrap_or(word);
+    let mut most = None;
+    while !rest.is_empty() {
+        let &(part, said) = WORDINGS.iter().find(|(part, _)| rest.starts_with(part))?;
+        if stem.is_none() && !part.ends_with(['訂', '補']) {
+            return None;
+        }
+        most = most.max(Some(said));
+        rest = rest[part.len()..].trim_start_matches('・');
+    }
+    most
+}
+
+/// The label up to the word it ends with for an edition sold with something of its own.
+fn before_special(label: &str) -> Option<&str> {
+    ["特装版", "限定版", "特別版"]
+        .iter()
+        .find_map(|kind| label.strip_suffix(kind))
+}
+
+/// Whether a label names an edition sold with something of its own, as `特装版` or
+/// `小冊子付き限定版`.
+#[must_use]
+pub fn special_edition(label: &str) -> bool {
+    before_special(label).is_some()
+}
+
+/// Whether a word names a special edition by what comes with it, as `小冊子付き特装版` or
+/// `別冊付特装版`.
+#[must_use]
+pub fn with_extra(word: &str) -> bool {
+    before_special(word).is_some_and(|extra| extra.ends_with("付き") || extra.ends_with('付'))
+}
 
 /// The entire token must name an edition, not a volume, subtitle or part of a word.
 fn edition_word(word: &str) -> bool {
-    if !word.ends_with('版') {
-        return false;
-    }
-    statement_number(word).is_some()
-        || EDITION_WORDS.contains(&word)
-        || word.ends_with("付き特装版")
-        || word.ends_with("付特装版")
+    word.ends_with('版')
+        && (statement_number(word).is_some()
+            || wording(word) > Some(Wording::Claimed)
+            || with_extra(word))
 }
 
 const BRACKETS: [(char, char); 6] = [
@@ -206,23 +266,19 @@ pub(crate) fn same_statement(left: &str, right: &str) -> bool {
     left == right || number(left).is_some_and(|n| number(right) == Some(n))
 }
 
-/// Words that revise an edition without numbering it.
-const REVISIONS: [&str; 8] = [
-    "新版",
-    "改訂新版",
-    "改訂版",
-    "増補改訂版",
-    "改訂増補版",
-    "増補版",
-    "新装改訂版",
-    "補訂版",
-];
+/// Whether a word revises an edition without numbering it.
+fn revision(word: &str) -> bool {
+    wording(word) == Some(Wording::Revised)
+}
 
 /// The number of the edition a statement revises, as 4 for `第4版補訂版`.
 fn revised_number(label: &str) -> Option<u32> {
-    REVISIONS
-        .iter()
-        .find_map(|revision| statement_number(label.strip_suffix(revision)?.trim_end()))
+    label.match_indices('版').find_map(|(at, mark)| {
+        let (edition, rest) = label.split_at(at + mark.len());
+        revision(rest.trim_start())
+            .then(|| statement_number(edition))
+            .flatten()
+    })
 }
 
 /// Whether a label names an edition after the first: added material, a number above one, a word
@@ -241,7 +297,7 @@ fn revision_statement(label: &str) -> bool {
         .filter(|(_, year)| year.len() == 4 && year.bytes().all(|b| b.is_ascii_digit()))
         .map_or(label, |(name, _)| name.trim_end());
     statement_number(label).is_some_and(|number| number > 1)
-        || REVISIONS.contains(&label)
+        || revision(label)
         || revised_number(label).is_some()
 }
 
@@ -294,7 +350,58 @@ fn distinct_statements(left: &str, right: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{distinct_editions, edition_number, edition_parts, names_revision, same_label};
+    use super::{
+        Wording, distinct_editions, edition_number, edition_parts, names_revision, same_label,
+        special_edition, with_extra, wording,
+    };
+
+    #[test]
+    fn a_word_says_the_most_of_an_edition_that_one_of_its_parts_says() {
+        for (word, said) in [
+            ("完全版", Some(Wording::Claimed)),
+            ("復刻版", Some(Wording::Claimed)),
+            ("限定版", Some(Wording::Made)),
+            ("新装復刻版", Some(Wording::Made)),
+            ("新版", Some(Wording::Revised)),
+            ("改版", Some(Wording::Revised)),
+            ("新訳版", Some(Wording::Revised)),
+            ("新装改訂版", Some(Wording::Revised)),
+            ("改訂完全版", Some(Wording::Revised)),
+            ("増補・改訂版", Some(Wording::Revised)),
+            // Only what a revision does to the text may stand without `版`.
+            ("増補改訂", Some(Wording::Revised)),
+            ("新訂", Some(Wording::Revised)),
+            ("新訳", None),
+            ("新装", None),
+            ("新装改訂", None),
+            ("新", None),
+            // Other words that end in `版` name a version, which may be a work of its own.
+            ("劇場版", None),
+            ("最新版", None),
+            ("新劇場版", None),
+            ("版", None),
+            ("", None),
+        ] {
+            assert!(wording(word) == said, "{word}");
+        }
+    }
+
+    #[test]
+    fn a_special_edition_may_name_what_comes_with_it() {
+        for (label, special, extra) in [
+            ("小冊子付き限定版", true, true),
+            ("別冊付特装版", true, true),
+            ("描き下ろし漫画付き特別版", true, true),
+            ("限定版", true, false),
+            ("第2版 特装版", true, false),
+            ("別冊付き", false, false),
+            ("別冊付き新装版", false, false),
+            ("限定版の研究", false, false),
+        ] {
+            assert_eq!(special_edition(label), special, "{label}");
+            assert_eq!(with_extra(label), extra, "{label}");
+        }
+    }
 
     #[test]
     fn an_edition_numbered_zero_is_compared_as_written() {
@@ -337,7 +444,10 @@ mod tests {
     #[test]
     fn the_revision_of_a_numbered_edition_differs_from_every_other_edition() {
         assert!(names_revision("第4版補訂版"));
+        assert!(names_revision("第1版 改訂完全版"));
+        assert!(!names_revision("第1版新装版"));
         assert!(distinct_editions("第4版補訂版", "第5版"));
+        assert!(distinct_editions("第4版改訂完全版", "第5版"));
         assert!(distinct_editions("第3版", "第4版増補改訂版"));
         assert!(distinct_editions("第4版補訂版", "第4版"));
         assert!(distinct_editions("初版", "第1版補訂版"));

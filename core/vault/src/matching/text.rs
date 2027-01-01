@@ -11,7 +11,7 @@ use unicode_normalization::UnicodeNormalization;
 
 pub(super) use label::{
     inline_edition, label_year, ordinal, same_statement, season, split_statement, statement,
-    with_extra, year_volume, yearly,
+    year_volume, yearly,
 };
 pub(super) use sound::{alike, continental_sound, kana_sound, latin_sound};
 pub(super) use support::{retargets, support_names, supported_at, supports};

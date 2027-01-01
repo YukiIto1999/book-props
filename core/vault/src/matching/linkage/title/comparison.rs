@@ -3,6 +3,7 @@ use super::super::text::{
     KINDS, Script, alike, count, kana_sound, latin_sound, length, script, spelled,
 };
 use super::{CUT, Need, Title};
+use book_props_statement::special_edition;
 use std::cmp::Ordering;
 
 /// One title writes every letter in Latin and the other writes none in Latin: the titles cannot
@@ -384,7 +385,7 @@ pub(super) fn incompatible(
                     && !title
                         .part_words
                         .iter()
-                        .any(|word| accompanies(word) || word.ends_with("特装版")));
+                        .any(|word| accompanies(word) || special_edition(word)));
         // A store cuts a long listing to a fixed width, inside a word of the part if need be, as
         // `初めてのWebGL 2 JavaScriptで開発するリアルタイム3Dアプ` for the part
         // `JavaScriptで開発するリアルタイム3Dアプリケーション`.

@@ -3,10 +3,10 @@ use super::super::text::{
     KINDS, SEPARATORS, Shelved, collection, counts, digit_runs, digits, format, halved,
     inline_edition, kept, key, raw_words, segments, shelved, spelled, split_scripts,
     split_statement, split_word, statement, strip_notes, support_names, supported_at, supports,
-    title_text, volume_word, with_extra,
+    title_text, volume_word,
 };
 use super::{Need, Shelf, Title, grams, part_name, series_code};
-use book_props_statement::edition_number;
+use book_props_statement::{edition_number, with_extra};
 
 impl Shelf {
     fn of(text: &str, volume: Option<&str>, part: Option<&str>) -> Option<Self> {

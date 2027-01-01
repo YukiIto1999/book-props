@@ -373,7 +373,7 @@ pub(super) fn titled<'a>(
         .filter_map(|book| page.candidate(book, books))
         .filter(|candidate| {
             let title = &candidate.signals.title;
-            title.exact && !title.part_apart
+            title.exact && !title.part_apart || title.version
         })
         .partition(|candidate| numbered && revises(product, &page, candidate, books));
     if let [only] = revised.as_slice() {

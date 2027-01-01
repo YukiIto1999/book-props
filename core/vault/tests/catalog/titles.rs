@@ -831,7 +831,7 @@ fn a_title_is_read_past_the_notation_of_a_store_or_a_catalogue() {
             "b title authors inferredBook inferredEdition",
         ),
         (
-            json!({"title":"生命(改訂)の設計","authors":["山田 太郎"]}),
+            json!({"title":"生命(進化)の設計","authors":["山田 太郎"]}),
             json!([{"id":"b","title":"生命の設計","authors":["山田 太郎"]}]),
             "other",
         ),

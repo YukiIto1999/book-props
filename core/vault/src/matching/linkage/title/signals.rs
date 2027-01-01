@@ -70,6 +70,8 @@ pub(in crate::matching::linkage) struct TitleSignals {
     pub(in crate::matching::linkage) exact: bool,
     /// The same words, but only one title names a [part](Title::part_apart) of the work.
     pub(in crate::matching::linkage) part_apart: bool,
+    /// The same words, but one title [adds](Title::adds_version) a word that names a version.
+    pub(in crate::matching::linkage) version: bool,
     /// The titles differ in one letter inside a long title, as a misprint does: the same writers
     /// support the spelling variant.
     pub(super) respelled: bool,
@@ -285,6 +287,7 @@ impl TitleSignals {
             sibling,
             exact,
             part_apart: exact && product.part_apart(stored),
+            version: product.adds_version(stored) || stored.adds_version(product),
             respelled: !exact && similar(&product.key, &stored.key),
             truncated: !exact
                 && product.volumes.is_empty()

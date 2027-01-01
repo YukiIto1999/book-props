@@ -1,6 +1,7 @@
 //! Edition labels and the revisions they state.
 use super::{
-    catalog, decide, explained, listing, northern, northern_book, request, stored_book, tokumaru,
+    beside, catalog, decide, explained, listing, northern, northern_book, request, shelf,
+    stored_book, tokumaru,
 };
 use serde_json::{Value, json};
 
@@ -217,6 +218,72 @@ fn a_numbered_special_edition_is_another_edition_of_the_same_book() {
                 );
             }
         }
+    }
+}
+
+#[test]
+fn a_word_that_states_an_edition_sets_no_book_apart() {
+    for (word, revised) in [
+        ("新版", true),
+        ("改版", true),
+        ("新訳版", true),
+        ("新訂版", true),
+        ("増補新訂版", true),
+        ("改訂完全版", true),
+        ("限定版", false),
+        ("愛蔵版", false),
+        ("新装復刻版", false),
+        ("小冊子付き限定版", false),
+    ] {
+        let title = format!("図録 {word}");
+        for (listed, stored) in [(title.as_str(), "図録"), ("図録", &title)] {
+            assert_eq!(beside(listed, stored)[1], "b", "{listed} / {stored}");
+        }
+        // Only a revised text tells another edition by the word alone.
+        let page = json!({"title":title,"authors":["山田 太郎"],"isbns":["9780262033848"]});
+        let books = json!([{"id":"b","title":"図録","authors":["山田 太郎"],
+            "editions":[{"id":"e","owned":true,"isbns":["9780306406157"]}]}]);
+        let found = request("inspect", page, shelf(books));
+        let expected = if revised {
+            "otherEdition"
+        } else {
+            "unknownEdition"
+        };
+        assert_eq!(found["ownership"], expected, "{title} {found}");
+    }
+    for (listed, stored, expected) in [
+        ("図録 増補", "図録", ["b", "b"]),
+        ("図録改訂完全版", "図録", ["b", "b"]),
+        ("明治維新改訂版", "明治維新", ["b", "b"]),
+        ("図録 第4版改訂完全版", "図録 第4版", ["b", "b"]),
+        ("図録 第4版対応", "図録 第4版", ["other", "other"]),
+        ("図録 小冊子付き限定版", "図録 限定版", ["b/e", "b"]),
+        // What the title is about may end as a revision does.
+        ("診療報酬改訂", "診療報酬", ["chooseBook", "other"]),
+    ] {
+        assert_eq!(beside(listed, stored), expected, "{listed} / {stored}");
+    }
+}
+
+#[test]
+fn a_version_by_another_name_leaves_the_book_to_the_user_whatever_its_number() {
+    for word in ["劇場版", "文庫版", "最新版", "25周年記念版"] {
+        let title = format!("図録 {word}");
+        for (listed, stored) in [(title.as_str(), "図録"), ("図録", &title)] {
+            assert_eq!(
+                beside(listed, stored)[1],
+                "chooseBook",
+                "{listed} / {stored}"
+            );
+        }
+    }
+    for (listed, stored) in [
+        ("図録 劇場版", "図録 2"),
+        ("図録 劇場版", "図録 文庫版"),
+        ("図録 南の島 劇場版", "図録"),
+        ("劇場版", "図録"),
+    ] {
+        assert_eq!(beside(listed, stored)[1], "other", "{listed} / {stored}");
     }
 }
 

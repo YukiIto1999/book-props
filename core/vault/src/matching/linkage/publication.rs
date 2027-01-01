@@ -1,8 +1,8 @@
 //! Dates and edition statements, compared one edition at a time.
 use super::differ;
-use super::text::{SEPARATORS, folded, key, label_year, ordinal, season, with_extra};
+use super::text::{SEPARATORS, folded, key, label_year, ordinal, season};
 use crate::model::Edition;
-use book_props_statement::{distinct_editions, edition_parts};
+use book_props_statement::{distinct_editions, edition_parts, special_edition, with_extra};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum When {
@@ -132,7 +132,7 @@ pub(super) fn labels_conflict(product: Option<&str>, stored: Option<&str>) -> bo
     let product_statement = product.and_then(|label| edition_parts(label).0);
     let stored_statement = stored.and_then(|label| edition_parts(label).0);
     let missing_extra = |one: Option<&str>, other: Option<&str>| {
-        one.is_some_and(with_extra) && !other.is_some_and(|label| label.ends_with("特装版"))
+        one.is_some_and(with_extra) && !other.is_some_and(special_edition)
     };
     if missing_extra(product_statement, stored_statement)
         || missing_extra(stored_statement, product_statement)

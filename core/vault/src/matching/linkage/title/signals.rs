@@ -4,7 +4,7 @@ use super::super::text::{
 };
 use super::super::{Imprint, Signals, When};
 use super::comparison::{
-    CORE, Numbers, Overlap, ending, foreign, incompatible, numbers, replaces, same_volume,
+    CORE, Numbers, Overlap, ends_alike, foreign, incompatible, numbers, replaces, same_volume,
     sounds_alike, telling, tells, word_cover,
 };
 use super::relation::Heading;
@@ -22,7 +22,8 @@ pub(in crate::matching::linkage) struct TitleSignals {
     pub(super) replaced: bool,
     /// The share of each title's telling words that the other whole title holds.
     words: [f64; 2],
-    ending: f64,
+    /// The titles share a long ending, as [`ends_alike`] tells.
+    ends_alike: bool,
     sound: f64,
     pub(in crate::matching::linkage) named_part: bool,
     pub(in crate::matching::linkage) abridged: bool,
@@ -249,7 +250,7 @@ impl TitleSignals {
             full: Overlap::of(&product.full_grams, &stored.full_grams),
             replaced,
             words,
-            ending: ending(product, stored),
+            ends_alike: ends_alike(product, stored),
             sound: sounds_alike(product, stored),
             named_part,
             abridged,
@@ -346,15 +347,10 @@ impl TitleSignals {
         self.words[0].max(self.words[1]) >= 1.0
     }
 
-    /// The titles share a long ending, as [`ending`] tells.
-    const fn ends_alike(&self) -> bool {
-        self.ending >= 0.5
-    }
-
     /// The titles end alike, and the listing holds the telling words of the stored title or
     /// most words of each.
     pub(super) const fn anchored(&self) -> bool {
-        self.ends_alike() && (self.words[1] >= 1.0 || self.least() >= 0.4)
+        self.ends_alike && (self.words[1] >= 1.0 || self.least() >= 0.4)
     }
 
     /// The words each title holds alone sound alike, as [`sounds_alike`] tells.

@@ -183,7 +183,7 @@ pub(super) fn word_cover(title: &Title, other: &str) -> f64 {
 /// A long shared ending distinguishes two books even when a catalogue inserts a series
 /// or a second spelling between work and subtitle. A number alone is not such an ending, nor the
 /// end of a word on both sides: `アイテムガイド` and `エネミーガイド` share no ending.
-pub(super) fn ending(left: &Title, right: &Title) -> f64 {
+pub(super) fn ends_alike(left: &Title, right: &Title) -> bool {
     // The same kind of manual exists for unrelated works, often from
     // the same writing team and publisher.
     if left.words.first() != right.words.first()
@@ -191,7 +191,7 @@ pub(super) fn ending(left: &Title, right: &Title) -> f64 {
             .iter()
             .any(|kind| left.key.ends_with(kind) || right.key.ends_with(kind))
     {
-        return 0.0;
+        return false;
     }
     let common = left
         .key
@@ -221,7 +221,7 @@ pub(super) fn ending(left: &Title, right: &Title) -> f64 {
         telling(lead).next().is_some() && !telling(lead).any(|word| other.contains(word.as_str()))
     };
     if apart(left_lead, right_lead) && apart(right_lead, left_lead) {
-        return 0.0;
+        return false;
     }
     // The longest shared ending that starts a word of the title.
     let whole = |title: &Title| {
@@ -244,9 +244,8 @@ pub(super) fn ending(left: &Title, right: &Title) -> f64 {
         .rev()
         .take(shared)
         .filter(|c| c.is_alphabetic())
-        .take(6)
-        .count();
-    count(letters) / 6.0
+        .take(3);
+    letters.count() == 3
 }
 
 /// How alike the words one title holds alone sound in Latin letters to the words the other

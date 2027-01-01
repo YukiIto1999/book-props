@@ -175,7 +175,9 @@ fn english_edition(label: &str) -> Option<u32> {
     let number = ["st", "nd", "rd", "th"]
         .iter()
         .find_map(|suffix| ordinal.strip_suffix(suffix))?;
-    (!number.is_empty() && number.bytes().all(|digit| digit.is_ascii_digit()))
+    number
+        .bytes()
+        .all(|digit| digit.is_ascii_digit())
         .then(|| number.parse().ok())
         .flatten()
         .filter(|number| *number > 0)

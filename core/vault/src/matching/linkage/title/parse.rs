@@ -408,7 +408,7 @@ impl Collected {
                 && self
                     .words
                     .iter()
-                    .any(|word| word.len() > joined.len() && word.ends_with(joined.as_str()))
+                    .any(|word| word.ends_with(joined.as_str()))
         };
         if added.is_empty() || glued() {
             return Some(added);

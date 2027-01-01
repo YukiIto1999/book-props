@@ -8,11 +8,11 @@ use super::title::{CORE, SeriesCode, Title, TitleSignals, series_code, telling};
 use super::{Candidate, Signals};
 use crate::bibliography::{before_known_series, same_heading, split_volume, volume_apart};
 use crate::matching::credits::{Credit, credit, names_writer, same_name};
-use crate::matching::names::{Name, names};
-use crate::matching::publisher::{Imprint, imprint, issuer_names};
-use crate::matching::{
+use crate::matching::heading::{
     Spelling, alternatives, contradictory_volume, main_heading, product_key, stored_key,
 };
+use crate::matching::names::{Name, names};
+use crate::matching::publisher::{Imprint, imprint, issuer_names};
 use crate::model::{Book, Edition, Product};
 
 /// The words of a series name or an edition label, split at spaces and separators.

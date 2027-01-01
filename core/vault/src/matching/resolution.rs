@@ -1,13 +1,14 @@
 //! Only independent observations may corroborate each other. Compare candidates by
 //! confidence bands, never by adding points for repeated names, codes or editions.
+use super::choice::{creates_book, unarchived_ids};
 use super::credits::{Credit, credit, names_writer};
+use super::edition::{EditionMatch, Evidence};
+use super::heading::{
+    Spelling, TitleMatch, alternatives, listing_of, product_key, same_title, stored_key,
+};
 use super::names::{Likeness, Name, Role, names};
 use super::publisher::{Imprint, imprint, issuer_names};
 use super::text::similar;
-use super::{
-    EditionMatch, Evidence, Spelling, TitleMatch, creates_book, listing_of, product_key,
-    same_title, stored_key, unarchived_ids,
-};
 use crate::identity::{Listing, is_isbn_key, normalized};
 use crate::model::{Action, Book, Decision, Edition, MatchReason as R, Product};
 use book_props_statement::{distinct_editions, edition_number, names_revision, same_label};
@@ -378,7 +379,7 @@ pub(super) fn resolve<'a>(
         let primary = same_title(book, product, key, &stored);
         let alternate = !archived
             && named
-            && super::alternatives(book).any(|spelling| spelling.names(key, &page.people));
+            && alternatives(book).any(|spelling| spelling.names(key, &page.people));
         let (title, credit) = if alternate {
             (Heading::Full, Credit::Exact)
         } else {

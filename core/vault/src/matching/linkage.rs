@@ -10,7 +10,10 @@ mod listing;
 mod publication;
 mod title;
 
+use super::choice::{creates_book, unarchived_ids};
 use super::credits::{Credit, credit};
+use super::edition::{EditionMatch, Evidence};
+use super::heading::{Spelling, main_heading, product_key};
 use super::names::names;
 use super::publisher::{Imprint, imprint, issuer_names, joint_imprint};
 use super::text;
@@ -19,9 +22,6 @@ use publication::{When, labels_conflict, when};
 use text::{folded, format, length, ordinal, same_statement, spelled};
 use title::{CORE, Overlap, Title, TitleSignals};
 
-use super::{
-    EditionMatch, Evidence, Spelling, creates_book, main_heading, product_key, unarchived_ids,
-};
 use crate::bibliography::{same_heading, volume_apart};
 use crate::identity::{is_isbn_key, normalized};
 use crate::model::{Action, Book, Decision, Edition, IdentifierKind, MatchReason as R, Product};

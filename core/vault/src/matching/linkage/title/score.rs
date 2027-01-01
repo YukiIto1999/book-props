@@ -5,7 +5,7 @@ mod calibration;
 mod model;
 
 use super::super::{Credit, Imprint, Signals, When};
-use super::Numbers;
+use super::comparison::Numbers;
 use model::Facts;
 
 impl Signals {

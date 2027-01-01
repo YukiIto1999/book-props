@@ -3,7 +3,8 @@
 //! Compare the work before comparing editions. A conflicting volume, part or writer cannot be
 //! outweighed by a publisher or a date shared across a series. Rank the remaining books using
 //! the best reading of the listing against each book; two readings of one book never compete.
-//! Only corroborated, unambiguous matches can name a book. Nothing here authorizes a write.
+//! Only corroborated, unambiguous matches can name a book. Nothing here authorizes a write: the
+//! caller leaves the book to the user.
 
 mod listing;
 mod publication;
@@ -18,9 +19,9 @@ use publication::{When, labels_conflict, when};
 use text::{folded, format, length, ordinal, same_statement, spelled};
 use title::{CORE, Overlap, Title, TitleSignals};
 
-use super::{EditionMatch, Evidence, Spelling, main_heading, unarchived_ids};
+use super::{EditionMatch, Evidence, Spelling, creates_book, main_heading, unarchived_ids};
 use crate::identity::{is_isbn_key, normalized};
-use crate::model::{Book, Decision, Edition, IdentifierKind, MatchReason as R, Product};
+use crate::model::{Action, Book, Decision, Edition, IdentifierKind, MatchReason as R, Product};
 use book_props_statement::{distinct_editions, names_revision, same_label};
 
 /// Five-fold validation grouped by heading. Scores below OFFER do not compete;
@@ -297,6 +298,7 @@ fn explain_publication(imprint: Imprint, when: When, reasons: &mut Vec<R>) {
 pub(super) fn locate<'a>(
     books: &'a [Book],
     product: &Product,
+    action: Action,
     reasons: &mut Vec<R>,
 ) -> Result<Option<(&'a Book, Basis)>, Decision> {
     let title = Title::of(product);
@@ -334,7 +336,7 @@ pub(super) fn locate<'a>(
     }
     Err(Decision::ChooseBook {
         book_ids: unarchived_ids(candidates.iter().map(|candidate| candidate.book)),
-        new_book: false,
+        new_book: creates_book(action),
     })
 }
 
@@ -344,6 +346,7 @@ pub(super) fn locate<'a>(
 pub(super) fn revision<'a>(
     books: &'a [Book],
     product: &Product,
+    action: Action,
     reasons: &mut Vec<R>,
 ) -> Result<Option<&'a Book>, Decision> {
     let label = product.label.as_deref().map(normalized);
@@ -394,7 +397,7 @@ pub(super) fn revision<'a>(
             reasons.push(R::CompetingBooks);
             Err(Decision::ChooseBook {
                 book_ids: unarchived_ids(candidates.iter().map(|c| c.book)),
-                new_book: false,
+                new_book: creates_book(action),
             })
         }
     }

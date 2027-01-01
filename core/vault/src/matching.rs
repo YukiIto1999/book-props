@@ -603,8 +603,7 @@ fn locate_book<'a>(
     }
     // Nothing on the product names an edition: only the bibliographic fields can link it.
     if inspect_only && codes.keys.is_empty() && references.keys.is_empty() {
-        return linkage::locate(books, product, reasons)
-            .map(|found| found.map(|(book, basis)| (book, Route::Bibliography(basis))));
+        return inferred(books, product, codes, references, action, reasons);
     }
     // No direct or cited work matched. A separate ISBN advertised for this work
     // makes a title-only link to an unrelated numbered record unsafe (a catalogue
@@ -615,7 +614,7 @@ fn locate_book<'a>(
         .any(|k| is_isbn_key(k) && !codes.names(k));
     // A title can rule out the entire catalogue without identifying a book: `unsettled` then lets
     // the user pick any.
-    let resolved = resolution::resolve(
+    if let Some(book) = resolution::resolve(
         books,
         product,
         &title,
@@ -623,25 +622,44 @@ fn locate_book<'a>(
         unmatched_reference,
         codes.keys.iter().any(|key| is_isbn_key(key)),
         reasons,
-    )?;
-    if resolved.is_none() && !inspect_only && !named && codes.keys.is_empty() {
-        return Err(insufficient_evidence(books, action));
-    }
-    if resolved.is_none()
-        && inspect_only
-        && let Some(book) = resolution::collected(books, product, reasons)
-    {
+    )? {
         return Ok(Some((book, Route::Direct)));
     }
-    if resolved.is_none()
-        && inspect_only
-        && references.keys.is_empty()
-        && codes.keys.iter().any(|key| is_isbn_key(key))
-    {
-        return linkage::revision(books, product, reasons)
+    if !inspect_only && !named && codes.keys.is_empty() {
+        return Err(insufficient_evidence(books, action));
+    }
+    match inferred(books, product, codes, references, action, reasons)? {
+        // An inference shows a book on inspection; a write leaves the same book to the user.
+        Some((book, _)) if !inspect_only => Err(Decision::ChooseBook {
+            book_ids: vec![book.id.clone()],
+            new_book: creates_book(action),
+        }),
+        found => Ok(found),
+    }
+}
+
+/// The book that only the bibliographic fields suggest, once no number and no title with its
+/// writers names one.
+fn inferred<'a>(
+    books: &'a [Book],
+    product: &Product,
+    codes: &Codes,
+    references: &Codes,
+    action: Action,
+    reasons: &mut Vec<R>,
+) -> Result<Option<(&'a Book, Route)>, Decision> {
+    if codes.keys.is_empty() && references.keys.is_empty() {
+        return linkage::locate(books, product, action, reasons)
+            .map(|found| found.map(|(book, basis)| (book, Route::Bibliography(basis))));
+    }
+    if let Some(book) = resolution::collected(books, product, reasons) {
+        return Ok(Some((book, Route::Direct)));
+    }
+    if references.keys.is_empty() && codes.keys.iter().any(|key| is_isbn_key(key)) {
+        return linkage::revision(books, product, action, reasons)
             .map(|found| found.map(|book| (book, Route::Direct)));
     }
-    Ok(resolved.map(|book| (book, Route::Direct)))
+    Ok(None)
 }
 
 /// Whether the action may record the product as a book not stored yet.

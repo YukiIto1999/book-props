@@ -489,9 +489,14 @@ pub(super) fn reissued(product: &Product, book: &Book) -> bool {
             label.as_deref().and_then(year_label),
         )
         && page.credit(book).shared()
-        && (same_title(book, product, &product_key(product), &stored_key(book))
-            == Some(TitleMatch::Complete)
-            || super::linkage::reissues_title(product, book))
+        && gives_title(product, &product_key(product), book)
+}
+
+/// Whether the product gives the whole title of the book, with at most the name of its series or
+/// of a collection added.
+fn gives_title(product: &Product, heading: &str, book: &Book) -> bool {
+    same_title(book, product, heading, &stored_key(book)) == Some(TitleMatch::Complete)
+        || super::linkage::reissues_title(product, book)
 }
 
 /// Whether another publisher released the product in a later year than the one given.
@@ -514,33 +519,28 @@ pub(super) fn collected<'a>(
     reasons: &mut Vec<R>,
 ) -> Option<&'a Book> {
     let page = Page::new(product);
+    let heading = product_key(product);
     let mut found = books.iter().filter_map(|book| {
-        if book.archived_at.is_some() || !super::linkage::reissues_title(product, book) {
+        if book.archived_at.is_some() {
             return None;
         }
+        // Others wrote most books of a library: tell so before reading the title.
         let credit = page.credit(book);
+        if !credit.shared() || !gives_title(product, &heading, book) {
+            return None;
+        }
         let mut active = book.editions.iter().filter(|e| e.archived_at.is_none());
-        let known = match credit {
-            Credit::Exact if active.clone().all(|e| e.series.is_empty()) => true,
-            _ if credit.shared() => {
-                reissued(product, book)
-                    || active.next().is_some_and(|edition| {
-                        let details = &edition.details;
-                        let date = details
-                            .published_on
-                            .as_deref()
-                            .or(details.published_month.as_deref());
-                        active.next().is_none()
-                            && released_later(
-                                &page,
-                                product,
-                                edition,
-                                date.and_then(|d| d.get(..4)),
-                            )
-                    })
-            }
-            _ => false,
-        };
+        let known = credit == Credit::Exact && active.clone().all(|e| e.series.is_empty())
+            || reissued(product, book)
+            || active.next().is_some_and(|edition| {
+                let details = &edition.details;
+                let date = details
+                    .published_on
+                    .as_deref()
+                    .or(details.published_month.as_deref());
+                active.next().is_none()
+                    && released_later(&page, product, edition, date.and_then(|d| d.get(..4)))
+            });
         known.then_some((book, credit))
     });
     let (book, credit) = found.next().filter(|_| found.next().is_none())?;

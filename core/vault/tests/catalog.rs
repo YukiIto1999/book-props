@@ -5843,18 +5843,28 @@ fn explained(action: &str, page: Value, books: Value) -> String {
 }
 
 /// The record a page names (`book` or `book/edition`), `other` for a book not on the shelf, or the
-/// question the page leaves open.
+/// question the page leaves open. A purchase adds a book without asking only where the inspection
+/// finds none.
 fn verdict(action: &str, page: Value, books: Value) -> String {
-    let found = request(action, page, shelf(books));
+    let books = shelf(books);
+    let found = request(action, page.clone(), books.clone());
     let text = |value: &Value| value.as_str().map(str::to_owned);
-    match (text(&found["bookId"]), text(&found["editionId"])) {
+    let verdict = match (text(&found["bookId"]), text(&found["editionId"])) {
         (Some(book), Some(edition)) => format!("{book}/{edition}"),
         (Some(book), None) => book,
         _ => match found["decision"]["kind"].as_str().expect("decision") {
             "none" | "createBook" => "other".to_owned(),
             question => question.to_owned(),
         },
+    };
+    if action == "inspect" && verdict != "other" {
+        let bought = request("purchase", page.clone(), books.clone());
+        assert_ne!(
+            bought["decision"]["kind"], "createBook",
+            "{verdict}: {page} / {books}"
+        );
     }
+    verdict
 }
 
 #[test]
@@ -6369,13 +6379,13 @@ fn a_book_stored_with_the_mark_for_its_hyphens_answers_every_page_as_the_hyphens
             for isbns in [json!([]), json!(["9780262033848"])] {
                 let page = json!({"title":listed,"authors":[writer],"isbns":isbns});
                 let answers = |title: &str, writer: &str| {
-                    let books = shelf(json!([{"id":"book","title":title,"authors":[writer],
-                        "editions":[{"id":"copy","owned":true,"isbns":["9780306406157"]}]}]));
+                    let books = json!([{"id":"book","title":title,"authors":[writer],
+                        "editions":[{"id":"copy","owned":true,"isbns":["9780306406157"]}]}]);
                     ["inspect", "purchase"]
-                        .map(|action| request(action, page.clone(), books.clone()))
+                        .map(|action| explained(action, page.clone(), books.clone()))
                 };
                 let found = answers(title, writer);
-                assert_eq!(found[0]["bookId"], "book", "{page} {}", found[0]);
+                assert!(found[0].starts_with("book"), "{page} {found:?}");
                 let stored = answers(marked, "エバーハルト・シュミットーアスマン");
                 assert_eq!(stored, found, "{page}");
             }

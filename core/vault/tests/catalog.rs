@@ -2958,11 +2958,12 @@ fn only_a_different_position_in_the_same_series_separates_simultaneous_publicati
         let found = request("inspect", page, books.clone());
         assert_eq!(found["ownership"], status, "{credited} {found}");
     }
-    // Only books that carry an ISBN and the same label are volumes of a set.
-    for (numbered, label, status) in [
-        (true, "新装版", "unowned"),
-        (true, "改訂版", "unknownEdition"),
-        (false, "新装版", "sameEdition"),
+    // Only books of one publisher that carry an ISBN and the same label are volumes of a set.
+    for (publisher, numbered, label, status) in [
+        ("北社", true, "新装版", "unowned"),
+        ("北社", true, "改訂版", "unknownEdition"),
+        ("北社", false, "新装版", "sameEdition"),
+        ("南社", true, "新装版", "unknownEdition"),
     ] {
         let mut stored = books.clone();
         stored[0]["editions"][0]["label"] = json!(label);
@@ -2970,9 +2971,10 @@ fn only_a_different_position_in_the_same_series_separates_simultaneous_publicati
             stored[0]["editions"][0]["isbns"] = json!([]);
         }
         let page = json!({"title":"文学選","authors":["著者"],"label":"新装版",
-            "series":"北文庫 ; ハ15-4","details":details,"isbns":["9784296070992"]});
+            "series":"北文庫 ; ハ15-4","isbns":["9784296070992"],
+            "details":{"publisher":publisher,"publishedOn":"2025-10-31"}});
         let found = request("inspect", page, stored);
-        assert_eq!(found["ownership"], status, "{numbered} {label} {found}");
+        assert_eq!(found["ownership"], status, "{publisher} {label} {found}");
     }
 }
 
@@ -5684,6 +5686,48 @@ fn a_label_names_an_edition_that_carries_it_and_never_overrules_an_isbn_otherwis
     let page = json!({"title":"天体観測","authors":["山田"]});
     let undecided = request("inspect", page, json!([books[0], twin]));
     assert_eq!(undecided["reasons"], json!(["competingBooks"]));
+}
+
+#[test]
+fn the_label_of_an_edition_by_another_publisher_leaves_the_edition_to_the_user() {
+    let mut books = json!([{"id":"book","title":"文学選","authors":["著者"],"wanted":false,
+        "editions":[{"id":"north","label":"新装版","isbns":["9784000000017"],"owned":true,
+            "details":{"publisher":"北社"}}]}]);
+    let page = |isbns: Value| {
+        json!({"title":"文学選","authors":["著者"],"label":"新装版","isbns":isbns,
+            "details":{"publisher":"南社"}})
+    };
+    for isbns in [json!(["9784296070992"]), json!([])] {
+        let seen = request("inspect", page(isbns.clone()), books.clone());
+        assert_eq!(seen["ownership"], "unknownEdition", "{seen}");
+        let asked = request("purchase", page(isbns.clone()), books.clone());
+        assert_eq!(
+            asked["decision"],
+            json!({"kind":"chooseEdition","editionIds":["north"],"newEdition":true})
+        );
+        for (picked, kind) in [("new", "addEdition"), ("north", "update")] {
+            let selection = json!({"bookId":"book","editionId":picked});
+            let chosen = decide(
+                "purchase",
+                page(isbns.clone()),
+                books.clone(),
+                Some(selection),
+            );
+            assert_eq!(chosen["decision"]["kind"], kind, "{chosen}");
+        }
+    }
+
+    // Nor does it contradict the ISBN of an edition recorded without a label.
+    let editions = books[0]["editions"].as_array_mut().expect("editions");
+    editions.push(json!({"id":"south","isbns":["9784296070992"],"owned":false,
+        "details":{"publisher":"南社"}}));
+    let known = request("purchase", page(json!(["9784296070992"])), books.clone());
+    assert_eq!(known["editionId"], "south", "{known}");
+
+    // Of two editions with the label, the publisher tells which.
+    books[0]["editions"][1]["label"] = json!("新装版");
+    let told = request("inspect", page(json!([])), books);
+    assert_eq!(told["editionId"], "south", "{told}");
 }
 
 #[test]

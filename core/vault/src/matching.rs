@@ -19,6 +19,7 @@ use crate::model::{
 use book_props_statement::{distinct_editions, edition_number, names_revision, same_label};
 use credits::same_writers;
 use names::{Name, names};
+use publisher::{Imprint, imprint, issuer_names};
 use std::borrow::Cow;
 
 /// The product's ISBNs and other identifiers in canonical form, and the keys they name editions
@@ -786,6 +787,13 @@ impl<'a> Evidence<'a> {
         })
     }
 
+    /// Whether the label tells the edition: another publisher gives the same label, as `新装版`,
+    /// to an edition of its own.
+    fn named_by_label(&self, edition: &Edition) -> bool {
+        self.has_label(edition)
+            && imprint(&issuer_names(&self.product.details), edition) != Imprint::Different
+    }
+
     /// Compare editions only after identifying the book and ruling out shared keys and labels.
     /// The side without a label predates a revision named on the other side only when it has an
     /// ISBN and the revision has a key of its own. Without the revision's key, the side without
@@ -881,7 +889,7 @@ impl<'a> Evidence<'a> {
             None
         };
         let edition = if let Some(target) = target {
-            let named = self.label.is_some() && visible().any(|item| self.has_label(item));
+            let named = self.label.is_some() && visible().any(|item| self.named_by_label(item));
             if !self.compatible_label(target, named) {
                 return Err(Ambiguous);
             }
@@ -891,7 +899,7 @@ impl<'a> Evidence<'a> {
         {
             referenced
         } else {
-            let mut labelled = visible().filter(|item| self.has_label(item));
+            let mut labelled = visible().filter(|item| self.named_by_label(item));
             let Some(known) = labelled.next() else {
                 if let Route::Bibliography(basis) = self.route {
                     return Ok(linkage::edition(self, basis, active, reasons));

@@ -174,7 +174,9 @@ impl<'a> Candidate<'a> {
             book,
             signals,
             score,
-            warning: warning || signals.imprint == Imprint::Different && !signals.credit.shared(),
+            warning: warning
+                || signals.title.part_apart
+                || signals.imprint == Imprint::Different && !signals.credit.shared(),
         })
     }
 
@@ -392,6 +394,7 @@ pub(super) fn revision<'a>(
         }
         if let Some(candidate) = page.candidate(&title, book, books)
             && candidate.signals.title.exact
+            && !candidate.signals.title.part_apart
             && candidate.signals.credit.shared()
             && book.editions.iter().any(|edition| {
                 edition.archived_at.is_none() && imprint(&page.imprints, edition) == Imprint::Same

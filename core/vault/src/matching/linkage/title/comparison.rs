@@ -372,11 +372,7 @@ pub(super) fn incompatible(
         // lacks, as `パラノイア〈ハイプログラマーズ〉` for `パラノイア〈インターナルセキュリティ〉`.
         if title.key == other.key
             && title.binding == other.binding
-            && (other.required.is_empty()
-                || title
-                    .required
-                    .iter()
-                    .all(|need| other.required.contains(need) || need.met(other)))
+            && (other.required.is_empty() || title.required.iter().all(|need| need.met(other)))
         {
             return false;
         }

@@ -6,7 +6,7 @@ use super::super::text::{
 use super::comparison::{
     CORE, Numbers, Overlap, incompatible, numbers, replaces, same_volume, telling, tells,
 };
-use super::{ALIKE, CUT, Title};
+use super::{ALIKE, CUT, Need, Title};
 
 impl Title {
     /// Whether every kind the title names is one the other title states somewhere, or a word of
@@ -527,10 +527,23 @@ impl Title {
             || stored.holds_words(self)
     }
 
+    /// Whether only one of the titles names a part of the work, in a note, as `図録 (発展編)` beside
+    /// `図録`: a part is a volume by another name. Beside the same volume it names that volume.
+    pub(super) fn part_apart(&self, other: &Self) -> bool {
+        let lacks = |title: &Self, other: &Self| {
+            title
+                .required
+                .iter()
+                .any(|need| matches!(need, Need::Text(_)) && !need.met(other))
+        };
+        same_volume(self, other) != Some(true) && (lacks(self, other) || lacks(other, self))
+    }
+
     /// Whether the title is the other, or the other followed only by the name of a collection and
     /// its number, as `設計入門 北文庫 12`.
     pub(in crate::matching::linkage) fn reissues(&self, other: &Self) -> bool {
         if self.volumes != other.volumes
+            || self.part_apart(other)
             || incompatible(self, other, numbers(self, other), same_volume(self, other))
             || self
                 .notes

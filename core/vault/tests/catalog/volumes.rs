@@ -1,6 +1,7 @@
 //! Volumes and parts, and the numbers that are neither.
 use super::{
-    answers, catalog, listing, northern, northern_book, request, shelf, stored_book, verdict,
+    answers, beside, catalog, listing, northern, northern_book, request, shelf, stored_book,
+    verdict,
 };
 use serde_json::{Value, json};
 
@@ -258,6 +259,30 @@ fn a_part_named_in_angle_brackets_tells_books_of_one_title_apart() {
         json!([book("book", "令和09-10年 迷宮都市の歩き方の教科書")]),
     );
     assert_eq!(r["bookId"], "book", "{r}");
+}
+
+/// A part is a volume by another name: a title without it is offered, and is another book with an
+/// ISBN of its own.
+#[test]
+fn a_part_that_only_one_title_names_does_not_settle_the_book() {
+    let same = ["b", "b"];
+    for (listed, stored, expected) in [
+        ("図録 (発展編)", "図録", ["chooseBook", "other"]),
+        (
+            "迷宮都市〈ハイエンダーズ〉",
+            "迷宮都市",
+            ["chooseBook", "other"],
+        ),
+        ("図録〈発展編〉", "図録 (発展編)", same),
+        ("図録 (発展編)", "図録 (入門編)", ["other", "other"]),
+        ("設計Ⅲ応用編", "設計Ⅲ応用編", same),
+        // A collection in the same brackets is no part.
+        ("物語〈北選書〉", "物語", same),
+    ] {
+        for (listed, stored) in [(listed, stored), (stored, listed)] {
+            assert_eq!(beside(listed, stored), expected, "{listed} / {stored}");
+        }
+    }
 }
 
 #[test]

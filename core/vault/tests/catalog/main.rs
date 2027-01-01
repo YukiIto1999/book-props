@@ -127,6 +127,18 @@ fn verdict(action: &str, page: Value, books: Value) -> String {
     verdict
 }
 
+/// What a page of a title says of the book stored under another, by the same writer: without a
+/// number, and with an ISBN that the book does not have.
+fn beside(listed: &str, stored: &str) -> [String; 2] {
+    let writer = json!(["山田 太郎"]);
+    let books = json!([{"id":"b","title":stored,"authors":writer,
+        "editions":[{"id":"e","owned":true,"isbns":["9780306406157"]}]}]);
+    [json!([]), json!(["9780262033848"])].map(|isbns| {
+        let page = json!({"title":listed,"authors":writer,"isbns":isbns});
+        verdict("inspect", page, books.clone())
+    })
+}
+
 /// What the pages of a title say of the book stored under another: by the title alone, with another
 /// ISBN, with the ISBN of the book, as the name of an Amazon listing, and with a reference to the
 /// ISBN of the book.

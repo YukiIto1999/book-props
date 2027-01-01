@@ -1,7 +1,7 @@
 //! Turn titles, volume and part fields into one comparable representation.
 use super::super::text::{
-    KINDS, SEPARATORS, counts, digit_runs, digits, format, halved, inline_edition, kept, key,
-    raw_words, segments, spelled, split_scripts, split_statement, split_word, statement,
+    KINDS, SEPARATORS, collection, counts, digit_runs, digits, format, halved, inline_edition,
+    kept, key, raw_words, segments, spelled, split_scripts, split_statement, split_word, statement,
     strip_notes, support_names, supported_at, supports, title_text, volume_word, with_extra,
 };
 use super::{Need, Title, grams, part_name, series_code};
@@ -19,12 +19,14 @@ impl Title {
         let body = strip_notes(&text, &mut notes, japanese);
         // A note in angle brackets names a part of the work, as `パラノイア〈インターナルセキュリティ〉`,
         // where another bracket may hold the store's series. One with a number states the years
-        // or the volume instead, as `〈令和09-10年〉`, which the other title may write otherwise.
+        // or the volume instead, as `〈令和09-10年〉`, which the other title may write otherwise, and
+        // the name of a collection is none, as `〈北選書〉`.
         let angled = |note: &str| {
             text[..note.as_ptr().addr() - text.as_ptr().addr()].ends_with('〈')
                 && !note.chars().any(|c| c.is_ascii_digit())
                 && !statement(note.trim())
                 && format(note).is_none()
+                && !collection(&key(note))
         };
         let mut collected = Collected {
             required: notes

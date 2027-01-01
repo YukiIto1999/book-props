@@ -26,13 +26,16 @@ enum Need {
 }
 
 impl Need {
+    /// Whether the other title states it. One it needs itself it states, even where its words
+    /// spell a number of it otherwise, as `3` in `Ⅲ応用編`.
     fn met(&self, other: &Title) -> bool {
-        match self {
-            Self::Word(word) => other.words.contains(word),
-            Self::Text(text) => {
-                other.key.contains(text.as_str()) || other.full_key.contains(text.as_str())
+        other.required.contains(self)
+            || match self {
+                Self::Word(word) => other.words.contains(word),
+                Self::Text(text) => {
+                    other.key.contains(text.as_str()) || other.full_key.contains(text.as_str())
+                }
             }
-        }
     }
 }
 

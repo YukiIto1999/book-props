@@ -1,9 +1,11 @@
 //! A title in one spelling, and the notes a store puts around it.
-use super::label::{joined_years, year_volume};
-use super::words::volume_word;
-use super::{BRACKETS, SEPARATORS, folded, is_kanji, key, opening};
+use super::label::{joined_years, split_statement, year_volume};
+use super::words::{spans, volume_word};
+use super::{BRACKETS, SEPARATORS, collection, folded, is_kanji, key, length, opening};
 use crate::bibliography::kanji_number;
+use crate::identity::COLLECTIONS;
 use book_props_statement::is_hyphen;
+use std::ops::Range;
 
 /// A long vowel mark between the endpoints of a date range is a dash, not part of the unit.
 /// Leave it alone in words (including names containing digits).
@@ -125,6 +127,88 @@ fn without_readings(text: &str) -> String {
     }
     plain.push_str(rest);
     plain
+}
+
+/// A title and the collection its words name.
+pub(in crate::matching) struct Shelved<'t> {
+    /// The key of the name of the collection.
+    pub(in crate::matching) name: String,
+    /// The name with the code of the book in it, as `新潮文庫 た-2-5`.
+    pub(in crate::matching) note: &'t str,
+    /// The title without them.
+    pub(in crate::matching) rest: String,
+}
+
+/// The title and the collection that its words name after the work, as `新潮文庫` in
+/// `人間失格 新潮文庫 た-2-5` or `北文庫` in `物語 (北文庫) 2`. A note at either end is no word.
+pub(in crate::matching) fn shelved(text: &str) -> Option<Shelved<'_>> {
+    // Few titles name one: tell so before reading the words.
+    if !COLLECTIONS.iter().any(|kind| text.contains(kind)) {
+        return None;
+    }
+    let body = strip_notes(text, &mut Vec::new(), true);
+    let (at, note) = collected_note(body).or_else(|| {
+        let at = last_collection(body)?;
+        Some((at.clone(), &body[at]))
+    })?;
+    if key(&body[..at.start]).is_empty() {
+        return None;
+    }
+    let from = body.as_ptr().addr() - text.as_ptr().addr();
+    Some(Shelved {
+        name: collection(&key(note))?.to_owned(),
+        note,
+        rest: format!("{}{}", &text[..from + at.start], &text[from + at.end..]),
+    })
+}
+
+/// Where brackets between the words of a title hold the name of a collection, and what they hold.
+fn collected_note(body: &str) -> Option<(Range<usize>, &str)> {
+    BRACKETS.iter().find_map(|&(open, close)| {
+        body.match_indices(open).find_map(|(at, mark)| {
+            let start = at + mark.len();
+            let (note, _) = body[start..].split_once(close)?;
+            collection(&key(note))?;
+            Some((at..start + note.len() + close.len_utf8(), note))
+        })
+    })
+}
+
+/// Where the name of a collection ends the title as a word of its own, with the code of the book
+/// in it. Only the edition may follow.
+fn last_collection(body: &str) -> Option<Range<usize>> {
+    let mut words = Vec::new();
+    spans(body, |start, word| {
+        if !key(word).is_empty() {
+            words.push(start..start + word.len());
+        }
+    });
+    while words
+        .last()
+        .is_some_and(|at| key(split_statement(&body[at.clone()]).0).is_empty())
+    {
+        words.pop();
+    }
+    let end = words.last()?.end;
+    // A code ends in a number, which a letter may precede, as `た` in `た-2-5`.
+    let mut number = false;
+    let mut coded = |word: &str| {
+        let letter = number && length(word) == 1;
+        number = word.ends_with(|c: char| c.is_ascii_digit());
+        number || letter
+    };
+    let (start, filed) = words.iter().rev().find_map(|at| {
+        let word = key(&body[at.clone()]);
+        let filed = collection(&word).is_some();
+        (filed || !coded(&word)).then_some((at.start, filed))
+    })?;
+    // A number outside the brackets that hold the name is a volume, as in `物語 (北文庫 上) 2`.
+    let bracketed = body[start..end].contains(|c: char| {
+        BRACKETS
+            .iter()
+            .any(|&(open, close)| c == open || c == close)
+    });
+    (filed && !bracketed).then_some(start..end)
 }
 
 /// Whether a note holds only a volume or a range of volumes, as `Vol.1〜136`, or, in a Japanese

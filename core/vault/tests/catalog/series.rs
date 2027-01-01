@@ -1,5 +1,5 @@
 //! Series, collections and the names their books share.
-use super::{catalog, explained, listing, request, stored_book};
+use super::{beside, catalog, explained, listing, request, shelf, stored_book, verdict};
 use serde_json::{Value, json};
 
 #[test]
@@ -58,10 +58,9 @@ fn different_isbns_with_store_series_notes_need_a_revision_and_the_same_volume()
         );
         // The page gives another number of its work, and the record has none of them.
         page["workIsbns"] = json!(["9780262033848"]);
-        assert_eq!(
-            request("inspect", page.clone(), books.clone())["ownership"],
-            "unowned"
-        );
+        let asked = request("inspect", page.clone(), books.clone());
+        assert_eq!(asked["ownership"], "undetermined", "{asked}");
+        assert_eq!(asked["decision"]["kind"], "chooseBook");
         page["workIsbns"] = json!([]);
         page["title"] = json!("星の旅 (3) (天体叢書)");
         assert_eq!(
@@ -297,10 +296,15 @@ fn a_store_series_on_an_unmatched_isbn_leaves_the_volume_and_part_intact() {
             "chooseEdition"
         );
     }
-    for title in ["物語 3 (北文庫)", "物語 2 (南文庫)", "物語 2 (北文庫 3)"] {
+    // Another collection, or a number the record does not give, leaves the book to the user.
+    for (title, expected) in [
+        ("物語 3 (北文庫)", "unowned"),
+        ("物語 2 (南文庫)", "undetermined"),
+        ("物語 2 (北文庫 3)", "undetermined"),
+    ] {
         assert_eq!(
             request("inspect", page(title), books.clone())["ownership"],
-            "unowned",
+            expected,
             "{title}"
         );
     }
@@ -634,7 +638,13 @@ fn a_reissue_in_a_paperback_collection_is_another_edition_of_the_book() {
             "2023-10-10",
             "unowned",
         ),
-        ("図録 北学芸文庫", &two, "北社", "1970-10-10", "unowned"),
+        (
+            "図録 北学芸文庫",
+            &two,
+            "北社",
+            "1970-10-10",
+            "undetermined",
+        ),
         (
             "図録 アニメコミックス",
             &one,
@@ -655,6 +665,69 @@ fn a_reissue_in_a_paperback_collection_is_another_edition_of_the_book() {
     }
     let found = request("purchase", page("図録", two, "北社", "2023-10-10"), books);
     assert_eq!(found["decision"]["kind"], "chooseBook");
+}
+
+#[test]
+fn a_collection_in_the_words_of_a_title_is_a_note_whichever_side_names_it() {
+    let same = ["b", "b"];
+    let other = ["other", "other"];
+    for (listed, stored, expected) in [
+        ("物語 北文庫", "物語", same),
+        ("物語 北文庫 12", "物語", same),
+        ("物語 北文庫 た-2-5", "物語", same),
+        ("物語 2 北文庫", "物語 2", same),
+        ("物語 北文庫", "物語 南文庫", same),
+        // Between the title and its volume, brackets tell the collection.
+        ("物語 (北文庫) 2", "物語 2", same),
+        ("物語 【北文庫】 2", "物語 2", same),
+        ("物語 (北文庫) 2", "物語 3", other),
+        ("物語 2 北文庫", "物語 3", other),
+        // Only one side gives the code of the book in the collection.
+        ("物語 北文庫 12", "物語 北文庫", same),
+        // Both sides give a number, which may be the volume of a work of that name.
+        ("物語 北文庫 12", "物語 北文庫 13", other),
+        ("みんなの 学級文庫 2", "みんなの 学級文庫 3", other),
+        // The name of the collection is the whole title, or other words follow it.
+        ("北文庫 12", "北文庫 13", other),
+        ("物語 北文庫 続編", "物語", other),
+        ("物語 北文庫 続編 2", "物語", other),
+    ] {
+        for (listed, stored) in [(listed, stored), (stored, listed)] {
+            assert_eq!(beside(listed, stored), expected, "{listed} / {stored}");
+        }
+    }
+    // The volume of a record may be missing from its title, or be the code of the book in the
+    // collection, read as one.
+    for (listed, stored, volume, expected) in [
+        ("物語 2", "物語 北文庫", "2", "b"),
+        ("物語 3", "物語 北文庫", "2", "other"),
+        ("物語", "物語 北文庫 12", "12", "b"),
+    ] {
+        let page = json!({"title":listed,"authors":["山田 太郎"],"isbns":["9780262033848"]});
+        let books = json!([{"id":"b","title":stored,"volume":volume,"authors":["山田 太郎"],
+            "editions":[{"id":"e","owned":true,"isbns":["9780306406157"]}]}]);
+        let found = verdict("inspect", page, books);
+        assert_eq!(found, expected, "{listed} / {stored} [{volume}]");
+    }
+    // An edition may follow the collection, and is stated as it is without one.
+    for title in ["物語 改訂版", "物語 改訂版 北文庫", "物語 北文庫 改訂版"] {
+        let page = json!({"title":title,"authors":["山田 太郎"],"isbns":["9780262033848"]});
+        let books = json!([{"id":"b","title":"物語","authors":["山田 太郎"],
+            "editions":[{"id":"e","owned":true,"isbns":["9780306406157"]}]}]);
+        let found = request("inspect", page, shelf(books));
+        assert_eq!(found["ownership"], "otherEdition", "{title} {found}");
+    }
+}
+
+#[test]
+fn a_note_nothing_explains_leaves_the_book_to_the_user_whatever_its_number() {
+    for (listed, stored, expected) in [
+        ("物語 1 （北コミックス）", "物語 1", ["b", "chooseBook"]),
+        ("物語 1 （北コミックス）", "物語 2", ["other", "other"]),
+        ("図録 (赤)", "図録", ["b", "chooseBook"]),
+    ] {
+        assert_eq!(beside(listed, stored), expected, "{listed} / {stored}");
+    }
 }
 
 #[test]
@@ -702,24 +775,26 @@ fn a_collection_name_after_the_title_leaves_the_edition_to_the_other_facts() {
             }
         }
     }
-    // Names that cannot be compared tell of no reissue either.
-    for (credited, publisher, writers) in [
-        (one, "北社", Some("authors")),
+    // Names that cannot be compared tell of no reissue either, and leave the book to the user.
+    let both = json!(["山田太郎", "佐藤花子"]);
+    for (credited, publisher, expected) in [
+        (&one, "北社", "work listingTitle authors inferredBook"),
         (
-            json!(["山田太郎", "佐藤花子"]),
+            &both,
             "北社",
-            Some("partialAuthors"),
+            "work listingTitle partialAuthors inferredBook",
         ),
-        (json!(["山田太郎", "佐藤花子"]), "南社", None),
-        (json!(["ヤマダ・タロウ"]), "北社", None),
-        (json!([]), "北社", None),
+        (&both, "南社", "chooseBook title authors publisher"),
+        (&json!(["ヤマダ・タロウ"]), "北社", "chooseBook title"),
+        (&json!([]), "北社", "chooseBook title"),
+        (&json!(["別人"]), "北社", "other"),
     ] {
-        let page = page("図録 北ライブラリー", credited, publisher);
-        let found = request("inspect", page.clone(), books(Value::Null, dated.clone()));
-        let expected = writers.map_or(Value::Null, |reason| {
-            json!(["listingTitle", reason, "inferredBook"])
-        });
-        assert_eq!(found["reasons"], expected, "{page} {found}");
-        assert_eq!(found["bookId"].is_string(), writers.is_some(), "{found}");
+        let page = page("図録 北ライブラリー", credited.clone(), publisher);
+        let books = books(Value::Null, dated.clone());
+        assert_eq!(
+            explained("inspect", page.clone(), books),
+            expected,
+            "{page}"
+        );
     }
 }

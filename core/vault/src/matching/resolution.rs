@@ -204,7 +204,7 @@ impl Page {
     fn matching_credit(&self, book: &Book, title: Heading) -> Option<Credit> {
         let credit = self.credit(book);
         let fits = match title {
-            Heading::Full => !matches!(credit, Credit::Conflict | Credit::Clash),
+            Heading::Full => credit.compatible(),
             Heading::Listing => credit.absent(),
             Heading::Similar => credit == Credit::Exact,
         };

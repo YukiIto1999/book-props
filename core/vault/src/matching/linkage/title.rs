@@ -5,7 +5,7 @@ mod relation;
 mod score;
 mod signals;
 
-use super::text::{Format, digit_runs, key, length, spelled_from};
+use super::text::{Format, digit_runs, key, length, spelled, spelled_from};
 use comparison::tells;
 pub(super) use comparison::{CORE, Overlap, telling};
 pub(super) use signals::TitleSignals;
@@ -79,6 +79,16 @@ pub(super) struct SeriesCode {
     pub(super) marks: String,
 }
 
+/// A title with the collection that its words name read as a note, as the store may also write it:
+/// `人間失格 新潮文庫 た-2-5` as `人間失格 (新潮文庫 た-2-5)`.
+struct Shelf {
+    /// The key of the name of the collection.
+    name: String,
+    /// Whether the code of the book in the collection follows the name.
+    coded: bool,
+    title: Title,
+}
+
 /// A title split into the words it is compared by.
 pub(super) struct Title {
     /// The keys of its words: separated by punctuation or spaces, and wherever Latin letters or
@@ -131,7 +141,7 @@ pub(super) struct Title {
     /// The volume and the named parts: a title that names one part names no other part, nor
     /// the whole work.
     required: Vec<Need>,
-    /// The numbered series the notes name.
+    /// The numbered series the notes name, and the collection the words do.
     pub(super) codes: Vec<SeriesCode>,
     /// Each word of the whole title, notes included, that numbers follow, with those numbers, as
     /// `part` with `5` and `6` in `[Part5&6 文法]`. Edition statements number nothing.
@@ -150,9 +160,25 @@ pub(super) struct Title {
     /// What the book supports, as `java` for `Java対応`, by the statement that ends a segment of
     /// the title, the part or a note, as [`support_names`] gives it.
     support: Vec<String>,
+    shelf: Option<Box<Shelf>>,
 }
 
 impl Title {
+    /// The titles with the collection that their words name read as a note. One that the words of
+    /// both name is part of the title, unless only one of them gives the code of the book in it.
+    pub(super) fn shelved<'t>(&'t self, other: &'t Self) -> Option<(&'t Self, &'t Self)> {
+        let beside = |title: &'t Self, other: &Self| {
+            let shelf = title.shelf.as_deref()?;
+            let coded = other.shelf.as_deref().map(|other| other.coded);
+            (!spelled(&other.words, &shelf.name) || coded.is_some_and(|other| other != shelf.coded))
+                .then_some(&shelf.title)
+        };
+        match (beside(self, other), beside(other, self)) {
+            (None, None) => None,
+            (title, stored) => Some((title.unwrap_or(self), stored.unwrap_or(other))),
+        }
+    }
+
     /// The words without the volumes.
     fn unnumbered(&self) -> String {
         self.without_volumes(0)

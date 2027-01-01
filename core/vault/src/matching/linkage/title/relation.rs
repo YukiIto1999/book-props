@@ -539,28 +539,17 @@ impl Title {
         same_volume(self, other) != Some(true) && (lacks(self, other) || lacks(other, self))
     }
 
-    /// Whether the title is the other, or the other followed only by the name of a collection and
-    /// its number, as `設計入門 北文庫 12`.
+    /// Whether the title is the other, with at most the name of a collection and its number in a
+    /// note, as `設計入門 (北文庫 12)`.
     pub(in crate::matching::linkage) fn reissues(&self, other: &Self) -> bool {
-        if self.volumes != other.volumes
-            || self.part_apart(other)
-            || incompatible(self, other, numbers(self, other), same_volume(self, other))
-            || self
+        self.volumes == other.volumes
+            && self.same_words(other)
+            && !self.part_apart(other)
+            && !incompatible(self, other, numbers(self, other), same_volume(self, other))
+            && self
                 .notes
                 .iter()
-                .any(|note| !other.notes.contains(note) && !collection(note))
-        {
-            return false;
-        }
-        if self.same_words(other) {
-            return true;
-        }
-        let Some(end) = spelled_from(&self.words, 0, &other.key) else {
-            return false;
-        };
-        let mut names = telling(&self.words[end..]);
-        names.next().is_some_and(|name| collection(name))
-            && names.all(|code| code.ends_with(|c: char| c.is_ascii_digit()))
+                .all(|note| other.notes.contains(note) || collection(note).is_some())
     }
 
     /// Neither title names something in a note that the other names differently, as

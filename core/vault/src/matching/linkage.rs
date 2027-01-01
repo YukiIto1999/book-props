@@ -13,7 +13,7 @@ mod title;
 use super::choice::{creates_book, unarchived_ids};
 use super::credits::{Credit, credit};
 use super::edition::{EditionMatch, Evidence};
-use super::heading::{Spelling, main_heading, product_key};
+use super::heading::{Spelling, main_heading, product_key, same_title, stored_key};
 use super::names::names;
 use super::publisher::{Imprint, imprint, issuer_names, joint_imprint};
 use super::text;
@@ -82,23 +82,12 @@ fn supports_title(product: &Product, heading: &str, stored: Spelling<'_>) -> boo
 
 /// Whether the product has the title of the book, or adds only the name of a collection.
 pub(super) fn reissues_title(product: &Product, book: &Book) -> bool {
+    let title = Title::of(product);
     let stored = Title::stored(Spelling::primary(book));
-    // A number after the name is the code of the book in the collection, not a volume.
-    if let Some((title, code)) = product.title.trim_end().rsplit_once(char::is_whitespace)
-        && code.ends_with(|c: char| c.is_ascii_digit())
-        && title
-            .split_whitespace()
-            .next_back()
-            .is_some_and(|name| text::collection(&text::key(name)))
-    {
-        return Title::new(
-            title,
-            product.volume.as_deref(),
-            product.part_title.as_deref(),
-        )
-        .reissues(&stored);
-    }
-    Title::of(product).reissues(&stored)
+    title.reissues(&stored)
+        || title
+            .shelved(&stored)
+            .is_some_and(|(title, stored)| title.reissues(stored))
 }
 
 /// The maker of the recorded editions heads the listing and a name of its own follows the title,
@@ -319,15 +308,14 @@ pub(super) fn locate<'a>(
     action: Action,
     reasons: &mut Vec<R>,
 ) -> Result<Option<(&'a Book, Basis)>, Decision> {
-    let title = Title::of(product);
-    if title.key.is_empty() {
+    let page = Page::new(product);
+    if page.title.key.is_empty() {
         return Ok(None);
     }
-    let page = Page::new(product, &title);
     let mut candidates: Vec<Candidate<'a>> = books
         .iter()
         .filter(|book| book.archived_at.is_none())
-        .filter_map(|book| page.candidate(&title, book, books))
+        .filter_map(|book| page.candidate(book, books))
         .collect();
     candidates.sort_by(|left, right| right.rank(left));
     let Some(best) = candidates.first() else {
@@ -347,32 +335,74 @@ pub(super) fn locate<'a>(
         reasons.push(R::InferredBook);
         return Ok(Some((best.book, best.basis())));
     }
-    if candidates.len() == 1 {
-        best.explain(reasons);
+    Err(offer(&candidates, action, reasons))
+}
+
+/// Leave the books to the user.
+fn offer(candidates: &[Candidate<'_>], action: Action, reasons: &mut Vec<R>) -> Decision {
+    if let [only] = candidates {
+        only.explain(reasons);
     } else {
         reasons.push(R::CompetingBooks);
     }
-    Err(Decision::ChooseBook {
+    Decision::ChooseBook {
         book_ids: unarchived_ids(candidates.iter().map(|candidate| candidate.book)),
         new_book: creates_book(action),
-    })
+    }
 }
 
-/// An unmatched ISBN is not a license to infer an edition from similarity.
-/// Require a revision contrast with every active ISBN, the complete heading
-/// (including the volume), a shared writer and the same publishing house.
-pub(super) fn revision<'a>(
+/// What the title tells of a product whose number no book has: the book it revises, or the books
+/// to offer. An unmatched number is not a license to infer a book from similarity, so the title
+/// must be the whole heading of the book, the volume included, with at most notes or the names of
+/// its series and collection beside it. Only an ISBN of its own, which `numbered` tells, sets a
+/// revision apart from the editions the book has.
+pub(super) fn titled<'a>(
     books: &'a [Book],
     product: &Product,
+    numbered: bool,
     action: Action,
     reasons: &mut Vec<R>,
 ) -> Result<Option<&'a Book>, Decision> {
-    let label = product.label.as_deref().map(normalized);
-    let title = Title::of(product);
-    if title.key.is_empty() {
+    let page = Page::new(product);
+    if page.title.key.is_empty() {
         return Ok(None);
     }
-    let page = Page::new(product, &title);
+    let (revised, mut choices): (Vec<Candidate<'a>>, Vec<_>) = books
+        .iter()
+        .filter(|book| book.archived_at.is_none())
+        .filter_map(|book| page.candidate(book, books))
+        .filter(|candidate| {
+            let title = &candidate.signals.title;
+            title.exact && !title.part_apart
+        })
+        .partition(|candidate| numbered && revises(product, &page, candidate, books));
+    if let [only] = revised.as_slice() {
+        only.explain(reasons);
+        explain_publication(Imprint::Same, When::Unknown, reasons);
+        reasons.push(R::InferredBook);
+        return Ok(Some(only.book));
+    }
+    if revised.is_empty() {
+        // The books of this very title are settled before: they are others, or volumes of their own.
+        let heading = product_key(product);
+        choices.retain(|candidate| {
+            let book = candidate.book;
+            candidate.signals.credit.compatible()
+                && same_title(book, product, &heading, &stored_key(book)).is_none()
+        });
+    } else {
+        choices = revised;
+    }
+    if choices.is_empty() {
+        return Ok(None);
+    }
+    Err(offer(&choices, action, reasons))
+}
+
+/// Whether the product is a revision of the candidate: a shared writer and the same publishing
+/// house, and a revision contrast with every active ISBN.
+fn revises(product: &Product, page: &Page<'_>, candidate: &Candidate<'_>, books: &[Book]) -> bool {
+    let label = product.label.as_deref().map(normalized);
     let different = |edition: &Edition| {
         let other = edition.label.as_deref().map(normalized);
         let revised = match (label.as_deref(), other.as_deref()) {
@@ -382,44 +412,17 @@ pub(super) fn revision<'a>(
         };
         revised && edition.keys().any(|key| is_isbn_key(&key))
     };
-    let mut candidates = Vec::new();
-    for book in books.iter().filter(|b| b.archived_at.is_none()) {
-        let mut active = book
-            .editions
-            .iter()
-            .filter(|e| e.archived_at.is_none())
-            .peekable();
-        if active.peek().is_none() || !active.all(different) {
-            continue;
-        }
-        if let Some(candidate) = page.candidate(&title, book, books)
-            && candidate.signals.title.exact
-            && !candidate.signals.title.part_apart
-            && candidate.signals.credit.shared()
-            && book.editions.iter().any(|edition| {
-                edition.archived_at.is_none() && imprint(&page.imprints, edition) == Imprint::Same
-            })
-            && !page.missing_volume(book, books)
-        {
-            candidates.push(candidate);
-        }
-    }
-    match candidates.as_slice() {
-        [] => Ok(None),
-        [only] => {
-            only.explain(reasons);
-            explain_publication(Imprint::Same, When::Unknown, reasons);
-            reasons.push(R::InferredBook);
-            Ok(Some(only.book))
-        }
-        _ => {
-            reasons.push(R::CompetingBooks);
-            Err(Decision::ChooseBook {
-                book_ids: unarchived_ids(candidates.iter().map(|c| c.book)),
-                new_book: creates_book(action),
-            })
-        }
-    }
+    let mut active = candidate
+        .book
+        .editions
+        .iter()
+        .filter(|edition| edition.archived_at.is_none());
+    candidate.signals.credit.shared()
+        && active
+            .clone()
+            .any(|edition| imprint(&page.imprints, edition) == Imprint::Same)
+        && active.all(different)
+        && !page.missing_volume(candidate.book, books)
 }
 
 /// Both sides state a value and the values differ.
@@ -456,8 +459,12 @@ pub(super) fn edition<'a>(
     reasons: &mut Vec<R>,
 ) -> EditionMatch<'a> {
     let product = evidence.product;
-    let title = Title::of(product);
-    let page = Page::new(product, &title);
+    let page = Page::new(product);
+    let recorded = Title::stored(Spelling::primary(evidence.book));
+    let title = page
+        .title
+        .shelved(&recorded)
+        .map_or(&page.title, |(title, _)| title);
     let clipped = page
         .label
         .is_none()

@@ -283,6 +283,9 @@ fn a_part_that_only_one_title_names_does_not_settle_the_book() {
             assert_eq!(beside(listed, stored), expected, "{listed} / {stored}");
         }
     }
+    // Beside the volume it names a part is a note of it, and the ISBN leaves the book open.
+    assert_eq!(beside("物語 2 (北部編)", "物語 2"), ["b", "chooseBook"]);
+    assert_eq!(beside("物語 2 (北部編)", "物語 3"), ["other", "other"]);
 }
 
 #[test]

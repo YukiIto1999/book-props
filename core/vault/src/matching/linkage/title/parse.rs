@@ -1,11 +1,33 @@
 //! Turn titles, volume and part fields into one comparable representation.
 use super::super::text::{
-    KINDS, SEPARATORS, collection, counts, digit_runs, digits, format, halved, inline_edition,
-    kept, key, raw_words, segments, spelled, split_scripts, split_statement, split_word, statement,
-    strip_notes, support_names, supported_at, supports, title_text, volume_word, with_extra,
+    KINDS, SEPARATORS, Shelved, collection, counts, digit_runs, digits, format, halved,
+    inline_edition, kept, key, raw_words, segments, shelved, spelled, split_scripts,
+    split_statement, split_word, statement, strip_notes, support_names, supported_at, supports,
+    title_text, volume_word, with_extra,
 };
-use super::{Need, Title, grams, part_name, series_code};
+use super::{Need, Shelf, Title, grams, part_name, series_code};
 use book_props_statement::edition_number;
+
+impl Shelf {
+    fn of(text: &str, volume: Option<&str>, part: Option<&str>) -> Option<Self> {
+        let Shelved { name, note, rest } = shelved(text)?;
+        // A volume or a part read from the name or its code goes with them.
+        let (shelf, work) = (key(note), key(&rest));
+        let kept = |value: &&str| {
+            let value = key(&title_text(value));
+            work.contains(&value) || !shelf.contains(&value)
+        };
+        Some(Self {
+            coded: shelf != name,
+            name,
+            title: Title::parse(
+                &format!("{rest}【{note}】"),
+                volume.filter(kept),
+                part.filter(kept),
+            ),
+        })
+    }
+}
 
 impl Title {
     pub(in crate::matching::linkage) fn new(
@@ -14,9 +36,19 @@ impl Title {
         part: Option<&str>,
     ) -> Self {
         let text = title_text(title);
-        let japanese = !key(&text).is_ascii();
+        let mut title = Self::parse(&text, volume, part);
+        if let Some(shelf) = Shelf::of(&text, volume, part) {
+            title.codes.extend(shelf.title.codes.iter().cloned());
+            title.shelf = Some(Box::new(shelf));
+        }
+        title
+    }
+
+    /// The title read from the text that [`title_text`] gives.
+    fn parse(text: &str, volume: Option<&str>, part: Option<&str>) -> Self {
+        let japanese = !key(text).is_ascii();
         let mut notes = Vec::new();
-        let body = strip_notes(&text, &mut notes, japanese);
+        let body = strip_notes(text, &mut notes, japanese);
         // A note in angle brackets names a part of the work, as `パラノイア〈インターナルセキュリティ〉`,
         // where another bracket may hold the store's series. One with a number states the years
         // or the volume instead, as `〈令和09-10年〉`, which the other title may write otherwise, and
@@ -26,7 +58,7 @@ impl Title {
                 && !note.chars().any(|c| c.is_ascii_digit())
                 && !statement(note.trim())
                 && format(note).is_none()
-                && !collection(&key(note))
+                && collection(&key(note)).is_none()
         };
         let mut collected = Collected {
             required: notes
@@ -118,7 +150,7 @@ impl Title {
         let mut full = Vec::new();
         let mut labelled: Vec<(String, Vec<String>)> = Vec::new();
         let mut naming: Option<usize> = None;
-        for (raw, japanese) in raw_words(&text, japanese) {
+        for (raw, japanese) in raw_words(text, japanese) {
             let start = full.len();
             split_word(raw, japanese, &mut full);
             if split_statement(raw).1.is_some() {
@@ -199,6 +231,7 @@ impl Title {
             cut: false,
             asides,
             support,
+            shelf: None,
         }
     }
 }

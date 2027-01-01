@@ -634,9 +634,12 @@ fn a_revision_can_name_the_series_of_the_owned_book_after_its_subtitle() {
         let inspected = request("inspect", page(suffix, "9784297151904"), books.clone());
         assert_eq!(inspected["bookId"], Value::Null, "{suffix}");
     }
+    // Nothing tells that the note names a series: the book is offered.
     books[0]["editions"][0]["series"] = json!([]);
     let unknown = page(" (WEB+DB press plusシリーズ)", "9784297151904");
-    assert_eq!(request("inspect", unknown, books)["ownership"], "unowned");
+    let inspected = request("inspect", unknown, books);
+    assert_eq!(inspected["ownership"], "undetermined", "{inspected}");
+    assert_eq!(inspected["decision"]["bookIds"], json!(["sql"]));
 }
 
 #[test]

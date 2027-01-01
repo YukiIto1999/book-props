@@ -49,6 +49,11 @@ impl Credit {
     pub(super) const fn absent(self) -> bool {
         matches!(self, Self::Missing | Self::Anonymous)
     }
+
+    /// Nothing tells that the sides credit different people.
+    pub(super) const fn compatible(self) -> bool {
+        !matches!(self, Self::Conflict | Self::Collective | Self::Clash)
+    }
 }
 
 /// Whether two names may be taken for one person's or group's.

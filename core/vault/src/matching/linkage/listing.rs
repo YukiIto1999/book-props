@@ -106,9 +106,10 @@ impl Stated {
     }
 }
 
-/// What the product page states besides the title.
+/// What the product page states.
 pub(super) struct Page<'p> {
     product: &'p Product,
+    pub(super) title: Title,
     /// The key of the product title with its volume and part.
     heading: String,
     /// The product title, folded.
@@ -124,7 +125,8 @@ pub(super) struct Page<'p> {
 }
 
 impl<'p> Page<'p> {
-    pub(super) fn new(product: &'p Product, title: &Title) -> Self {
+    pub(super) fn new(product: &'p Product) -> Self {
+        let title = Title::of(product);
         let text = title_text(&main_heading(&product.title));
         let mut codes = title.codes.clone();
         codes.extend(
@@ -147,6 +149,7 @@ impl<'p> Page<'p> {
                 .map(folded)
                 .or_else(|| title.label.clone()),
             codes,
+            title,
         }
     }
 
@@ -197,13 +200,13 @@ impl<'p> Page<'p> {
 
     /// How the product's publisher agrees with the edition's. A product without a publisher may
     /// name its maker in the title, as a store lists a game.
-    fn imprint(&self, title: &Title, stored: &Title, edition: &Edition) -> Imprint {
+    fn imprint(&self, stored: &Title, edition: &Edition) -> Imprint {
         if !self.imprints.is_empty() {
             return imprint(&self.imprints, edition);
         }
         let named = issuer_names(&edition.details)
             .iter()
-            .any(|name| title.words.contains(name) && !stored.words.contains(name));
+            .any(|name| self.title.words.contains(name) && !stored.words.contains(name));
         if named {
             Imprint::Same
         } else {
@@ -384,18 +387,13 @@ impl<'p> Page<'p> {
 
     /// Keep only the best reading of a book. Publication evidence for each reading
     /// comes from one edition, never the date of one with the publisher of another.
-    pub(super) fn candidate<'a>(
-        &self,
-        title: &Title,
-        book: &'a Book,
-        books: &[Book],
-    ) -> Option<Candidate<'a>> {
+    pub(super) fn candidate<'a>(&self, book: &'a Book, books: &[Book]) -> Option<Candidate<'a>> {
         if self.other_number(book) {
             return None;
         }
         std::iter::once(Spelling::primary(book))
             .chain(alternatives(book))
-            .filter_map(|spelling| self.reading(title, book, books, spelling))
+            .filter_map(|spelling| self.reading(book, books, spelling))
             .reduce(Candidate::better)
     }
 
@@ -413,7 +411,6 @@ impl<'p> Page<'p> {
 
     fn reading<'a>(
         &self,
-        title: &Title,
         book: &'a Book,
         books: &[Book],
         spelling: Spelling<'_>,
@@ -427,16 +424,16 @@ impl<'p> Page<'p> {
             // `上巻` run into a title is no word of its own, yet the title beside it tells the
             // volume.
             if let Some(apart) = volume_apart(spelling.title, spelling.part, &self.heading) {
-                return self.reading(title, book, books, spelling.apart(&apart));
+                return self.reading(book, books, spelling.apart(&apart));
             }
             if contradictory_volume(&heading, &self.heading) {
                 return None;
             }
             if let Some(product) = self.product.volume_apart(&heading) {
-                let title = Title::of(&product);
-                return Page::new(&product, &title).reading(&title, book, books, spelling);
+                return Page::new(&product).reading(book, books, spelling);
             }
         }
+        let title = &self.title;
         let parse = |text: &str| Title::new(text, spelling.volume, spelling.part);
         let main = main_heading(spelling.title);
         let primary = (main != spelling.title)
@@ -566,7 +563,7 @@ impl<'p> Page<'p> {
                 let label = label.as_deref().or(embedded);
                 (!labels_conflict(self.label.as_deref(), label)).then(|| {
                     (
-                        self.imprint(title, &stored, edition),
+                        self.imprint(&stored, edition),
                         when(self.date.as_deref(), edition),
                         Some(edition),
                         self.label
@@ -594,7 +591,7 @@ impl<'p> Page<'p> {
                     annual(self.label.as_deref())
                         && annual(edition.label.as_deref().map(folded).as_deref().or(embedded))
                 })
-                .map(|edition| self.imprint(title, &stored, edition))
+                .map(|edition| self.imprint(&stored, edition))
                 .max_by_key(|imprint| imprint.points())
                 .unwrap_or(Imprint::Missing);
             publications.push((imprint, When::Unknown, None, false));
@@ -603,8 +600,10 @@ impl<'p> Page<'p> {
         [Some(title), reduced.as_ref(), unmarked.as_ref(), whole]
             .into_iter()
             .flatten()
-            .filter_map(|reading| {
-                TitleSignals::new(reading, &stored, shared, own).map(|title| (reading, title))
+            .map(|reading| (reading, &stored))
+            .chain(title.shelved(&stored))
+            .filter_map(|(reading, stored)| {
+                TitleSignals::new(reading, stored, shared, own).map(|title| (reading, title))
             })
             .flat_map(|(reading, title)| {
                 publications

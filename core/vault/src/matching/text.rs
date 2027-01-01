@@ -15,7 +15,7 @@ pub(super) use label::{
 };
 pub(super) use sound::{alike, continental_sound, kana_sound, latin_sound};
 pub(super) use support::{retargets, support_names, supported_at, supports};
-pub(super) use title::{strip_notes, title_text};
+pub(super) use title::{Shelved, shelved, strip_notes, title_text};
 pub(super) use words::{
     KINDS, counts, digit_runs, digits, halved, piece, pieces, raw_words, roman, segments, spans,
     spelled, spelled_from, spelling, split_scripts, split_word, volume_word,
@@ -131,14 +131,15 @@ fn opening(text: &str, open: char, close: char) -> Option<usize> {
     None
 }
 
-/// Whether a folded word names a collection a publisher files books under, with or without the
-/// code of the book in it, as `北学芸文庫` or `北ライブラリー123`. `コミックス` is left out: after a
-/// title it may name an adaptation.
-pub(super) fn collection(word: &str) -> bool {
-    COLLECTIONS.iter().any(|kind| {
-        word.rsplit_once(kind).is_some_and(|(name, code)| {
-            !name.is_empty() && (code.is_empty() || code.ends_with(|c: char| c.is_ascii_digit()))
-        })
+/// The collection a publisher files books under that a folded word names, without the code of the
+/// book that may follow, as `北学芸文庫` in `北学芸文庫123`. `コミックス` is left out: after a title it
+/// may name an adaptation.
+pub(super) fn collection(word: &str) -> Option<&str> {
+    COLLECTIONS.iter().find_map(|kind| {
+        let (name, code) = word.rsplit_once(kind)?;
+        let filed =
+            !name.is_empty() && (code.is_empty() || code.ends_with(|c: char| c.is_ascii_digit()));
+        filed.then(|| &word[..word.len() - code.len()])
     })
 }
 

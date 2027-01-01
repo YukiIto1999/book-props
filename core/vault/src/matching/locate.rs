@@ -175,11 +175,9 @@ fn inferred<'a>(
     if let Some(book) = resolution::collected(books, product, reasons) {
         return Ok(Some((book, Route::Direct)));
     }
-    if references.keys.is_empty() && codes.keys.iter().any(|key| is_isbn_key(key)) {
-        return linkage::revision(books, product, action, reasons)
-            .map(|found| found.map(|book| (book, Route::Direct)));
-    }
-    Ok(None)
+    let numbered = references.keys.is_empty() && codes.keys.iter().any(|key| is_isbn_key(key));
+    linkage::titled(books, product, numbered, action, reasons)
+        .map(|found| found.map(|book| (book, Route::Direct)))
 }
 
 /// Nothing but a title names the product: no writer, no code, and no publisher with a date.

@@ -225,12 +225,9 @@ impl Title {
 
     /// Whether the title gives the other whole and ends with a section of words the other lacks
     /// and every number it states, as `アイダ王女の小さな月―魔法の国ザンス〈21〉` for
-    /// `アイダ王女の小さな月`: the name and number of a series a store adds, when the other title
-    /// states no number at all, not a volume of the work.
+    /// `アイダ王女の小さな月`: the name and number of a series a store adds, not a volume of the
+    /// work.
     pub(super) fn numbers_in_series(&self, other: &Self) -> bool {
-        if self.binding.is_empty() || !other.numbers.is_empty() {
-            return false;
-        }
         (0..self.words.len())
             .filter_map(|start| spelled_from(&self.words, start, &other.key))
             .any(|end| {
@@ -239,8 +236,7 @@ impl Title {
                     && rest.last().is_some_and(|last| self.binding.contains(last))
                     && self.binding.iter().all(|number| rest.contains(number))
                     && rest.iter().all(|word| {
-                        self.binding.contains(word)
-                            || tells(word) && !other.full_key.contains(word.as_str())
+                        self.binding.contains(word) || !other.full_key.contains(word.as_str())
                     })
                     && rest.iter().any(|word| !self.binding.contains(word))
             })

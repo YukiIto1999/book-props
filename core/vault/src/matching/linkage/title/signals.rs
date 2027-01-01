@@ -93,7 +93,7 @@ pub(in crate::matching::linkage) struct TitleSignals {
     /// `幻奏戦記Ru/Li/Lu/Ra` for `幻奏戦記Ru/Li/Lu/Ra Ⅱ`.
     pub(super) unnumbered_later: bool,
     /// The product numbers the book in a series it names after the stored title, which states
-    /// no number, as [`Title::numbers_in_series`] tells.
+    /// no such number, as [`Title::numbers_in_series`] tells.
     pub(super) serial: bool,
     /// Both titles state volumes, and they share one.
     pub(super) volumes: Option<bool>,

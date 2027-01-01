@@ -560,12 +560,25 @@ fn a_listing_in_store_spelling_finds_the_book_or_asks_about_it() {
         assert_eq!(found["bookId"], "a", "{name}: {found}");
     }
     for (title, authors, name, listed) in [
-        // The store numbers the book in a series the record leaves out.
+        // The store numbers the book in a series the record leaves out, whatever number the title
+        // itself holds.
         (
             "王女の小さな月",
             json!(["山田 順子"]),
             "架空文庫 王女の小さな月―魔法の国〈２１〉",
             json!(["山田 順子"]),
+        ),
+        (
+            "星の海 : 100の物語",
+            json!(["山田 太郎"]),
+            "星の海 : 100の物語―北の海の新書シリーズ 21",
+            json!(["山田 太郎"]),
+        ),
+        (
+            "星の海",
+            json!(["山田 太郎"]),
+            "星の海 : 100の物語―北文庫〈21〉",
+            json!(["山田 太郎"]),
         ),
         // A record without writers, under the label the store files it under.
         (

@@ -1,6 +1,6 @@
 //! Read marks at the top level only. Parentheses around a series, an
 //! edition, or a bonus can themselves contain numbers and parentheses.
-use super::{Mark, SEPARATOR, ambiguous, number};
+use super::{BRACKETS, Mark, SEPARATOR, ambiguous, number};
 use crate::identity::{COLLECTIONS, title_edition};
 
 const SERIES_WORDS: &[&str] = &["文庫", "新書", "シリーズ", "ブックス", "叢書"];
@@ -54,6 +54,16 @@ pub(super) fn work_text(title: &str) -> &str {
 fn bracketed<'a>(before: &'a str, tail: &'a str, end: char) -> Option<Mark<'a>> {
     let (value, after) = tail.split_once(end)?;
     if number(value).is_none() || ambiguous(value, "") {
+        return None;
+    }
+    // A catalogue puts the part that a volume holds right after its number, as
+    // `失われた時を求めて 10(第5篇)`.
+    if value.starts_with('第')
+        && value.ends_with(['編', '篇'])
+        && before.rsplit_once(' ').is_some_and(|(_, number)| {
+            !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit())
+        })
+    {
         return None;
     }
     // A number printed between a subtitle and its named collection is a
@@ -168,19 +178,11 @@ pub(super) fn locate(title: &str) -> Option<Mark<'_>> {
         if at == 0 {
             break;
         }
-        if matches!(c, ')' | ']' | '〉' | '】' | '》') {
+        if BRACKETS.iter().any(|&(_, close)| c == close) {
             depth += 1;
             continue;
         }
-        let end = match c {
-            '(' => Some(')'),
-            '[' => Some(']'),
-            '〈' => Some('〉'),
-            '【' => Some('】'),
-            '《' => Some('》'),
-            _ => None,
-        };
-        let found = if let Some(end) = end {
+        let found = if let Some(&(_, end)) = BRACKETS.iter().find(|&&(open, _)| c == open) {
             depth = depth.saturating_sub(1);
             if depth > 0 {
                 continue;

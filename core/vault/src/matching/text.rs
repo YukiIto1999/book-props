@@ -1,6 +1,8 @@
 //! Folding, tokenization and readings shared by titles, credits and publication data.
+use crate::bibliography::{kanji_number, volume_number};
 use crate::identity::COLLECTIONS;
 use book_props_statement::{current_form, edition_number, is_hyphen, names_revision};
+use std::borrow::Cow;
 use unicode_normalization::UnicodeNormalization;
 
 // A single interior spelling edit can suggest a long title, never identify it.
@@ -144,12 +146,12 @@ fn era_digits(text: String) -> String {
         rest = &rest[at..];
         if let Some((year, after)) = rest.split_once('年')
             && let Some(number) = if year == "元" {
-                Some("1".to_owned())
+                Some(1)
             } else {
                 kanji_number(year)
             }
         {
-            out.push_str(&number);
+            out.push_str(&number.to_string());
             out.push('年');
             rest = after;
         }
@@ -256,56 +258,8 @@ pub(super) fn counts(text: &str) -> Vec<String> {
     found
 }
 
-/// The formal numerals, as `壱` and `弐`, written as the common ones.
-const FORMAL: &[(char, char)] = &[
-    ('壱', '一'),
-    ('壹', '一'),
-    ('弐', '二'),
-    ('貳', '二'),
-    ('参', '三'),
-    ('參', '三'),
-    ('肆', '四'),
-    ('伍', '五'),
-    ('陸', '六'),
-    ('漆', '七'),
-    ('捌', '八'),
-    ('玖', '九'),
-    ('拾', '十'),
-];
-
-fn formal(c: char) -> Option<char> {
-    FORMAL
-        .iter()
-        .find(|(old, _)| *old == c)
-        .map(|&(_, new)| new)
-}
-
-/// The number written in kanji below a hundred, as `三`, `二十一` or `弐`.
-fn kanji_number(text: &str) -> Option<String> {
-    const DIGITS: &str = "〇一二三四五六七八九";
-    let digit = |c: char| DIGITS.chars().position(|d| d == formal(c).unwrap_or(c));
-    let chars: Vec<char> = text.chars().collect();
-    let value = match chars.iter().position(|c| formal(*c).unwrap_or(*c) == '十') {
-        None if chars.len() == 1 => digit(chars[0])?,
-        None => return None,
-        Some(at) => {
-            let tens = match &chars[..at] {
-                [] => 1,
-                [one] => digit(*one)?,
-                _ => return None,
-            };
-            let ones = match &chars[at + 1..] {
-                [] => 0,
-                [one] => digit(*one)?,
-                _ => return None,
-            };
-            tens * 10 + ones
-        }
-    };
-    Some(value.to_string())
-}
-
-/// A volume written as a word of its own: a number, `上`, `後編` or `第3巻`.
+/// A volume written as a word of its own: what a heading reads as one, or a word that only the
+/// folded text of a listing spells, as `issue3`, `xii` or `続編`.
 pub(super) fn volume_word(text: &str, japanese: bool) -> Option<String> {
     let word = key(text);
     // A range, as `2018〜2023`, names several numbers, not one volume.
@@ -316,17 +270,6 @@ pub(super) fn volume_word(text: &str, japanese: bool) -> Option<String> {
     if word.is_empty() || runs > 1 {
         return None;
     }
-    if word.bytes().all(|b| b.is_ascii_digit()) {
-        return Some(digits(&word));
-    }
-    if let Some(number) = roman(&word, japanese) {
-        return Some(number.to_string());
-    }
-    if let Some(part) = word.strip_prefix("part")
-        && let Some(n) = roman(part, japanese)
-    {
-        return Some(n.to_string());
-    }
     if let Some(number) = ["volume", "vol", "issue", "part"]
         .iter()
         .find_map(|prefix| word.strip_prefix(prefix))
@@ -334,32 +277,16 @@ pub(super) fn volume_word(text: &str, japanese: bool) -> Option<String> {
     {
         return Some(digits(number));
     }
+    if let Some(number) = roman(word.strip_prefix("part").unwrap_or(&word), japanese) {
+        return Some(number.to_string());
+    }
     let named = match word.as_str() {
-        "続" | "続編" | "続篇" => Some("続"),
-        "続々" | "続続" | "続々編" => Some("続々"),
-        "上" | "上巻" => Some("上"),
-        "中" | "中巻" => Some("中"),
-        "下" | "下巻" => Some("下"),
-        "前" | "前編" | "前篇" => Some("前"),
-        "後" | "後編" | "後篇" => Some("後"),
-        "上下" | "上下巻" | "上中下" | "上中下巻" => Some("上下"),
-        _ => None,
+        "続" | "続編" | "続篇" => "続",
+        "続々" | "続続" | "続々編" => "続々",
+        "上下" | "上下巻" | "上中下" | "上中下巻" => "上下",
+        _ => return volume_number(&word).map(Cow::into_owned),
     };
-    if let Some(named) = named {
-        return Some(named.to_owned());
-    }
-    if let Some(number) = kanji_number(&word) {
-        return Some(number);
-    }
-    let number = word
-        .strip_prefix('第')
-        .unwrap_or(&word)
-        .strip_suffix('巻')?;
-    if !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()) {
-        Some(digits(number))
-    } else {
-        kanji_number(number)
-    }
+    Some(named.to_owned())
 }
 
 /// A volume and its half written as one word, as a catalogue writes `第1巻上`.

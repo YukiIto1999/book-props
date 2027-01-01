@@ -6374,6 +6374,23 @@ fn a_page_names_the_book_stored_under_the_same_title() {
     }
 }
 
+#[test]
+fn a_part_behind_the_number_of_a_volume_is_not_the_volume() {
+    for part in ["第5編", "第5篇"] {
+        let page = json!({"title":format!("竜の騎士 10({part}) (囚われの女 2)"),
+            "authors":["山田 太郎"]});
+        for (stored, expected) in [("10", "b"), ("5", "other")] {
+            let books =
+                json!([{"id":"b","title":"竜の騎士","volume":stored,"authors":["山田 太郎"]}]);
+            assert_eq!(
+                verdict("inspect", page.clone(), books),
+                expected,
+                "{part} / {stored}"
+            );
+        }
+    }
+}
+
 /// An earlier version stored a hyphen after katakana as the long vowel mark.
 #[test]
 fn a_book_stored_with_the_mark_for_its_hyphens_answers_every_page_as_the_hyphens_do() {

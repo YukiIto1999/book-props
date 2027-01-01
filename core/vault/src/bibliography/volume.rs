@@ -44,8 +44,70 @@ fn roman(text: &str) -> Option<u32> {
     rest.is_empty().then_some(n)
 }
 
-fn number(word: &str) -> Option<Cow<'_, str>> {
-    let inner = word.trim_end_matches(['巻', '編']);
+fn kanji_digit(text: &str) -> Option<u32> {
+    const DIGITS: [&str; 10] = [
+        "〇",
+        "一壱壹",
+        "二弐貳",
+        "三参參",
+        "四肆",
+        "五伍",
+        "六陸",
+        "七漆",
+        "八捌",
+        "九玖",
+    ];
+    let mut chars = text.chars();
+    let digit = chars.next()?;
+    if chars.next().is_some() {
+        return None;
+    }
+    (0..)
+        .zip(DIGITS)
+        .find_map(|(value, forms)| forms.contains(digit).then_some(value))
+}
+
+/// The number written in kanji below a hundred, as `三`, `二十一` or `弐`.
+pub(crate) fn kanji_number(text: &str) -> Option<u32> {
+    let Some((tens, ones)) = text.split_once(['十', '拾']) else {
+        return kanji_digit(text);
+    };
+    let tens = if tens.is_empty() {
+        1
+    } else {
+        kanji_digit(tens)?
+    };
+    let ones = if ones.is_empty() {
+        0
+    } else {
+        kanji_digit(ones)?
+    };
+    Some(tens * 10 + ones)
+}
+
+/// The pairs that can enclose a volume.
+const BRACKETS: [(char, char); 5] = [
+    ('(', ')'),
+    ('[', ']'),
+    ('〈', '〉'),
+    ('【', '】'),
+    ('《', '》'),
+];
+
+/// The text without the pair of brackets that encloses all of it, if one does.
+fn bare(text: &str) -> &str {
+    BRACKETS
+        .iter()
+        .find_map(|&(open, close)| text.strip_prefix(open)?.strip_suffix(close))
+        .unwrap_or(text)
+}
+
+/// What may follow the number of a volume.
+const COUNTERS: [char; 3] = ['巻', '編', '篇'];
+
+/// The volume that a word states, however it is written: `3` for `第三巻`, `#3` or `Ⅲ`.
+pub(crate) fn number(word: &str) -> Option<Cow<'_, str>> {
+    let inner = word.trim_end_matches(COUNTERS);
     if matches!(inner, "上" | "中" | "下" | "前" | "後") {
         return Some(inner.into());
     }
@@ -53,7 +115,7 @@ fn number(word: &str) -> Option<Cow<'_, str>> {
         && prefix.eq_ignore_ascii_case("part")
         && !suffix.contains(' ')
     {
-        return number(suffix).map(|n| format!("part {n}").into());
+        return number(suffix);
     }
     if let Some((prefix, suffix)) = word.split_at_checked(4)
         && prefix.eq_ignore_ascii_case("book")
@@ -77,22 +139,17 @@ fn number(word: &str) -> Option<Cow<'_, str>> {
         let value = digits.trim_start_matches('0');
         return Some(if value.is_empty() { "0" } else { value }.into());
     }
-    if let Some(i) = ["一", "二", "三", "四", "五", "六", "七", "八", "九", "十"]
-        .iter()
-        .position(|&v| v == digits)
-    {
-        return Some((i + 1).to_string().into());
+    // Alone, `陸` and `漆` are the land and lacquer: `陸編` beside `海編` is no volume 6.
+    if matches!(digits, "陸" | "漆") {
+        return None;
     }
-    match digits {
-        "壱" | "壹" => Some("1".into()),
-        "弐" | "貳" => Some("2".into()),
-        "参" | "參" => Some("3".into()),
-        _ => roman(digits).map(|n| n.to_string().into()),
-    }
+    kanji_number(digits)
+        .or_else(|| roman(digits))
+        .map(|n| n.to_string().into())
 }
 
 pub(crate) fn canonical(value: &str) -> Cow<'_, str> {
-    if let Some(n) = number(value.trim_matches(['(', ')', '[', ']', '〈', '〉'])) {
+    if let Some(n) = number(bare(value)) {
         return n;
     }
     // A year range or a year and its terms may be punctuated differently.
@@ -225,7 +282,7 @@ pub(crate) fn heading_key(title: &str, volume: Option<&str>, part: Option<&str>)
     if let Some(v) = volume.or_else(|| mark.as_ref().map(|m| m.value))
         && (mark.is_some() || !includes_volume(&tidied, v))
     {
-        if mark.is_none() && number(v.trim_matches(['[', ']', '(', ')'])).is_none() {
+        if mark.is_none() && number(bare(v)).is_none() {
             // Named volumes (e.g. 入門編) read like ordinary words on a
             // store page, even when a catalogue puts them in its volume field.
             if let Some(inner) = locate(v) {

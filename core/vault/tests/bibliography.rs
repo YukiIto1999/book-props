@@ -289,6 +289,16 @@ fn series_numbers_annotations_and_common_subtitles_are_not_volume_fields() {
         ("冒険 : 港町〜 2", Some("2"), Some("港町")),
         ("CASE FILE #1 港町", Some("#1"), Some("港町")),
         ("冒険 : 港町 : 下", Some("下"), None),
+        ("高野本平家物語(十二)", Some("十二"), None),
+        ("冒険 (第3巻)", Some("第3巻"), None),
+        ("冒険 (第5篇)", Some("第5篇"), None),
+        ("冒険 第二篇", Some("第二篇"), None),
+        // `陸` is the land here, not a formal six.
+        (
+            "危険生物ファーストエイドハンドブック 陸編",
+            None,
+            Some("陸編"),
+        ),
     ] {
         let mut product = store_product();
         product["title"] = json!(name);

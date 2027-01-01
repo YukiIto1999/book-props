@@ -12,7 +12,7 @@ mod series;
 mod text;
 mod title;
 mod volume;
-pub(crate) use volume::heading_key;
+pub(crate) use volume::{heading_key, kanji_number, number as volume_number};
 
 pub(crate) use authors::{author_key, author_keys, credited};
 pub(crate) use classification::ndc_number;

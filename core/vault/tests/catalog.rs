@@ -219,12 +219,15 @@ fn material_added_to_a_numbered_edition_keeps_its_number() {
 }
 
 #[test]
-fn neither_direction_of_a_format_link_can_overrule_an_issue_or_a_part() {
+fn neither_direction_of_a_format_link_can_overrule_an_issue_a_part_or_a_companion_book() {
     for (stored, volume, listing) in [
-        ("星の図鑑 3", "3", "星の図鑑 4巻 (星文庫)"),
-        ("空の試験 令和06年", "令和06年", "令和05年 空の試験"),
-        ("星の図鑑 夏空編", "夏空編", "星の図鑑 春空編"),
-        ("夜の図鑑 上巻", "上巻", "夜の図鑑（下）"),
+        ("星の図鑑 3", Some("3"), "星の図鑑 4巻 (星文庫)"),
+        ("空の試験 令和06年", Some("令和06年"), "令和05年 空の試験"),
+        ("星の図鑑 夏空編", Some("夏空編"), "星の図鑑 春空編"),
+        ("夜の図鑑 上巻", Some("上巻"), "夜の図鑑（下）"),
+        ("星の図鑑 3", Some("3"), "星の図鑑"),
+        ("架空RPG", None, "架空RPG リプレイ"),
+        ("架空RPG リプレイ", None, "架空RPG"),
     ] {
         let mut books = stored_book(stored, json!(["田中"]));
         books[0]["volume"] = json!(volume);
@@ -1060,6 +1063,17 @@ fn a_joint_credit_is_scoped_to_the_japanese_isbn_registrant() {
             );
         }
     }
+    // A longer title does not name the edition that states a revision of its own.
+    let mut page = page;
+    page["title"] = json!("設計の作法 - 西社の本");
+    let mut book = book;
+    book["editions"][0]["label"] = json!("新装版");
+    let other = json!({"id":"b","title":"植物図鑑","authors":["高橋"],"wanted":false,
+        "editions":[{"id":"other","owned":true,"isbns":["9784801233218"],"details":{"publisher":"西社 : 東社"}}]});
+    assert_eq!(
+        request("inspect", page, json!([book, other]))["ownership"],
+        "unknownEdition"
+    );
 }
 
 #[test]
@@ -2350,6 +2364,15 @@ fn spelling_edits_only_suggest_a_book_and_volume_conflicts_veto_an_identifier() 
             "chooseBook"
         );
     }
+    // The same edit in a title by another writer names another book, with or without a number.
+    for isbns in [json!([]), json!(["9780262033848"])] {
+        for (writer, expected) in [("山田太郎", "chooseBook"), ("鈴木一郎", "other")] {
+            let page =
+                json!({"title":"実践ソフトウエア設計入門 1","authors":[writer],"isbns":isbns});
+            let found = verdict("inspect", page, books.clone());
+            assert_eq!(found, expected, "{writer} {isbns}");
+        }
+    }
     let mut page = json!({"title":"実践ソフトウェア設計入門 2","authors":["山田太郎"]});
     assert_eq!(
         request("inspect", page.clone(), books.clone())["ownership"],
@@ -2554,7 +2577,7 @@ fn a_series_numbered_in_two_ways_does_not_set_one_number_against_the_other() {
 
 #[test]
 fn an_unnumbered_heading_cannot_pick_the_first_of_several_volumes() {
-    let books = json!([
+    let mut books = json!([
         {"id":"first","title":"ふたりの旅","authors":["森 翠"],"wanted":false,
          "editions":[{"id":"one","owned":true,"isbns":["9780306406157"],"details":{"publisher":"北社","publishedMonth":"2021-02"}}]},
         {"id":"next","title":"ふたりの旅 [2]","volume":"[2]","authors":["森 翠"],"wanted":false,
@@ -2569,8 +2592,15 @@ fn an_unnumbered_heading_cannot_pick_the_first_of_several_volumes() {
     numbered["title"] = json!("ふたりの旅 1");
     let first = request("inspect", numbered, books.clone());
     assert_eq!(first["editionId"], "one", "{first}");
-    page["details"]["publishedMonth"] = json!("2021-02");
-    assert_eq!(request("inspect", page, books)["editionId"], "one");
+    let mut dated = page.clone();
+    dated["details"]["publishedMonth"] = json!("2021-02");
+    assert_eq!(request("inspect", dated, books.clone())["editionId"], "one");
+    // A record with the part in a field of its own would have the volume in one too.
+    books[0]["title"] = json!("ふたりの旅 外伝");
+    books[1]["title"] = json!("ふたりの旅 外伝 [2]");
+    page["partTitle"] = json!("外伝");
+    let part = request("inspect", page, books);
+    assert_eq!(part["bookId"], "first", "{part}");
 }
 
 #[test]
@@ -5996,6 +6026,9 @@ fn a_title_spelled_or_cut_another_way_without_a_writer_is_asked_about() {
         ("星の海航ー設計", "星の海航―設計", json!(null)),
         ("星の設計 中 2014年版", "星の設計 中", json!(null)),
         ("ウィンド・ハーモニー", "WIND HARMONY", json!(null)),
+        ("GIFT", "ギフト", json!(null)),
+        ("チャンス", "CHANCE", json!(null)),
+        ("KOTORI", "ことり", json!(null)),
         (
             "理工学のための変換・解析: 0",
             "理工学のための変換・解析",
@@ -6044,6 +6077,7 @@ fn a_sequel_a_number_or_another_carrier_is_another_book() {
         ("星の設計", "星の設計 続", json!(null)),
         ("星の設計", "星の設計 上下", json!(null)),
         ("STELLA ―ステラ―", "STELLAs", json!(null)),
+        ("スターライト", "TRACK", json!(null)),
         ("アニマル秘話", "アニ秘話", json!(null)),
         ("星の設計 続編", "星の設計", json!(null)),
         (
@@ -6168,6 +6202,31 @@ fn the_publication_of_a_listing_settles_which_edition_it_is() {
             json!({"details":{"publishedOn":"2014-04-01","publisher":"北社"},"identifiers":[{"kind":"amazonAsin","value":"B0ABCDEF12"}],"title":"星の設計"}),
             json!([{"id":"b","title":"星の設計","editions":[{"details":{"publishedOn":"2014-04-01","publisher":"北社"},"id":"e"}]}]),
             "b title publisher sameDay inferredBook",
+        ),
+        (
+            json!({"authors":["山田 太郎"],"details":{"publishedMonth":"2017-10","publisher":"北社"},"title":"星の設計"}),
+            json!([{"authors":["山田 太郎"],"id":"b","title":"星の設計","editions":[{"details":{"publishedMonth":"2017-04","publisher":"北社"},"id":"e"}]}]),
+            "b title authors publisher inferredBook",
+        ),
+        (
+            json!({"authors":["山田 太郎"],"details":{"publishedMonth":"2017-10","publisher":"北社"},"title":"星の設計"}),
+            json!([{"authors":["山田 太郎"],"id":"b","title":"星の設計","editions":[{"details":{"publishedMonth":"2017-04","publisher":"北社"},"id":"e","label":"2017年版"}]}]),
+            "b/e title authors publisher inferredBook inferredEdition",
+        ),
+        (
+            json!({"authors":["山田 太郎"],"details":{"publishedMonth":"2017-10","publisher":"北社"},"title":"星の設計"}),
+            json!([{"authors":["山田 太郎"],"id":"b","title":"星の設計","editions":[{"details":{"publishedMonth":"2016-12","publisher":"北社"},"id":"e","label":"2017年版"}]}]),
+            "b title authors publisher inferredBook",
+        ),
+        (
+            json!({"authors":["山田 太郎"],"details":{"publishedOn":"2015-03-20","publisher":"北社"},"label":"増補","title":"星の設計"}),
+            json!([{"authors":["山田 太郎"],"id":"b","title":"星の設計","editions":[{"details":{"publishedMonth":"2014-09","publisher":"北社"},"id":"e","label":"増補版"}]}]),
+            "b/e title authors publisher inferredBook inferredEdition",
+        ),
+        (
+            json!({"authors":["山田 太郎"],"details":{"publishedOn":"2015-03-20","publisher":"北社"},"title":"星の設計"}),
+            json!([{"authors":["山田 太郎"],"id":"b","title":"星の設計","editions":[{"details":{"publishedMonth":"2014-09","publisher":"北社"},"id":"e","label":"増補版"}]}]),
+            "b title authors publisher inferredBook",
         ),
     ] {
         assert_eq!(
@@ -6348,6 +6407,11 @@ fn the_publisher_supports_a_title_that_only_resembles_the_record() {
             "other",
         ),
         (
+            json!({"authors":["山田 太郎"],"details":{"publisher":"北社"},"title":"星の設計 上 2025年版"}),
+            json!([{"authors":["山田 太郎"],"id":"b","title":"星の設計 上 2024年版","editions":[{"details":{"publisher":"北社"},"id":"e"}]}]),
+            "chooseBook listingTitle authors publisher",
+        ),
+        (
             json!({"authors":["山田 太郎"],"details":{"publisher":"北社"},"title":"竜の世界ルールブック"}),
             json!([{"authors":["山田 太郎"],"id":"b","title":"竜 ブック","editions":[{"details":{"publisher":"北社"},"id":"e"}]}]),
             "chooseBook authors publisher",
@@ -6355,6 +6419,11 @@ fn the_publisher_supports_a_title_that_only_resembles_the_record() {
         (
             json!({"authors":["山田 太郎"],"details":{"publisher":"北社"},"title":"鳥"}),
             json!([{"authors":["山田 太郎"],"id":"b","title":"鳥鳥","editions":[{"details":{"publisher":"北社"},"id":"e"}]}]),
+            "other",
+        ),
+        (
+            json!({"authors":["山田 太郎"],"details":{"publishedOn":"2014-04-01","publisher":"北社"},"title":"ABC怪事件"}),
+            json!([{"authors":["山田 太郎"],"id":"b","title":"竜の時計","editions":[{"details":{"publishedOn":"2014-04-01","publisher":"北社"},"id":"e"}]}]),
             "other",
         ),
     ] {
@@ -6445,6 +6514,32 @@ fn a_kanji_volume_glued_to_the_end_of_the_recorded_title_is_not_read_twice() {
         let books = json!([{"id":"b","title":"星の設計二","volume":"二","authors":["山田 太郎"]}]);
         assert_eq!(verdict("inspect", page, books), expected, "{listed}");
     }
+    // Nor is the volume of a page with a field of its own for it, behind a label in the record.
+    for (stored, expected) in [
+        ("北文庫 星の設計二", "chooseBook"),
+        ("北文庫 星の設計三", "other"),
+    ] {
+        let page = json!({"title":"星の設計二","volume":"二","authors":["山田 太郎"]});
+        let books = json!([{"id":"b","title":stored,"authors":["山田 太郎"]}]);
+        assert_eq!(verdict("inspect", page, books), expected, "{stored}");
+    }
+    // After Latin letters the volume is a word of its own, which digits may spell as well.
+    for (volume, recorded) in [("二", "2"), ("2", "二")] {
+        let page = json!({"title":"ABC二 : 街の話","volume":volume,"authors":["山田 太郎"],
+            "isbns":["9780262033848"]});
+        let books = json!([{"id":"b","title":"ABC二 : 街の話","volume":recorded,
+            "authors":["山田 太郎"]}]);
+        assert_eq!(
+            verdict("inspect", page, books),
+            "b",
+            "{volume} / {recorded}"
+        );
+    }
+    // A volume can be a word as well.
+    let page = json!({"title":"冒険世界悪","volume":"悪","authors":["山田 太郎"]});
+    let books =
+        json!([{"id":"b","title":"冒険世界悪 竜の巣穴","volume":"悪","authors":["山田 太郎"]}]);
+    assert_eq!(verdict("inspect", page, books), "chooseBook");
 }
 
 /// What the pages of a title say of the book stored under another: by the title alone, with another
@@ -6809,6 +6904,19 @@ fn a_number_of_the_title_stays_part_of_it_beside_a_volume_in_its_own_field() {
             );
         }
     }
+    // A page with a field of its own for the volume keeps the number in its title as well.
+    let details = json!({"publisher":"北社"});
+    let books = json!([{"id":"b","title":"竜の騎士 3","volume":"1","authors":["山田 太郎"],
+        "editions":[{"id":"e","owned":true,"isbns":["9780306406157"],"details":details}]}]);
+    for (volume, expected) in [("1", "chooseBook"), ("2", "other")] {
+        let page = json!({"title":"竜の騎士3","volume":volume,"authors":["山田 太郎"],
+            "isbns":["9780262033848"],"details":details});
+        assert_eq!(
+            verdict("inspect", page, books.clone()),
+            expected,
+            "{volume}"
+        );
+    }
 }
 
 /// An earlier version stored a hyphen after katakana as the long vowel mark.
@@ -6974,6 +7082,11 @@ fn a_title_is_read_past_the_notation_of_a_store_or_a_catalogue() {
             "b title authors inferredBook inferredEdition",
         ),
         (
+            json!({"title":"竜の時代 1945年ー戦後","authors":["山田 太郎"]}),
+            json!([{"id":"b","title":"竜の時代 1945年","authors":["山田 太郎"]}]),
+            "b listingTitle authors inferredBook inferredEdition",
+        ),
+        (
             json!({"title":"マル秘 星の設計","authors":["山田 太郎"]}),
             json!([{"id":"b","title":"秘 星の設計","authors":["山田 太郎"]}]),
             "b title authors inferredBook inferredEdition",
@@ -7068,6 +7181,76 @@ fn a_title_is_read_past_the_notation_of_a_store_or_a_catalogue() {
             explained("inspect", page.clone(), books.clone()),
             expected,
             "{page} / {books}"
+        );
+    }
+}
+
+#[test]
+fn a_title_that_agrees_only_in_part_names_the_book_asks_or_tells_another() {
+    for (listed, stored, expected) in [
+        // Another kind of supplement to one world, and the guide to another examination.
+        (
+            "冒険世界 リプレイ 竜の巣穴",
+            "冒険世界サプリメント 竜の巣穴",
+            "other",
+        ),
+        (
+            "架空文庫 AX試験CBT対応〈2025年版〉",
+            "架空文庫 DX試験CBT対応〈2025年版〉",
+            "other",
+        ),
+        // A letter the names of two parts share at the end.
+        ("星の都 夏 編", "星の都 冬 編", "other"),
+        // The word for a volume before its number, written out or not.
+        (
+            "Star Atlas: Volume 3 Dragons",
+            "Star Atlas: Vol. 3 Dragons",
+            "b title authors inferredBook inferredEdition",
+        ),
+        ("Star Atlas: Volume 3 Dragons", "Star Atlas 4", "other"),
+        // The number in a subtitle may be the one of the book or of a series.
+        (
+            "Star Atlas: Volume 3 Dragons",
+            "Star Atlas",
+            "chooseBook listingTitle authors",
+        ),
+        (
+            "Star Atlas: Dragons 3",
+            "Star Atlas: Dragons",
+            "chooseBook listingTitle authors",
+        ),
+        (
+            "竜の巣穴 : 地底の記録 3",
+            "竜の巣穴",
+            "chooseBook listingTitle authors",
+        ),
+        (
+            "冒険の書 : 地底の国 3 竜の国",
+            "冒険の書",
+            "chooseBook listingTitle authors",
+        ),
+        // It numbers the book itself when no subtitle parts it from the title, or none names a
+        // series.
+        ("星の海 魔法の国 3", "星の海", "other"),
+        ("北文庫 星の海―3", "星の海", "other"),
+        // A page may leave out the number of a first volume, not which of two volumes it sells.
+        (
+            "設計 入門",
+            "設計入門 1",
+            "b listingTitle authors inferredBook inferredEdition",
+        ),
+        (
+            "Windows 11",
+            "Windows 11 上",
+            "chooseBook similarTitle authors",
+        ),
+    ] {
+        let page = json!({"title":listed,"authors":["山田 太郎"]});
+        let books = json!([{"id":"b","title":stored,"authors":["山田 太郎"]}]);
+        assert_eq!(
+            explained("inspect", page, books),
+            expected,
+            "{listed} / {stored}"
         );
     }
 }
@@ -7391,6 +7574,46 @@ fn a_format_link_recognizes_a_complete_subtitle_after_the_volume_without_a_separ
         let page = json!({"title":title,"authors":["山田"],"isbns":["9780306406157"]});
         let found = request("inspect", page, kindle.clone());
         assert_eq!(found["wanted"], wanted, "{title}: {found}");
+    }
+}
+
+/// The record links the ISBN the page is another format of, or the page's own product number.
+#[test]
+fn a_format_link_holds_when_one_title_gives_the_other_with_words_of_its_own() {
+    let asin = json!([{"kind":"amazonAsin","value":"B0ABCDEF12"}]);
+    for (listed, stored, part, expected) in [
+        ("竜の巣穴", "星の設計", json!("竜の巣穴"), "b/e"),
+        (
+            "星の設計入門",
+            "星の設計 改訂版 入門 北文庫",
+            json!(null),
+            "b/e",
+        ),
+        // The page states a revision the record does not.
+        (
+            "星の設計 改訂版 入門 北文庫",
+            "星の設計入門",
+            json!(null),
+            "b",
+        ),
+    ] {
+        let mut book = json!({"id":"b","title":stored,"partTitle":part,"authors":["山田 太郎"],
+            "editions":[{"id":"e","owned":true,"isbns":["9780306406157"]}]});
+        let mut page = json!({"title":listed,"authors":["山田 太郎"],"identifiers":asin,
+            "workIsbns":["9780306406157"]});
+        for reverse in [false, true] {
+            if reverse {
+                book["editions"][0]["workReferences"] = asin.clone();
+                page["workIsbns"] = json!([]);
+            }
+            for action in ["inspect", "purchase"] {
+                assert_eq!(
+                    verdict(action, page.clone(), json!([book])),
+                    expected,
+                    "{action} {listed} / {stored}, reverse: {reverse}"
+                );
+            }
+        }
     }
 }
 

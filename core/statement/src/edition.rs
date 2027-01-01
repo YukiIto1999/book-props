@@ -297,7 +297,9 @@ mod tests {
     #[test]
     fn an_edition_numbered_zero_is_compared_as_written() {
         assert!(!same_label("第0版", "第00版"));
+        assert!(!same_label("0th edition", "00th edition"));
         assert!(same_label("第2版", "第02版"));
+        assert!(same_label("第２版", "第2版"));
     }
 
     #[test]

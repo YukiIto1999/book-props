@@ -6391,6 +6391,28 @@ fn a_part_behind_the_number_of_a_volume_is_not_the_volume() {
     }
 }
 
+#[test]
+fn a_number_of_the_title_stays_part_of_it_beside_a_volume_in_its_own_field() {
+    for (stored, volume, listed, expected) in [
+        ("Windows 11", "上", "Windows 11 上", "b"),
+        ("Windows 11", "上", "Windows 11 (上)", "b"),
+        ("Windows 11", "上", "Windows 10 上", "other"),
+        ("Windows 11", "上", "Windows 11 下", "other"),
+        ("竜の騎士 12", "12", "竜の騎士 12", "b"),
+        ("竜の騎士 12", "第12巻", "竜の騎士 12", "b"),
+    ] {
+        let book = json!([{"id":"b","title":stored,"volume":volume,"authors":["山田 太郎"]}]);
+        for isbns in [json!([]), json!(["9780262033848"])] {
+            let page = json!({"title":listed,"authors":["山田 太郎"],"isbns":isbns});
+            assert_eq!(
+                verdict("inspect", page, book.clone()),
+                expected,
+                "{listed} / {stored} {volume}"
+            );
+        }
+    }
+}
+
 /// An earlier version stored a hyphen after katakana as the long vowel mark.
 #[test]
 fn a_book_stored_with_the_mark_for_its_hyphens_answers_every_page_as_the_hyphens_do() {

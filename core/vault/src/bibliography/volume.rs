@@ -188,6 +188,12 @@ fn ambiguous(value: &str, after: &str) -> bool {
 mod marks;
 use marks::{detected_part, locate, work_text};
 
+/// The mark that states the volume of the field, if there is one. Another number, as in
+/// `Windows 11` beside the volume `上`, belongs to the title.
+fn own_mark<'a>(title: &'a str, volume: Option<&str>) -> Option<Mark<'a>> {
+    locate(title).filter(|mark| volume.is_none_or(|v| canonical(v) == canonical(mark.value)))
+}
+
 // A catalogue field can identify a volume that the free-text parser cannot
 // infer. Keep that spelling in place, without treating digits in 1Q84 as a mark.
 fn includes_volume(title: &str, volume: &str) -> bool {
@@ -212,19 +218,22 @@ pub(super) fn is_edition(value: &str) -> bool {
 impl Heading {
     pub fn new(mut title: String, volume: Option<&str>, part: Option<&str>) -> Self {
         let work = work_text(&title);
-        let mark = locate(work);
         // NDL also supplies "2 (部編名)" as a single volume field.
         let composite = volume.and_then(|v| v.strip_suffix(')')?.split_once(" ("));
-        let explicit = present(composite.map(|(v, _)| v).or(volume));
+        let stated = present(composite.map(|(v, _)| v).or(volume));
         // Some catalogues use the volume slot for an edition statement. Keep
         // it in the displayed title, but not in the volume identity.
-        let edition = explicit.as_deref().is_some_and(is_edition);
-        let volume = explicit.or_else(|| mark.as_ref().map(|m| m.value.to_owned()));
+        let edition = stated.as_deref().is_some_and(is_edition);
+        let volume = stated.as_deref().filter(|_| !edition);
+        let mark = own_mark(work, volume);
+        let volume = volume
+            .or_else(|| mark.as_ref().map(|m| m.value))
+            .map(str::to_owned);
         let part_title = present(part.or(composite.map(|(_, p)| p)))
             .or_else(|| detected_part(work, mark.as_ref()).map(str::to_owned))
             .filter(|part| Some(part) != volume.as_ref());
-        if let Some(value) = &volume
-            && mark.is_none()
+        if let Some(value) = &stated
+            && (edition || mark.is_none())
             && !includes_volume(&title, value)
             && !title.is_empty()
         {
@@ -246,7 +255,7 @@ impl Heading {
         }
         Self {
             title,
-            volume: if edition { None } else { volume },
+            volume,
             part_title,
         }
     }
@@ -263,7 +272,7 @@ fn append_volume(key: &mut String, value: &str) {
 pub(crate) fn heading_key(title: &str, volume: Option<&str>, part: Option<&str>) -> String {
     let tidied = tidy_title(title);
     let work = work_text(&tidied);
-    let mark = locate(work);
+    let mark = own_mark(work, volume);
     let mut key = if let Some(m) = &mark {
         let mut stem = title_key(m.before);
         if !m.after.is_empty() {

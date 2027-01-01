@@ -289,6 +289,46 @@ mod tests {
     }
 
     #[test]
+    fn keeps_a_volume_beside_another_number_or_an_edition() {
+        for (title, volume, heading, kept, label) in [
+            // A number of the title is no volume beside the one in the field.
+            ("Windows 11", "上", "Windows 11 (上)", "上", None),
+            ("Windows 11", "11", "Windows 11", "11", None),
+            // The field may give the edition, and the title the volume.
+            (
+                "設計入門 下",
+                "改訂版",
+                "設計入門 下 改訂版",
+                "下",
+                Some("改訂版"),
+            ),
+            (
+                "設計入門 下",
+                "2019年版",
+                "設計入門 下 2019年版",
+                "下",
+                Some("2019年版"),
+            ),
+        ] {
+            let described = describe_record(&CatalogueRecord {
+                title: title.to_owned(),
+                volume: Some(volume.to_owned()),
+                part_title: None,
+                creators: Vec::new(),
+                statement: None,
+                publishers: Vec::new(),
+                published_month: None,
+                series: Vec::new(),
+                edition: None,
+                ndc: Vec::new(),
+            });
+            assert_eq!(described.title, heading);
+            assert_eq!(described.volume.as_deref(), Some(kept), "{heading}");
+            assert_eq!(described.label.as_deref(), label, "{heading}");
+        }
+    }
+
+    #[test]
     fn keeps_the_publication_statements_only_when_they_say_more_than_the_publisher() {
         let issuers = |publishers: &[&str]| {
             describe_record(&CatalogueRecord {

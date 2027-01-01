@@ -42,10 +42,10 @@ export function editionName(edition: EditionRecord, editions: readonly EditionRe
   return archived ? `アーカイブ版 ${ordinal}` : `版 ${ordinal}`;
 }
 
-/** 版を選ぶとき、名前として使わなかった版の表記とISBN、ISBN以外の識別子も確認できるようにする。 */
+/** 版を選ぶとき、名前として使わなかった版の表記と出版社、ISBN、ISBN以外の識別子も確認できるようにする。 */
 export function editionDetails(edition: EditionRecord, name: string): string {
   const identifiers = (edition.identifiers ?? []).map(identifierText);
-  return [edition.label?.trim(), ...edition.isbns, ...identifiers]
+  return [edition.label?.trim(), edition.publisher, ...edition.isbns, ...identifiers]
     .filter((part) => part && part !== name)
     .join("、");
 }

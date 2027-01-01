@@ -36,6 +36,11 @@ const entry = (title, fields = {}) => ({
 const titles = (entries, filter) =>
   selectBooks(entries, { ...emptyFilter, ...filter }).map(({ book }) => book.title);
 
+void test("版の選択では、版名が同じ別の出版社の版と見分けられるように出版社も示す", () => {
+  const north = edition({ label: "新装版", publisher: "北社", isbns: ["9784000000017"] });
+  assert.equal(editionDetails(north, editionName(north, [north])), "北社、9784000000017");
+});
+
 void test("管理と本棚は照合と同じ名前で別版を区別し、アーカイブは現役の版の番号を使わない", () => {
   const archivedAt = "2026-11-01T00:00:00Z";
   const isbn = "9784000000017";

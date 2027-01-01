@@ -3,7 +3,9 @@
 //! One name has many spellings: a store writes it in the order of the book, a catalogue with the
 //! family name first and the years behind it, and either in katakana or Latin letters. Every
 //! route compares names here, so that a book is not found by one and missed by another.
-use super::text::{Script, alike, folded, kana_sound, kept, key, latin_sound, length, script};
+use super::text::{
+    Script, alike, continental_sound, folded, kana_sound, kept, key, latin_sound, length, script,
+};
 use book_props_statement::{Person, is_lifetime, supporting};
 
 /// What a person credited on a book did.
@@ -61,8 +63,8 @@ pub(super) fn names(people: &[Person]) -> Vec<Name> {
 
 impl Name {
     pub(super) fn new(text: &str, role: Role) -> Self {
-        let folded = folded(text);
-        let text = without_remarks(&folded);
+        let plain = plain_letters(&folded(text));
+        let text = without_remarks(&plain);
         // A name of marks alone, as a circle may go by, is compared as it is written.
         let key = Some(glyph_key(text))
             .filter(|key| !key.is_empty())
@@ -124,6 +126,26 @@ fn same_key(left: &str, right: &str) -> bool {
     unmarked(left).eq(unmarked(right))
 }
 
+/// The folded name with the Latin letters that are no accented form of another written as a source
+/// without them writes them: `Jo Nesbø` as `Jo Nesbo`, `Aßmann` as `Assmann`.
+fn plain_letters(text: &str) -> String {
+    let mut plain = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            'ø' => plain.push('o'),
+            'ł' => plain.push('l'),
+            'đ' | 'ð' => plain.push('d'),
+            'ı' => plain.push('i'),
+            'ß' => plain.push_str("ss"),
+            'æ' => plain.push_str("ae"),
+            'œ' => plain.push_str("oe"),
+            'þ' => plain.push_str("th"),
+            _ => plain.push(c),
+        }
+    }
+    plain
+}
+
 /// The name without what a source writes behind it to tell the person: the original spelling, as
 /// in `ポール・オースター(Paul Auster)`, or the years of a catalogue, as in `Ewers,H.G,1930-`.
 fn without_remarks(text: &str) -> &str {
@@ -180,13 +202,13 @@ fn given_first(text: &str, script: Script) -> Option<String> {
     (script == Script::Latin).then(|| glyph_key(given) + &glyph_key(family))
 }
 
-/// A name in katakana or Latin letters as [`kana_sound`] and [`latin_sound`] give it.
+/// How a name in katakana or Latin letters sounds: a Latin name in every way of [`readings`].
 #[derive(Clone)]
 struct Spoken {
     /// Each word, as a name in katakana parted by `・` may give its words in either order.
     words: Vec<Vec<char>>,
-    /// The whole name, as katakana may run its words together: a Latin name in the order
-    /// written and with its last word first, as a Japanese listing puts the family name first.
+    /// The whole name, as katakana may run its words together: a Latin name in every order a
+    /// Japanese source may give it.
     whole: Vec<Vec<char>>,
 }
 
@@ -215,26 +237,49 @@ impl Spoken {
         })
     }
 
+    /// A name in Latin letters as written and in the other order, and the family name alone, by
+    /// which a source may know the writer, as `サン=テグジュペリ` for `Saint-Exupéry, Antoine de`.
+    /// A comma tells the family name; without one it may begin at any word after the first, as
+    /// `de la Mare` in `Walter de la Mare`.
     fn latin(text: &str) -> Option<Self> {
-        let mut words: Vec<&str> = latin_words(text).collect();
-        if words.is_empty() {
-            return None;
+        let words: Vec<&str> = latin_words(text).collect();
+        let (last, others) = words.split_last()?;
+        let mut orders = vec![words.join(" ")];
+        if let Some((family, given)) = text.split_once(',') {
+            let [family, given] =
+                [family, given].map(|part| latin_words(part).collect::<Vec<_>>().join(" "));
+            orders.push(format!("{given} {family}"));
+            orders.push(family);
+        } else {
+            orders.push(format!("{last} {}", others.join(" ")));
+            orders.extend((1..others.len()).map(|at| words[at..].join(" ")));
         }
-        let sounds = words.iter().map(|word| latin_sound(word)).collect();
-        let written = latin_sound(&words.join(" "));
-        words.rotate_right(1);
         Some(Self {
-            words: sounds,
-            whole: vec![written, latin_sound(&words.join(" "))],
+            words: readings(&words),
+            whole: readings(&orders),
         })
     }
+}
+
+/// The sounds of the texts in English and in the other languages of Europe, each once: a name
+/// does not tell which language it is in.
+fn readings(texts: &[impl AsRef<str>]) -> Vec<Vec<char>> {
+    let mut sounds: Vec<_> = texts
+        .iter()
+        .map(AsRef::as_ref)
+        .flat_map(|text| [latin_sound(text), continental_sound(text)])
+        .collect();
+    sounds.sort_unstable();
+    sounds.dedup();
+    sounds
 }
 
 /// Whether a name in katakana sounds like one in Latin letters, as `フラナガン，デイビッド` like
 /// `David Flanagan` and `H・P・ラヴクラフト` like `Howard Phillips Lovecraft`: alike when the
 /// whole names sound alike or each word of the katakana sounds like a word of the Latin name,
-/// unlike when neither the whole names nor a word long enough to tell sound even half alike,
-/// unknown otherwise or when either name is too short to tell. A word too short to tell, as
+/// unlike when the whole names sound less than half alike and no word long enough to tell sounds
+/// more than half like one, as a short word easily does by half: `グリーン` like `Martin`.
+/// Unknown otherwise or when either name is too short to tell. A word too short to tell, as
 /// `アッシャー`, leaves the name unknown: a given name like `デイヴィッド` is shared by many.
 pub(super) fn sounded(left: &Name, right: &Name) -> Option<bool> {
     let (kana, latin) = match (left.script, right.script) {
@@ -264,7 +309,7 @@ pub(super) fn sounded(left: &Name, right: &Name) -> Option<bool> {
     } else if told(&kana.whole)
         && told(&latin.whole)
         && whole < 0.5
-        && words().flatten().all(|share| share < 0.5)
+        && words().flatten().all(|share| share <= 0.5)
     {
         Some(false)
     } else {

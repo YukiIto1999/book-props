@@ -1,11 +1,22 @@
 //! The sounds of Latin and kana words, compared as consonants.
 use super::count;
 
-/// The consonants Latin letters sound, in classes kana share: `FAIRY TAIL` sounds `frtr`, as
-/// `フェアリーテイル` does. Vowels are left out, as kana adds them where English has none, and so
-/// is an `r` that closes a vowel before a consonant or the end of a word, as kana lengthens the
-/// vowel instead: `STAR LIGHT` sounds `strt`, as `スターライト` does.
+/// The consonants Latin letters sound in English, in classes kana share: `FAIRY TAIL` sounds
+/// `frtr`, as `フェアリーテイル` does. Vowels are left out, as kana adds them where English has
+/// none, and so is an `r` that closes a vowel before a consonant or the end of a word, as kana
+/// lengthens the vowel instead: `STAR LIGHT` sounds `strt`, as `スターライト` does.
 pub(in crate::matching) fn latin_sound(text: &str) -> Vec<char> {
+    consonants(text, true)
+}
+
+/// The consonants Latin letters sound in other languages of Europe, in the same classes: every `r`
+/// sounds, as in `Bourdieu` for `ブルデュー`, `th` sounds `t`, as in `Goethe` for `ゲーテ`, and a
+/// `g` before `e`, `i` or `y` sounds `j`, as in `Gide` for `ジッド`.
+pub(in crate::matching) fn continental_sound(text: &str) -> Vec<char> {
+    consonants(text, false)
+}
+
+fn consonants(text: &str, english: bool) -> Vec<char> {
     let vowel = |c: Option<char>| matches!(c, Some('a' | 'e' | 'i' | 'o' | 'u' | 'y'));
     // Anything but a letter ends a word.
     let letters: Vec<char> = text
@@ -24,7 +35,11 @@ pub(in crate::matching) fn latin_sound(text: &str) -> Vec<char> {
         let next = letters.get(at + 1).copied();
         let (class, used) = match (letters[at], next) {
             (' ', _) => (None, 1),
-            ('r', next) if at > 0 && vowel(Some(letters[at - 1])) && !vowel(next) => (None, 1),
+            ('r', next) if english && at > 0 && vowel(Some(letters[at - 1])) && !vowel(next) => {
+                (None, 1)
+            }
+            ('t', Some('h')) if !english => (Some('t'), 2),
+            ('g', Some('e' | 'i' | 'y')) if !english => (Some('j'), 1),
             ('t', Some('h')) | ('s', Some('h')) => (Some('s'), 2),
             ('p', Some('h')) => (Some('f'), 2),
             ('c', Some('h')) => (Some('c'), 2),

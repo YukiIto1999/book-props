@@ -1274,6 +1274,27 @@ fn a_new_isbn_names_the_book_however_a_source_writes_its_writers() {
 }
 
 #[test]
+fn a_writer_is_known_with_or_without_the_letters_of_one_language() {
+    for (own, plain) in [
+        ("Jo Nesbø", "Jo Nesbo"),
+        ("Stanisław Lem", "Stanislaw Lem"),
+        ("Nguyễn Đình Thi", "Nguyen Dinh Thi"),
+        ("Arnaldur Indriðason", "Arnaldur Indridason"),
+        ("Sait Faik Abasıyanık", "Sait Faik Abasiyanik"),
+        ("Aleida Aßmann", "Aleida Assmann"),
+        ("Karsten Alnæs", "Karsten Alnaes"),
+        ("Jean Lebœuf", "Jean Leboeuf"),
+        ("Þórarinn Eldjárn", "Thorarinn Eldjarn"),
+    ] {
+        for (stored, credited) in [(own, plain), (plain, own)] {
+            let (books, page) = renumbered(&json!([stored]), &json!([credited]));
+            let bought = request("purchase", page, books);
+            assert_eq!(bought["bookId"], "book", "{stored} {credited} {bought}");
+        }
+    }
+}
+
+#[test]
 fn a_writer_who_may_be_another_is_asked_about_before_a_write() {
     for (stored, credited) in [
         ("Martin Fowler", "マーティン・ファウラー"),
@@ -4174,6 +4195,43 @@ fn a_writer_in_katakana_is_compared_by_sound_with_one_in_latin_letters() {
             .any(|reason| reason == "authors" || reason == "partialAuthors")),
         "{r}"
     );
+}
+
+#[test]
+fn a_foreign_writer_is_told_by_sound_in_either_order_and_any_language() {
+    let inspected = |stored: &str, credited: &str| {
+        request(
+            "inspect",
+            json!({"title":"氷河の研究","authors":[credited],"details":{"publisher":"北社"}}),
+            json!([{"id":"book","title":"氷河の研究","authors":[stored],"wanted":false,
+                "editions":[{"id":"copy","owned":true,"isbns":["9780306406157"],
+                    "details":{"publisher":"北社"}}]}]),
+        )
+    };
+    for (latin, katakana, told) in [
+        ("Jaspers, Karl", "ヤスパースカール", true),
+        ("Miller, Arthur", "アーサー・ミラー", true),
+        ("Jean Cocteau", "ジャン・コクトー", true),
+        ("Twain Mark", "マーク・トウェイン", true),
+        // Other languages than English sound an r before a consonant, th as t and g as j.
+        ("Tardi, Jacques", "タルディ", true),
+        ("Kuhn, Thomas S", "トーマス・クーン", true),
+        ("Genet, Jean", "ジャン・ジュネ", true),
+        // Too little is alike to tell the writer, and too much to tell another.
+        ("Saint-Exupéry, Antoine de", "サン=テグジュペリ", false),
+        // Without a comma a family name may still be more than the last word.
+        ("Antoine de Saint-Exupéry", "サン=テグジュペリ", false),
+        ("Walter de la Mare", "ド・ラ・メア", true),
+        ("Loeb, Abraham", "アヴィ・ローブ", false),
+    ] {
+        for (stored, credited) in [(latin, katakana), (katakana, latin)] {
+            let r = inspected(stored, credited);
+            assert_eq!(r["bookId"], "book", "{stored} {credited} {r}");
+            let reasons = r["reasons"].as_array().expect("reasons");
+            let by_writer = reasons.contains(&json!("authors"));
+            assert_eq!(by_writer, told, "{stored} {credited} {r}");
+        }
+    }
 }
 
 #[test]

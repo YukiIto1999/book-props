@@ -210,14 +210,10 @@ impl Title {
     }
 }
 
-/// The pairs of adjacent characters of a key, sorted. A key of one character pairs with itself,
-/// so that a title of one character, as `鳥`, can be compared.
+/// The pairs of adjacent characters of a key, sorted. A key of one character, as `鳥`, has none:
+/// its title is compared whole.
 fn grams(key: &str) -> Vec<(char, char)> {
-    let chars: Vec<char> = key.chars().collect();
-    let mut grams: Vec<(char, char)> = match chars.as_slice() {
-        [one] => vec![(*one, *one)],
-        _ => chars.windows(2).map(|pair| (pair[0], pair[1])).collect(),
-    };
+    let mut grams: Vec<(char, char)> = key.chars().zip(key.chars().skip(1)).collect();
     grams.sort_unstable();
     grams
 }

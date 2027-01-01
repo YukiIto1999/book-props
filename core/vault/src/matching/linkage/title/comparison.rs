@@ -189,7 +189,7 @@ pub(super) fn ending(left: &Title, right: &Title) -> f64 {
     if left.words.first() != right.words.first()
         && CORE
             .iter()
-            .any(|kind| left.key.ends_with(kind) && right.key.ends_with(kind))
+            .any(|kind| left.key.ends_with(kind) || right.key.ends_with(kind))
     {
         return 0.0;
     }

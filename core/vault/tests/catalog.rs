@@ -6334,6 +6334,16 @@ fn the_publisher_supports_a_title_that_only_resembles_the_record() {
             json!([{"id":"b","title":"pFone 5s完全ガイド : NTTドコモ版","editions":[{"details":{"publisher":"北社"},"id":"e"}]}]),
             "other",
         ),
+        (
+            json!({"authors":["山田 太郎"],"details":{"publisher":"北社"},"title":"竜の世界ルールブック"}),
+            json!([{"authors":["山田 太郎"],"id":"b","title":"竜 ブック","editions":[{"details":{"publisher":"北社"},"id":"e"}]}]),
+            "chooseBook authors publisher",
+        ),
+        (
+            json!({"authors":["山田 太郎"],"details":{"publisher":"北社"},"title":"鳥"}),
+            json!([{"authors":["山田 太郎"],"id":"b","title":"鳥鳥","editions":[{"details":{"publisher":"北社"},"id":"e"}]}]),
+            "other",
+        ),
     ] {
         assert_eq!(
             explained("inspect", page.clone(), books.clone()),

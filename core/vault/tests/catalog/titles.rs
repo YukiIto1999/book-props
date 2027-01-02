@@ -1114,6 +1114,12 @@ fn a_title_that_agrees_only_in_part_names_the_book_asks_or_tells_another() {
         ),
         // A word that only one of them writes into a name makes it another.
         ("架空RPG ルールブック", "架空RPG上級ル-ルブック", "other"),
+        (
+            "Pythonプログラミング入門",
+            "Python機械学習プログラミング 入門",
+            "other",
+        ),
+        ("詳解設計パターン", "詳解 実践設計パターン", "other"),
         // So does the kind of supplement, wherever the names stand.
         ("竜の騎士 海の星", "海の星 竜の騎士 リプレイ", "other"),
         // The word for a volume before its number, written out or not.

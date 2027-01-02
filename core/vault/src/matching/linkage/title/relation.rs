@@ -404,11 +404,7 @@ impl Title {
                 // attached to the name itself changes it, in either direction: a
                 // catalogue title that prefixes a word of the listing, as
                 // `機械学習クックブック` for `クックブック`, names another book.
-                && ((!listing
-                    && (rest.is_empty()
-                        || rest.starts_with(|c: char| c.is_ascii_digit())
-                        || other.words.iter().any(|w| w == rest)))
-                    || self.atoms.iter().any(|w| w == rest))
+                && (!listing || self.atoms.iter().any(|w| w == rest))
                 && tells(extra)
                 && !KINDS.contains(&extra)
                 && !other.full_key.contains(extra)

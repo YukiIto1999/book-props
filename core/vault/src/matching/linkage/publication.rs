@@ -1,8 +1,12 @@
 //! Dates and edition statements, compared one edition at a time.
 use super::differ;
-use super::text::{SEPARATORS, folded, key, label_year, ordinal, season};
+use super::text::{
+    SEPARATORS, folded, key, label_year, ordinal, same_statement, season, split_statement,
+};
 use crate::model::Edition;
-use book_props_statement::{distinct_editions, edition_parts, special_edition, with_extra};
+use book_props_statement::{
+    distinct_editions, edition_parts, names_revision, same_label, special_edition, with_extra,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum When {
@@ -123,6 +127,30 @@ fn foreign_language(label: Option<&str>) -> Option<String> {
         .rsplit(|c: char| c.is_whitespace() || SEPARATORS.contains(c))
         .next()?);
     (!name.is_empty() && name != "日本").then_some(name)
+}
+
+/// Whether two edition labels state one edition, by its number, its year or its words.
+pub(super) fn labels_agree(product: &str, stored: &str) -> bool {
+    same_statement(product, stored) || same_label(product, stored)
+}
+
+/// Whether one side states an edition after the first, as `第2版` or `新装版`, that the other does
+/// not state. A label that only tells the format, as `文庫`, states none.
+pub(super) fn later_edition(product: Option<&str>, stored: Option<&str>) -> bool {
+    let later = |label: Option<&str>| {
+        label.is_some_and(|label| {
+            names_revision(label)
+                || label.split_whitespace().any(|word| {
+                    split_statement(word)
+                        .1
+                        .is_some_and(|stated| ordinal(stated) != Some(1))
+                })
+        })
+    };
+    (later(product) || later(stored))
+        && !product
+            .zip(stored)
+            .is_some_and(|(product, stored)| labels_agree(product, stored))
 }
 
 /// Whether two edition labels name different editions: different languages, numbers or years,

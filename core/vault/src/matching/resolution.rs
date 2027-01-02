@@ -270,65 +270,6 @@ impl Page {
     }
 }
 
-// A collection name alone spans many books. Only compare the assigned
-// position inside the same numbered collection, not unrelated shelf numbers.
-fn series_position(product: &Product, edition: &Edition) -> Agreement {
-    fn position(text: &str) -> Option<(&str, &str)> {
-        let (name, number) = text.split_once(';')?;
-        (!name.trim().is_empty() && number.contains(|c: char| c.is_ascii_digit()))
-            .then_some((name.trim(), number.trim()))
-    }
-    let Some((name, number)) = product.series.as_deref().and_then(position) else {
-        return Agreement::Missing;
-    };
-    let mut result = Agreement::Missing;
-    for entry in &edition.series {
-        let Some((other, value)) = position(&entry.name) else {
-            continue;
-        };
-        if normalized(name) != normalized(other) {
-            continue;
-        }
-        if normalized(number) == normalized(value) {
-            return Agreement::Same;
-        }
-        result = Agreement::Different;
-    }
-    result
-}
-
-impl Page {
-    fn separate_publication(
-        &self,
-        product: &Product,
-        book: &Book,
-        credit: Credit,
-        unmatched_reference: bool,
-    ) -> bool {
-        let mut editions = book
-            .editions
-            .iter()
-            .filter(|e| e.archived_at.is_none())
-            .peekable();
-        editions.peek().is_some()
-            && editions.all(|edition| {
-                // Publication dates distinguish releases, not volumes.
-                if series_position(product, edition) != Agreement::Different
-                    || !edition.keys().any(|key| is_isbn_key(&key))
-                    || imprint(&self.publishers, edition) != Imprint::Same
-                {
-                    return false;
-                }
-                let stored = edition.label.as_deref().map(normalized);
-                match (self.label.as_deref(), stored.as_deref()) {
-                    (Some(a), Some(b)) => same_label(a, b),
-                    (None, None) => true,
-                    _ => unmatched_reference || credit != Credit::Exact && !credit.absent(),
-                }
-            })
-    }
-}
-
 // At this point no key identified a record. Some catalogues drop the volume
 // from every title in a set, even when both volumes have the same edition label.
 fn unresolved_number(page: &Page, book: &Book, unmatched_reference: bool, numbered: bool) -> bool {
@@ -369,6 +310,7 @@ pub(super) fn resolve<'a>(
     let page = Page::new(product);
     let named = page.people.iter().any(Name::tells);
     let listing = Listing::of(&product.title, product.identifiers.iter());
+    let numbered_apart = super::linkage::numbered_apart(product);
     let mut choices = Vec::new();
     for book in books {
         let archived = book.archived_at.is_some();
@@ -409,27 +351,25 @@ pub(super) fn resolve<'a>(
         if archived && !exact {
             continue;
         }
-        // Legacy titles may lack their part. A separately catalogued publication
-        // is not evidence of ownership. Keep it for manual linking on writes.
-        if action == Action::Inspect
-            && title == Heading::Full
-            && (numbered || unmatched_reference)
-            && page.separate_publication(product, book, credit, unmatched_reference)
-        {
+        // Another volume is not evidence of ownership. Keep it for manual linking on writes.
+        let apart = numbered_apart(book);
+        if apart && action == Action::Inspect {
             continue;
         }
         let needs_choice = alternate
             && action != Action::Inspect
             && !(primary.is_some() && page.credit(book) == Credit::Exact);
-        let (support, rank) =
-            if needs_choice || unresolved_number(&page, book, unmatched_reference, numbered) {
-                (None, Confidence::Candidate)
-            } else if credit != Credit::Exact && reissued(product, book) {
-                (None, Confidence::Strong)
-            } else {
-                let complete = primary == Some(TitleMatch::Complete);
-                page.support(book, title, credit, complete, numbered)
-            };
+        let (support, rank) = if needs_choice
+            || apart
+            || unresolved_number(&page, book, unmatched_reference, numbered)
+        {
+            (None, Confidence::Candidate)
+        } else if credit != Credit::Exact && reissued(product, book) {
+            (None, Confidence::Strong)
+        } else {
+            let complete = primary == Some(TitleMatch::Complete);
+            page.support(book, title, credit, complete, numbered)
+        };
         choices.push((
             Candidate {
                 book,
@@ -521,13 +461,14 @@ pub(super) fn collected<'a>(
 ) -> Option<&'a Book> {
     let page = Page::new(product);
     let heading = product_key(product);
+    let numbered_apart = super::linkage::numbered_apart(product);
     let mut found = books.iter().filter_map(|book| {
         if book.archived_at.is_some() {
             return None;
         }
         // Others wrote most books of a library: tell so before reading the title.
         let credit = page.credit(book);
-        if !credit.shared() || !gives_title(product, &heading, book) {
+        if !credit.shared() || !gives_title(product, &heading, book) || numbered_apart(book) {
             return None;
         }
         let mut active = book.editions.iter().filter(|e| e.archived_at.is_none());

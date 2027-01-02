@@ -1,11 +1,11 @@
 //! Read a listing against a book, accounting for edition labels and series in the title.
-use super::publication::{When, labels_conflict, when};
+use super::publication::{When, labels_agree, labels_conflict, later_edition, when};
 use super::text::{
     SEPARATORS, digit_runs, digits, folded, kana_sound, key, latin_sound, length, piece, pieces,
-    same_statement, spans, split_scripts, strip_notes, title_text, volume_word, yearly,
+    spans, split_scripts, strip_notes, title_text, volume_word, yearly,
 };
 use super::title::{CORE, SeriesCode, Title, TitleSignals, series_code, telling};
-use super::{Candidate, Signals};
+use super::{Candidate, Signals, stated_label};
 use crate::bibliography::{before_known_series, same_heading, split_volume, volume_apart};
 use crate::matching::credits::{Credit, credit, names_writer, same_name};
 use crate::matching::heading::{
@@ -175,26 +175,31 @@ impl<'p> Page<'p> {
         })
     }
 
-    /// Whether the product names a number in a series in which the book has another number,
-    /// written the same way: a series may number its books in two ways, as `7-29` and `174`.
-    fn other_number(&self, book: &Book) -> bool {
-        let stored: Vec<SeriesCode> = book
-            .editions
-            .iter()
-            .filter(|edition| edition.archived_at.is_none())
-            .flat_map(|edition| &edition.series)
-            .filter_map(|series| series_code(&folded(&series.name)))
-            .collect();
+    /// Whether a series gives the book another number than the product states, written the same
+    /// way: a series may number its books in two ways, as `7-29` and `174`. A later edition may
+    /// take a number of its own, which then tells of no other volume.
+    pub(super) fn other_number(&self, book: &Book) -> bool {
         self.codes.iter().any(|mine| {
-            let mut alike = stored
-                .iter()
-                .filter(|theirs| {
-                    theirs.name == mine.name
-                        && theirs.numbers.len() == mine.numbers.len()
-                        && theirs.marks == mine.marks
-                })
-                .peekable();
-            alike.peek().is_some() && alike.all(|theirs| theirs.numbers != mine.numbers)
+            let mut other = false;
+            for edition in book.editions.iter().filter(|e| e.archived_at.is_none()) {
+                for series in &edition.series {
+                    let Some(theirs) = series_code(&folded(&series.name)) else {
+                        continue;
+                    };
+                    if theirs.name != mine.name
+                        || theirs.numbers.len() != mine.numbers.len()
+                        || theirs.marks != mine.marks
+                    {
+                        continue;
+                    }
+                    if theirs.numbers == mine.numbers {
+                        return false;
+                    }
+                    let stored = stated_label(book, edition);
+                    other |= !later_edition(self.label.as_deref(), stored.as_deref());
+                }
+            }
+            other
         })
     }
 
@@ -388,9 +393,6 @@ impl<'p> Page<'p> {
     /// Keep only the best reading of a book. Publication evidence for each reading
     /// comes from one edition, never the date of one with the publisher of another.
     pub(super) fn candidate<'a>(&self, book: &'a Book, books: &[Book]) -> Option<Candidate<'a>> {
-        if self.other_number(book) {
-            return None;
-        }
         std::iter::once(Spelling::primary(book))
             .chain(alternatives(book))
             .filter_map(|spelling| self.reading(book, books, spelling))
@@ -569,10 +571,7 @@ impl<'p> Page<'p> {
                         self.label
                             .as_deref()
                             .zip(label)
-                            .is_some_and(|(mine, theirs)| {
-                                same_statement(mine, theirs)
-                                    || book_props_statement::same_label(mine, theirs)
-                            }),
+                            .is_some_and(|(mine, theirs)| labels_agree(mine, theirs)),
                     )
                 })
             })

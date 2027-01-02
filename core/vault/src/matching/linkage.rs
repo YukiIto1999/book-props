@@ -1,4 +1,4 @@
-//! Reading a listing without a matching identifier, on inspection only.
+//! Reading a listing without a matching identifier.
 //!
 //! Compare the work before comparing editions. A conflicting volume, part or writer cannot be
 //! outweighed by a publisher or a date shared across a series. Rank the remaining books using
@@ -13,7 +13,7 @@ mod title;
 use super::choice::{creates_book, unarchived_ids};
 use super::credits::{Credit, credit};
 use super::edition::{EditionMatch, Evidence};
-use super::heading::{Spelling, main_heading, product_key, same_title, stored_key};
+use super::heading::{Spelling, main_heading, product_key};
 use super::names::names;
 use super::publisher::{Imprint, imprint, issuer_names, joint_imprint};
 use super::text;
@@ -53,6 +53,19 @@ impl Title {
     }
 }
 
+/// The edition a record states: in its label, or in the title of a book with no other edition, as
+/// `灰色城綺譚 完全版`.
+fn stated_label(book: &Book, edition: &Edition) -> Option<String> {
+    edition.label.as_deref().map(folded).or_else(|| {
+        let mut active = book.editions.iter().filter(|e| e.archived_at.is_none());
+        active
+            .nth(1)
+            .is_none()
+            .then(|| Title::new(&book.title, book.volume.as_deref(), None).label)
+            .flatten()
+    })
+}
+
 /// Reuse the volume, year and part parser, not the candidate score, for
 /// explicit references. Credits alone cannot corroborate a format link.
 pub(super) fn supports_reference(product: &Product, heading: &str, book: &Book) -> bool {
@@ -88,6 +101,13 @@ pub(super) fn reissues_title(product: &Product, book: &Book) -> bool {
         || title
             .shelved(&stored)
             .is_some_and(|(title, stored)| title.reissues(stored))
+}
+
+/// Tells the books that a series numbers otherwise than the product: other volumes of a set whose
+/// titles may leave the volume out.
+pub(super) fn numbered_apart(product: &Product) -> impl Fn(&Book) -> bool {
+    let page = Page::new(product);
+    move |book| page.other_number(book)
 }
 
 /// The maker of the recorded editions heads the listing and a name of its own follows the title,
@@ -218,12 +238,7 @@ impl<'a> Candidate<'a> {
         if facts.maker && facts.title.heading {
             return true;
         }
-        // The title of a book with one edition may carry its statement, as `灰色城綺譚 完全版`.
-        let label = edition
-            .label
-            .as_deref()
-            .map(folded)
-            .or_else(|| Title::new(&self.book.title, self.book.volume.as_deref(), None).label);
+        let label = stated_label(self.book, edition);
         let publisher = imprint(&page.imprints, edition);
         facts.title.exact
             && publisher != Imprint::Different
@@ -301,6 +316,24 @@ fn explain_publication(imprint: Imprint, when: When, reasons: &mut Vec<R>) {
     }
 }
 
+/// The books the product may be. Another number in the same series tells another volume, yet a
+/// write still offers the book of this very title: a new edition may take a number of its own
+/// without naming itself one.
+fn candidates<'a>(
+    page: &Page<'_>,
+    books: &'a [Book],
+    action: Action,
+) -> impl Iterator<Item = Candidate<'a>> {
+    books
+        .iter()
+        .filter(|book| book.archived_at.is_none())
+        .filter_map(move |book| page.candidate(book, books))
+        .filter(move |candidate| {
+            action != Action::Inspect && candidate.signals.title.exact
+                || !page.other_number(candidate.book)
+        })
+}
+
 /// The stored book the product names, the books to offer when none stands out, or none.
 pub(super) fn locate<'a>(
     books: &'a [Book],
@@ -312,11 +345,7 @@ pub(super) fn locate<'a>(
     if page.title.key.is_empty() {
         return Ok(None);
     }
-    let mut candidates: Vec<Candidate<'a>> = books
-        .iter()
-        .filter(|book| book.archived_at.is_none())
-        .filter_map(|book| page.candidate(book, books))
-        .collect();
+    let mut candidates: Vec<_> = candidates(&page, books, action).collect();
     candidates.sort_by(|left, right| right.rank(left));
     let Some(best) = candidates.first() else {
         return Ok(None);
@@ -367,10 +396,7 @@ pub(super) fn titled<'a>(
     if page.title.key.is_empty() {
         return Ok(None);
     }
-    let (revised, mut choices): (Vec<Candidate<'a>>, Vec<_>) = books
-        .iter()
-        .filter(|book| book.archived_at.is_none())
-        .filter_map(|book| page.candidate(book, books))
+    let (revised, mut choices): (Vec<_>, Vec<_>) = candidates(&page, books, action)
         .filter(|candidate| {
             let title = &candidate.signals.title;
             title.exact && !title.part_apart || title.version
@@ -383,13 +409,7 @@ pub(super) fn titled<'a>(
         return Ok(Some(only.book));
     }
     if revised.is_empty() {
-        // The books of this very title are settled before: they are others, or volumes of their own.
-        let heading = product_key(product);
-        choices.retain(|candidate| {
-            let book = candidate.book;
-            candidate.signals.credit.compatible()
-                && same_title(book, product, &heading, &stored_key(book)).is_none()
-        });
+        choices.retain(|candidate| candidate.signals.credit.compatible());
     } else {
         choices = revised;
     }
@@ -480,7 +500,7 @@ pub(super) fn edition<'a>(
     let unlabelled = active.len() == 1 && active[0].label.is_none();
     let heading = unlabelled.then(|| Title::new(&evidence.book.title, None, None));
     let embedded = unlabelled
-        .then(|| Title::new(&evidence.book.title, evidence.book.volume.as_deref(), None).label)
+        .then(|| stated_label(evidence.book, active[0]))
         .flatten();
     let embedded = embedded.as_deref();
     let fits: Vec<Fit<'a>> = active

@@ -475,40 +475,90 @@ fn only_a_different_position_in_the_same_series_separates_simultaneous_publicati
     for (series, status) in [
         ("北文庫 ; ハ15-4", "unowned"),
         ("北文庫 ; ハ15-5", "undetermined"),
+        // A series may number its books in two ways.
+        ("北文庫 ; 876", "undetermined"),
         ("南文庫 ; ハ15-4", "undetermined"),
         ("北文庫", "undetermined"),
     ] {
         let page = json!({"title":"文学選","authors":["著者"],"series":series,"details":details,"isbns":["9784296070992"]});
         assert_eq!(request("inspect", page, books.clone())["ownership"], status);
     }
-    // A new edition may take another number of the series, unless others wrote it too.
-    for (credited, status) in [
-        (json!(["著者"]), "unknownEdition"),
-        (json!([]), "unknownEdition"),
-        (json!(["著者", "共著者"]), "unowned"),
+}
+
+#[test]
+fn a_later_edition_may_take_another_number_of_its_series() {
+    let isbn = "9784296071357";
+    for (listed, stored, another) in [
+        (Some("新装版"), None, false),
+        (None, Some("新装版"), false),
+        (Some("新装版"), Some("改訂版"), false),
+        (Some("新装版"), Some("新装版"), true),
+        (Some("初版"), None, true),
+        (Some("文庫"), None, true),
     ] {
-        let page = json!({"title":"文学選","authors":credited,"label":"新装版",
-            "series":"北文庫 ; ハ15-4","details":details,"isbns":["9784296070992"]});
-        let found = request("inspect", page, books.clone());
-        assert_eq!(found["ownership"], status, "{credited} {found}");
-    }
-    // Only books of one publisher that carry an ISBN and the same label are volumes of a set.
-    for (publisher, numbered, label, status) in [
-        ("北社", true, "新装版", "unowned"),
-        ("北社", true, "改訂版", "unknownEdition"),
-        ("北社", false, "新装版", "sameEdition"),
-        ("南社", true, "新装版", "unknownEdition"),
-    ] {
-        let mut stored = books.clone();
-        stored[0]["editions"][0]["label"] = json!(label);
-        if !numbered {
-            stored[0]["editions"][0]["isbns"] = json!([]);
+        // Neither the writers, the publisher nor an ISBN change what the numbers tell.
+        for (authors, publisher, isbns) in [
+            (json!(["著者"]), "北社", json!([isbn])),
+            (json!([]), "北社", json!([isbn])),
+            (json!(["著者", "共著者"]), "北社", json!([isbn])),
+            (json!(["著者"]), "南社", json!([isbn])),
+            (json!(["著者"]), "北社", json!([])),
+        ] {
+            let page = json!({"title":"文学選","authors":authors,"label":listed,
+                "series":"北文庫 ; ハ15-4","isbns":["9784296070992"],
+                "details":{"publisher":publisher,"publishedOn":"2025-10-31"}});
+            let books = json!([{"id":"b","title":"文学選","authors":["著者"],"editions":[
+                {"id":"e","label":stored,"owned":true,"isbns":isbns,
+                    "details":{"publisher":"北社","publishedOn":"2025-10-31"},
+                    "series":[{"isbn":isbn,"name":"北文庫 ; ハ15-5"}]}]}]);
+            let found = verdict("inspect", page.clone(), books.clone());
+            assert_eq!(
+                found,
+                if another { "other" } else { "b" },
+                "{page} / {books}"
+            );
+            if another {
+                // A new edition need not say that it is one.
+                let found = verdict("purchase", page.clone(), books.clone());
+                assert_eq!(found, "chooseBook", "{page} / {books}");
+            }
         }
-        let page = json!({"title":"文学選","authors":["著者"],"label":"新装版",
-            "series":"北文庫 ; ハ15-4","isbns":["9784296070992"],
-            "details":{"publisher":publisher,"publishedOn":"2025-10-31"}});
-        let found = request("inspect", page, stored);
-        assert_eq!(found["ownership"], status, "{publisher} {label} {found}");
+    }
+}
+
+#[test]
+fn a_number_in_a_note_tells_what_it_tells_as_the_series_of_the_product() {
+    let asked = ["chooseBook", "chooseBook"];
+    let another = ["other", "chooseBook"];
+    for (listed, stored, label, expected) in [
+        ("新装版 文学選 (北文庫 ハ15-4)", "文学選", None, asked),
+        ("文学選 新装版 (北文庫 ハ15-4)", "文学選", None, asked),
+        ("文学選 新装版 北文庫 ハ15-4", "文学選", None, asked),
+        ("文学選 1 新装版 (北文庫 ハ15-4)", "文学選 1", None, asked),
+        ("文学選 (北文庫 ハ15-4)", "文学選 新装版", None, asked),
+        ("文学選 (北文庫 ハ15-4)", "文学選", Some("新装版"), asked),
+        ("文学選 (北文庫 876)", "文学選", None, asked),
+        (
+            "文学選 新装版 (北文庫 ハ15-4)",
+            "文学選",
+            Some("新装版"),
+            another,
+        ),
+        ("文学選 (北文庫 ハ15-4)", "文学選", None, another),
+        (
+            "文学選 2 新装版 (北文庫 ハ15-4)",
+            "文学選 1",
+            None,
+            ["other", "other"],
+        ),
+    ] {
+        let page = json!({"title":listed,"authors":["著者"],"isbns":["9784296070992"]});
+        let books = json!([{"id":"b","title":stored,"authors":["著者"],"editions":[
+            {"id":"e","label":label,"owned":true,"isbns":["9784296071357"],
+                "series":[{"isbn":"9784296071357","name":"北文庫 ; ハ15-5"}]}]}]);
+        let found =
+            ["inspect", "purchase"].map(|action| verdict(action, page.clone(), books.clone()));
+        assert_eq!(found, expected, "{listed} / {stored} {label:?}");
     }
 }
 
@@ -577,7 +627,7 @@ fn the_series_of_a_record_neither_hides_nor_names_another_volume() {
         (
             json!({"details":{"publisher":"海鳴社/星雲社"},"series":"海の新書 ; 2","title":"星の設計 改訂新版","workIsbns":["9780131103627"]}),
             json!([{"id":"b","title":"星の設計","editions":[{"details":{"publisher":"株式会社海鳴社"},"id":"e","isbns":["9780306406157"],"series":[{"isbn":"9780306406157","name":"海の新書 ; 3"}]}]}]),
-            "other",
+            "insufficientEvidence title",
         ),
     ] {
         assert_eq!(
@@ -795,6 +845,22 @@ fn a_collection_name_after_the_title_leaves_the_edition_to_the_other_facts() {
             explained("inspect", page.clone(), books),
             expected,
             "{page}"
+        );
+    }
+    // Another number in the collection of the record tells another volume.
+    let mut books = books(Value::Null, dated);
+    for (series, title, expected) in [
+        ("北学芸文庫 ; 3", "図録 北学芸文庫 12", "other"),
+        ("北学芸文庫 ; 3", "図録 北学芸文庫 3", "work"),
+        ("北学芸文庫 ; 3", "図録 北学芸文庫", "work"),
+        ("南文庫 ; 3", "図録 北学芸文庫 12", "work"),
+    ] {
+        books[0]["editions"][0]["series"] = json!([{"isbn":"9780131103627","name":series}]);
+        let page = page(title, one.clone(), "北社");
+        assert_eq!(
+            verdict("inspect", page, books.clone()),
+            expected,
+            "{title} / {series}"
         );
     }
 }

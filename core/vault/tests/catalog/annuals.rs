@@ -1,5 +1,5 @@
 //! Books that appear anew every year.
-use super::{listing, northern, northern_book, offered, request, stored_book};
+use super::{listing, northern, northern_book, request, stored_book};
 use serde_json::{Value, json};
 
 #[test]
@@ -42,7 +42,7 @@ fn an_annual_volume_may_spell_its_era_year_in_kanji_or_add_the_western_year() {
         ("作図暦手帳〈平成１年〉", "平成元年作図暦手帳"),
     ] {
         let r = request("inspect", page(listing), books(stored));
-        assert!(offered(&r), "{listing} {r}");
+        assert_eq!(r["bookId"], "book", "{listing} {r}");
     }
     for listing in [
         "作図暦手帳〈令和１０年（２０２８）〉",
@@ -105,6 +105,19 @@ fn a_volume_that_states_the_year_of_an_annual_book_is_its_edition() {
             "{title}"
         );
     }
+    for (volume, title, edition) in [
+        ("2025〜2026年", "竜の年鑑 2025-26年", json!("copy")),
+        ("2025〜2026年", "竜の年鑑 2024年", Value::Null),
+        ("2024年上半期", "竜の年鑑 2024年(上半期)", json!("copy")),
+        ("2024年上半期", "竜の年鑑 2024年(下半期)", Value::Null),
+    ] {
+        let books = json!([book("a", volume, "9780306406157")]);
+        assert_eq!(
+            request("inspect", page(title), books)["editionId"],
+            edition,
+            "{title} / {volume}"
+        );
+    }
     let years = json!([
         book("a", "2027年版", "9780306406157"),
         book("b", "2028年版", "9780131103627")
@@ -144,6 +157,30 @@ fn a_range_an_era_or_a_term_of_years_states_the_edition_of_an_annual_book() {
                 ("竜試験教科書〈２０２４年度秋期〉", "newer"),
             ],
         ),
+        (
+            ["令和6年度春期", "令和6年度秋期"],
+            [
+                ("竜試験教科書 令和6年度【秋期】", "newer"),
+                ("竜試験教科書 2024年度版〈春期〉", "older"),
+                ("竜試験教科書 令和6年度版 秋期", "newer"),
+            ],
+        ),
+        (
+            ["2024年度上半期", "2024年度下半期"],
+            [
+                ("竜試験教科書 2024年度【上半期】", "older"),
+                ("竜試験教科書 2024年度版(下半期)", "newer"),
+                ("竜試験教科書 令和6年度 下半期", "newer"),
+            ],
+        ),
+        (
+            ["2024年度版", "2025年度版"],
+            [
+                ("竜試験教科書 令和6年(2024年)度版", "older"),
+                ("竜試験教科書 2025(令和7)年度版", "newer"),
+                ("竜試験教科書 令和七年度", "newer"),
+            ],
+        ),
     ] {
         let books = northern_book(
             "竜試験教科書",
@@ -156,6 +193,75 @@ fn a_range_an_era_or_a_term_of_years_states_the_edition_of_an_annual_book() {
             let r = request("inspect", northern(title), books.clone());
             assert_eq!(r["editionId"], expected, "{title}: {r}");
         }
+    }
+}
+
+#[test]
+fn an_annual_is_one_book_a_year_however_its_year_is_written() {
+    for (listed, stored, ownership) in [
+        // The year of an era, and the same year once more in the other calendar.
+        ("令和六年度版", "2024年度版", "sameEdition"),
+        ("令和06年度版", "令和6年度版", "sameEdition"),
+        ("令和6年(2024年)版", "2024年版", "sameEdition"),
+        ("令和6年度(2024年度)版", "2024年度版", "sameEdition"),
+        ("2024(令和6)年度版", "令和6年度版", "sameEdition"),
+        ("2024(令和6)年度版", "令和7年度版", "otherEdition"),
+        // A range of years. Without `版` it may be a part of the title.
+        ("〈2025～26年版〉", "2025-2026年版", "sameEdition"),
+        ("〈2025～26年版〉", "2024年版", "otherEdition"),
+        ("〈2025～26年〉", "2024年版", "undetermined"),
+        // A part of the year. Both of them make up the year.
+        ("2024年度版〈春期〉", "2024年度版 春期", "sameEdition"),
+        ("令和6年度【春期】", "令和6年度【秋期】", "otherEdition"),
+        ("令和02年【春期】", "令和02年【秋期】", "otherEdition"),
+        ("2024年【上半期】", "2024年下半期", "otherEdition"),
+        ("令和04年度【春期】【秋期】", "令和4年度版", "sameEdition"),
+        // The year of an era that has long ended.
+        ("昭和100年版", "2025年版", "sameEdition"),
+    ] {
+        let books = northern_book(
+            &format!("竜の年鑑 {stored}"),
+            json!([{"id":"copy","owned":true,"isbns":["9780306406157"],
+                "details":{"publisher":"北社"}}]),
+        );
+        let found = request("inspect", northern(&format!("竜の年鑑 {listed}")), books);
+        assert_eq!(
+            found["ownership"], ownership,
+            "{listed} / {stored}: {found}"
+        );
+    }
+}
+
+#[test]
+fn the_title_of_an_annual_may_follow_its_year_at_once() {
+    for (listed, stored, ownership) in [
+        ("令和6年版警察白書", "警察白書 令和6年版", "sameEdition"),
+        ("警察白書〈令和6年版〉", "令和6年版警察白書", "sameEdition"),
+        ("2024年版警察白書", "警察白書 令和6年版", "sameEdition"),
+        ("令和7年版警察白書", "警察白書 令和6年版", "otherEdition"),
+        ("令和8年竜宮館暦", "竜宮館暦 令和8年", "unknownEdition"),
+        ("令和9年竜宮館暦", "竜宮館暦 令和8年", "unowned"),
+        // A year at the end repeats the one before only if it is the same.
+        ("小学3年生の漢字 2025", "小学3年生の漢字 2024", "unowned"),
+        // A work whose name begins with a year.
+        ("2000年の夏休み", "1999年の夏休み", "unowned"),
+        // The long vowel mark after the year is a dash.
+        (
+            "竜の時代 2024年版ー戦後",
+            "竜の時代 2024年版―戦後",
+            "sameEdition",
+        ),
+    ] {
+        let books = northern_book(
+            stored,
+            json!([{"id":"copy","owned":true,"isbns":["9780306406157"],
+                "details":{"publisher":"北社"}}]),
+        );
+        let found = request("inspect", northern(listed), books);
+        assert_eq!(
+            found["ownership"], ownership,
+            "{listed} / {stored}: {found}"
+        );
     }
 }
 

@@ -1,8 +1,8 @@
 //! A title in one spelling, and the notes a store puts around it.
-use super::label::{joined_years, split_statement, year_volume};
+use super::label::split_statement;
 use super::words::{spans, volume_word};
+use super::years::year_volume;
 use super::{BRACKETS, SEPARATORS, collection, folded, is_kanji, key, length, opening};
-use crate::bibliography::kanji_number;
 use crate::identity::COLLECTIONS;
 use book_props_statement::is_hyphen;
 use std::ops::Range;
@@ -20,22 +20,7 @@ use std::ops::Range;
 /// reads as the mark instead, as an earlier version stored `ナヴィエ-ストークス方程式` with one.
 pub(in crate::matching) fn title_text(text: &str) -> String {
     let katakana = |c: char| matches!(c, 'ァ'..='ヺ');
-    let mut text = joined_years(era_digits(without_readings(&folded(text))));
-    // Brackets around a half-year after the year are not a removable
-    // store note: both halves carry the same year.
-    if text.contains("半期") {
-        for half in ["上半期", "下半期"] {
-            for (open, close) in [('〈', '〉'), ('【', '】'), ('(', ')'), ('[', ']')] {
-                if let Some(at) = text.find(&format!("年{open}{half}{close}")) {
-                    let start = at + '年'.len_utf8();
-                    text.replace_range(
-                        start..start + open.len_utf8() + half.len() + close.len_utf8(),
-                        half,
-                    );
-                }
-            }
-        }
-    }
+    let mut text = without_readings(&folded(text));
     let mut start = 0;
     while let Some((at, mark)) = text[start..]
         .char_indices()
@@ -69,34 +54,6 @@ pub(in crate::matching) fn title_text(text: &str) -> String {
         }
     }
     text
-}
-
-/// The text with each era year written in digits, as a store writes `令和九年` and `平成元年`:
-/// `令和9年` and `平成1年`.
-fn era_digits(text: String) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text.as_str();
-    while let Some(at) = ["令和", "平成", "昭和"]
-        .iter()
-        .filter_map(|era| rest.find(era).map(|at| at + era.len()))
-        .min()
-    {
-        out.push_str(&rest[..at]);
-        rest = &rest[at..];
-        if let Some((year, after)) = rest.split_once('年')
-            && let Some(number) = if year == "元" {
-                Some(1)
-            } else {
-                kanji_number(year)
-            }
-        {
-            out.push_str(&number.to_string());
-            out.push('年');
-            rest = after;
-        }
-    }
-    out.push_str(rest);
-    out
 }
 
 /// The title without readings in kana that a store or catalogue puts in brackets after kanji, as
@@ -225,7 +182,7 @@ fn volumes(note: &str, japanese: bool) -> bool {
     };
     parts.peek().is_some() && parts.all(|part| volume_word(part, japanese).is_some())
         || japanese && first().is_some()
-        || year_volume(note.trim())
+        || year_volume(note)
 }
 
 /// The title without bracketed notes at either end, such as a store's series, imprint, format or

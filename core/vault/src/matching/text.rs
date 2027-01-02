@@ -4,15 +4,14 @@ mod sound;
 mod support;
 mod title;
 mod words;
+mod years;
 
 use crate::identity::COLLECTIONS;
 use book_props_statement::current_form;
 use unicode_normalization::UnicodeNormalization;
+use years::in_one_notation;
 
-pub(super) use label::{
-    inline_edition, label_year, ordinal, same_statement, season, split_statement, statement,
-    year_volume, yearly,
-};
+pub(super) use label::{inline_edition, ordinal, same_statement, split_statement, statement};
 pub(super) use sound::{alike, continental_sound, kana_sound, latin_sound};
 pub(super) use support::{retargets, support_names, supported_at, supports};
 pub(super) use title::{Shelved, shelved, strip_notes, title_text};
@@ -20,6 +19,7 @@ pub(super) use words::{
     KINDS, counts, digit_runs, digits, halved, piece, pieces, raw_words, roman, segments, spans,
     spelled, spelled_from, spelling, split_scripts, split_word, volume_word,
 };
+pub(super) use years::{label_year, season, year_volume, yearly};
 
 // A single interior spelling edit can suggest a long title, never identify it.
 // Keep the edges, digits and part markers intact even when the authors agree.
@@ -49,7 +49,8 @@ pub(super) fn similar(a: &str, b: &str) -> bool {
         || editable(y) && tail(before_left, r)
 }
 
-/// The text without width, case, accents or old character forms.
+/// The text without width, case, accents or old character forms, and with its years in one
+/// notation.
 pub(super) fn folded(text: &str) -> String {
     let folded = text
         .chars()
@@ -61,7 +62,7 @@ pub(super) fn folded(text: &str) -> String {
         .flat_map(char::to_lowercase)
         .map(current_form)
         .collect();
-    without_circles(folded)
+    in_one_notation(without_circles(folded))
 }
 
 /// The text with each kanji printed in a circle as the kanji alone. A catalogue spells one as

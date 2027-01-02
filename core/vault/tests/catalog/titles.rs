@@ -788,11 +788,21 @@ fn a_title_is_read_past_the_notation_of_a_store_or_a_catalogue() {
         (
             json!({"title":"税の手引き 令和6年版","authors":["山田 太郎"]}),
             json!([{"id":"b","title":"税の手引き 令和6年(2024)版","authors":["山田 太郎"]}]),
-            "chooseBook similarTitle authors",
+            "b title authors inferredBook inferredEdition",
         ),
         (
             json!({"title":"税の手引き (令和6年(2024))","authors":["山田 太郎"]}),
             json!([{"id":"b","title":"税の手引き","authors":["山田 太郎"],"volume":"令和6年"}]),
+            "b title authors inferredBook inferredEdition",
+        ),
+        (
+            json!({"title":"税の手引き 令和6年","authors":["山田 太郎"]}),
+            json!([{"id":"b","title":"税の手引き","authors":["山田 太郎"],"volume":"令和6年(2024年)"}]),
+            "b title authors inferredBook inferredEdition",
+        ),
+        (
+            json!({"title":"税の手引き (令和6年(2024))","authors":["山田 太郎"]}),
+            json!([{"id":"b","title":"税の手引き","authors":["山田 太郎"],"volume":"令和7年"}]),
             "other",
         ),
         (
@@ -818,7 +828,7 @@ fn a_title_is_read_past_the_notation_of_a_store_or_a_catalogue() {
         (
             json!({"title":"経済の見方 2024年【上半期】","authors":["山田 太郎"]}),
             json!([{"id":"b","title":"経済の見方 2024年下半期","authors":["山田 太郎"]}]),
-            "chooseBook similarTitle authors",
+            "b title authors inferredBook inferredEdition",
         ),
         (
             json!({"title":"生命(いのち)の設計","authors":["山田 太郎"]}),

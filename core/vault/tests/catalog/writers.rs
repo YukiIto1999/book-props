@@ -220,20 +220,41 @@ fn a_person_who_may_be_the_supervisor_of_another_source_settles_no_book() {
 
 #[test]
 fn a_page_of_the_title_of_a_book_by_others_is_another_book_with_or_without_an_isbn() {
-    for (stored, credited) in [
+    for (one, other) in [
         ("田中 花子", "鈴木 一郎"),
         ("小林 幸子", "小林 重芳"),
         ("夜光, 花", "花夜光"),
         ("Martin, Anne Rose", "Anne Ruth Martin"),
         ("Martin Fowler", "ロバート・グリーン"),
+        // Whoever wrote the text in a named role is compared with the writers.
+        ("田中 花子(編著)", "鈴木 一郎"),
+        ("田中 花子(文・絵)", "鈴木 一郎"),
+        ("田中 花子(作)", "鈴木 一郎(編著)"),
     ] {
-        let (books, mut page) = renumbered(&json!([stored]), &json!([credited]));
-        for isbns in [json!(["9780262033848"]), json!([])] {
-            page["isbns"] = isbns;
-            for action in ["inspect", "purchase"] {
-                let r = request(action, page.clone(), books.clone());
-                assert_eq!(r["ownership"], "unowned", "{stored} {page} {r}");
+        for (stored, credited) in [(one, other), (other, one)] {
+            let (books, mut page) = renumbered(&json!([stored]), &json!([credited]));
+            for isbns in [json!(["9780262033848"]), json!([])] {
+                page["isbns"] = isbns;
+                for action in ["inspect", "purchase"] {
+                    let r = request(action, page.clone(), books.clone());
+                    assert_eq!(r["ownership"], "unowned", "{stored} {page} {r}");
+                }
             }
+        }
+    }
+}
+
+#[test]
+fn who_did_not_write_is_compared_only_with_the_people_of_a_named_role() {
+    for (one, other, ownership) in [
+        ("田中 花子(編)", "鈴木 一郎", "undetermined"),
+        ("田中 花子(絵)", "鈴木 一郎", "undetermined"),
+        ("田中 花子(編)", "鈴木 一郎(編著)", "unowned"),
+    ] {
+        for (stored, credited) in [(one, other), (other, one)] {
+            let (books, page) = renumbered(&json!([stored]), &json!([credited]));
+            let r = request("inspect", page, books);
+            assert_eq!(r["ownership"], ownership, "{stored} {credited} {r}");
         }
     }
 }

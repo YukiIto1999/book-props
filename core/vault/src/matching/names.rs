@@ -6,13 +6,16 @@
 use super::text::{
     Script, alike, continental_sound, folded, kana_sound, kept, key, latin_sound, length, script,
 };
-use book_props_statement::{Person, is_lifetime, supporting};
+use book_props_statement::{Person, is_lifetime, supporting, writing};
 
 /// What a person credited on a book did.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Role {
     /// Wrote the book: no role is written with the name.
     Writer,
+    /// Wrote it in a role that is written, as an editor who is also an author or the writer of a
+    /// picture book.
+    Author,
     /// Translated, edited or illustrated it.
     Credited,
     /// Only helped, as a supervisor: stores list such people and catalogues often leave them out.
@@ -24,8 +27,19 @@ impl Role {
         match stored {
             None => Self::Writer,
             Some(role) if supporting(role) => Self::Supporting,
+            Some(role) if writing(role) => Self::Author,
             Some(_) => Self::Credited,
         }
+    }
+
+    /// Whether the person wrote the text of the book.
+    pub(super) const fn wrote(self) -> bool {
+        matches!(self, Self::Writer | Self::Author)
+    }
+
+    /// Whether a source writes the person's role, and it is more than help.
+    pub(super) const fn credited(self) -> bool {
+        matches!(self, Self::Author | Self::Credited)
     }
 }
 

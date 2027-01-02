@@ -15,7 +15,7 @@ pub(super) enum Credit {
     Conflict,
     /// An anthology can credit its contributors on one side and only its editor on the other.
     Collective,
-    /// People in other roles in one script on both sides, and nobody shared.
+    /// People whose roles are written, in one script on both sides, and nobody shared.
     Clash,
     /// Only one side credits somebody.
     Missing,
@@ -237,17 +237,16 @@ fn compare(product: &[&Name], stored: &[&Name]) -> Credit {
                 && sounded(name, other) != Some(false)
     };
     let reads = |left: &Name, right: &Name| spells(left, right) || spells(right, left);
-    let clash = |role| {
-        product.iter().filter(|name| name.role == role).any(|name| {
+    let clash = |like: fn(Role) -> bool| {
+        product.iter().filter(|name| like(name.role)).any(|name| {
             stored.iter().any(|other| {
-                other.role == role
-                    && (name.script == other.script || sounded(name, other).is_some())
+                like(other.role) && (name.script == other.script || sounded(name, other).is_some())
             }) && !stored.iter().any(|other| reads(name, other))
         })
     };
-    if clash(Role::Writer) {
+    if clash(Role::wrote) {
         Credit::Conflict
-    } else if clash(Role::Credited) {
+    } else if clash(Role::credited) {
         Credit::Clash
     } else {
         Credit::Unknown

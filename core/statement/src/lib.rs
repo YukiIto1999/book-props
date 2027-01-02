@@ -15,6 +15,6 @@ pub use edition::{
 pub use forms::current_form;
 pub use page::{PageCredit, page_authors};
 pub use people::{
-    Person, entry, is_lifetime, name_key, people, record_people, stored_people, supporting,
+    Person, entry, is_lifetime, name_key, people, record_people, stored_people, supporting, writing,
 };
 pub use text::{comparable, is_hyphen, is_space, tidy};

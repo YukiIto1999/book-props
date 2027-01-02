@@ -18,7 +18,7 @@ pub(crate) use inverted::from_listing;
 pub use inverted::is_lifetime;
 use listing::{combined, listed, slashed};
 pub(crate) use roles::Roles;
-pub use roles::supporting;
+pub use roles::{supporting, writing};
 
 /// A person named on a book, and the role they played when it is not plain authorship.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -117,6 +117,9 @@ const UNSTORED: &[&str] = &[
 /// Diet Library often leaves them out, so they do not tell two books apart.
 const SUPPORTING: &[&str] = &["協力", "解説", "監修", "総合監修"];
 
+/// Roles of people who wrote the text of a book, as those a source names without a role did.
+const WRITING: &[&str] = &["編著", "作", "文"];
+
 /// Role words that may follow a name without a space. Longer words such as `企画` or `デザイン` also
 /// end the names of groups, so they count as roles only after a space or a mark.
 const JOINED: &[&str] = &[
@@ -190,6 +193,12 @@ fn leaves_open(words: &str) -> bool {
 #[must_use]
 pub fn supporting(role: &str) -> bool {
     role.split('・').all(|role| SUPPORTING.contains(&role))
+}
+
+/// Whether a stored role, such as `編著` or `文・絵`, names the writing of the text.
+#[must_use]
+pub fn writing(role: &str) -> bool {
+    role.split('・').any(|role| WRITING.contains(&role))
 }
 
 /// The roles of one person as Book Props stores them, joined with `・`. They are empty when a

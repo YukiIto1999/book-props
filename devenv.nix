@@ -3,6 +3,7 @@
   # 受入。送る候補（HEAD のコミット）を $DEVENV_STATE/accept/book-props の専用の clone へ取り出し、
   # 候補自身の package.json の verify:push を走らせる。作業木の未コミットの変更は候補に混ざらない。
   # 長く走るコマンドには錠の fd を渡さない。依存の install は pnpm-lock.yaml の digest が変わったときだけ行う。
+  # 強制終了された走行が clone に残した git の錠は、次の checkout を落とすので走行の前に消す。
   scripts.verify-push.exec = ''
     set -euo pipefail
     # フックから呼ばれたときの GIT_DIR などを外し、clone への git の操作を元のリポジトリへ向けない
@@ -14,6 +15,7 @@
     exec 9>"$accept/lock"
     ${pkgs.util-linux}/bin/flock 9
     [ -d "$tree/.git" ] || git clone --quiet --no-checkout "$DEVENV_ROOT" "$tree"
+    find "$tree/.git" -name '*.lock' -type f -delete
     git -C "$tree" fetch --quiet --force --prune --update-head-ok "$DEVENV_ROOT" '+refs/*:refs/*' "$candidate"
     git -C "$tree" checkout --quiet --detach --force "$candidate"
     git -C "$tree" clean -ffdq

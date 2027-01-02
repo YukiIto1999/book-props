@@ -233,7 +233,7 @@ pub(in crate::matching) fn split_scripts(word: &str, japanese: bool, words: &mut
 pub(in crate::matching) fn piece(text: &str, japanese: bool) -> String {
     // The catalogue may attach a zero-padded volume to a Japanese title
     // where a store prints it separately. Do not rewrite decimal versions.
-    if text.starts_with('0') && text.bytes().all(|b| b.is_ascii_digit()) {
+    if text.bytes().all(|b| b.is_ascii_digit()) {
         return digits(text);
     }
     let word = key(text);

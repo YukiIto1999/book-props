@@ -89,7 +89,7 @@ fn support(text: &str) -> Option<(usize, usize)> {
     let mut start = text[..end].trim_end_matches(named).len();
     // A number run into the word before counts what that word names, as `テクニック125`; one
     // after a dash begins the statement, as `―14/Plus対応`.
-    let glued = text[..start].ends_with(|c: char| !c.is_whitespace() && !"―—─━〜~‐–".contains(c));
+    let glued = text[..start].ends_with(|c: char| !"―—─━〜~‐–".contains(c));
     if glued {
         let token = text[start..end]
             .find([' ', '/'])

@@ -26,7 +26,7 @@ impl Title {
                     self.words
                         .iter()
                         .position(|word| word == kind)
-                        .is_some_and(|at| self.words[at + 1..].contains(last))
+                        .is_some_and(|at| self.words[at..].contains(last))
                         && held()
                 })
         })
@@ -73,7 +73,7 @@ impl Title {
                 && (rest == stored.proper
                     && (self.words.len() - lead >= 2
                         || self.label.is_some() && self.label == stored.label)
-                    || length(&rest) >= CUT && whole.len() > rest.len() && whole.starts_with(&rest))
+                    || length(&rest) >= CUT && whole.starts_with(&rest))
         })
     }
 
@@ -97,9 +97,7 @@ impl Title {
                     return false;
                 }
                 run.clear();
-            } else if word.bytes().all(|b| b.is_ascii_alphanumeric())
-                && word.bytes().any(|b| b.is_ascii_alphabetic())
-            {
+            } else if word.bytes().all(|b| b.is_ascii_alphanumeric()) {
                 if !run.is_empty() {
                     run.push(' ');
                 }
@@ -160,9 +158,7 @@ impl Title {
         let Some(reading) = stored.key.strip_prefix(name) else {
             return false;
         };
-        if !name.bytes().all(|b| b.is_ascii_alphabetic())
-            || !reading.chars().all(|c| matches!(c, 'ァ'..='ヺ' | 'ー'))
-        {
+        if !reading.chars().all(|c| matches!(c, 'ァ'..='ヺ' | 'ー')) {
             return false;
         }
         let sound = latin_sound(name);
@@ -188,10 +184,7 @@ impl Title {
     /// An annual's series may move from the front to the end without a
     /// separator. The cut must be a word boundary, and both halves must survive.
     pub(super) fn rotated_heading(&self, other: &Self) -> bool {
-        if self.key.len() != other.key.len()
-            || !self.binding.is_empty()
-            || !other.binding.is_empty()
-        {
+        if self.numbers != other.numbers {
             return false;
         }
         let mut at = 0;
@@ -323,7 +316,6 @@ impl Title {
         !stored.proper.is_empty()
             && !stored.edition_subtitle
             && self.key.len() > stored.proper.len()
-            && self.key.len() < stored.key.len()
             && self.key.starts_with(&stored.proper)
             && stored.key.starts_with(&self.key)
             && (body.dice >= ALIKE || spelled(&stored.words, &self.key))
@@ -332,14 +324,13 @@ impl Title {
     /// The title ends inside a word of the stored one, as a store cuts a long title to a fixed
     /// width.
     pub(super) fn cut_within(&self, stored: &Self) -> bool {
-        stored.key.len() > self.key.len()
-            && stored.key.starts_with(&self.key)
+        stored.key.starts_with(&self.key)
             && self.words.last().is_some_and(|last| {
                 !stored.words.contains(last)
                     && stored
                         .words
                         .iter()
-                        .any(|word| word.len() > last.len() && word.starts_with(last.as_str()))
+                        .any(|word| word.starts_with(last.as_str()))
             })
     }
 
@@ -389,9 +380,7 @@ impl Title {
                 without(&self.words[lead..]).is_some_and(|prefix| {
                     !prefix.is_empty()
                         && (lead == 0 || length(&prefix) >= CUT)
-                        && wholes
-                            .iter()
-                            .any(|whole| whole.len() > prefix.len() && whole.starts_with(&prefix))
+                        && wholes.iter().any(|whole| whole.starts_with(&prefix))
                 })
             })
     }
@@ -419,8 +408,7 @@ impl Title {
                     && (rest.is_empty()
                         || rest.starts_with(|c: char| c.is_ascii_digit())
                         || other.words.iter().any(|w| w == rest)))
-                    || !rest.is_empty() && self.atoms.iter().any(|w| w == rest)
-                        && other.words.iter().any(|w| w == rest))
+                    || self.atoms.iter().any(|w| w == rest))
                 && tells(extra)
                 && !KINDS.contains(&extra)
                 && !other.full_key.contains(extra)

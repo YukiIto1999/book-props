@@ -23,7 +23,7 @@ fn without_year(label: &str) -> &str {
     label
         .strip_suffix("年)")
         .and_then(|rest| rest.rsplit_once('('))
-        .filter(|(_, year)| year.len() == 4 && year.bytes().all(|b| b.is_ascii_digit()))
+        .filter(|(_, year)| year.bytes().all(|b| b.is_ascii_digit()))
         .map_or(label, |(name, _)| name.trim_end())
 }
 

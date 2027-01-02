@@ -19,7 +19,7 @@ use super::publisher::{Imprint, imprint, issuer_names, joint_imprint};
 use super::text;
 use listing::Page;
 use publication::{When, labels_conflict, when};
-use text::{folded, format, length, ordinal, same_statement, spelled};
+use text::{folded, format, label_year, length, ordinal, same_statement, season, spelled};
 use title::{CORE, Overlap, Title, TitleSignals};
 
 use crate::bibliography::{same_heading, volume_apart};
@@ -461,7 +461,8 @@ struct Fit<'a> {
     label: bool,
     /// Both state labels that name no common edition, as `第3版` and `新版`: one may be another
     /// name of the other, but nothing tells that it is. A label within the other, as `増補` in
-    /// `増補版` or `特装版` in `小冊子付き特装版`, names the same one.
+    /// `増補版` or `特装版` in `小冊子付き特装版`, names the same one, but `2024年度` leaves open
+    /// which part of the year it is beside `2024年度春期`.
     unmatched: bool,
     /// The edition's label names a revision.
     revision: bool,
@@ -523,7 +524,9 @@ pub(super) fn edition<'a>(
                 && label.zip(stored).is_some_and(|(label, stored)| {
                     let (label, stored) =
                         (label.replace("付き", "付"), stored.replace("付き", "付"));
-                    !label.contains(&stored)
+                    let part = label_year(&label) == label_year(&stored)
+                        && season(&label) != season(&stored);
+                    part || !label.contains(&stored)
                         && !stored.contains(&label)
                         && !same_statement(&label, &stored)
                 });

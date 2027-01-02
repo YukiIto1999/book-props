@@ -2,7 +2,7 @@
 use super::publication::{When, labels_agree, labels_conflict, later_edition, when};
 use super::text::{
     SEPARATORS, digit_runs, digits, folded, kana_sound, key, latin_sound, length, piece, pieces,
-    spans, split_scripts, strip_notes, title_text, volume_word, yearly,
+    spans, split_scripts, strip_notes, title_text, volume_word, year_volume, yearly,
 };
 use super::title::{CORE, SeriesCode, Title, TitleSignals, series_code, telling};
 use super::{Candidate, Signals, stated_label};
@@ -23,7 +23,8 @@ fn name_words(name: &str, japanese: bool, words: &mut Vec<String>) {
 }
 
 /// The series names and edition labels of the editions of a book, which a listing may put into
-/// its title.
+/// its title. The year of an edition is one of them only if the listing states that year, as
+/// `2024` does `2024年版`: `年` in another year names nothing.
 struct Stated {
     /// Their words.
     words: Vec<String>,
@@ -36,7 +37,7 @@ struct Stated {
 }
 
 impl Stated {
-    fn of(book: &Book, japanese: bool) -> Self {
+    fn of(book: &Book, listing: &str, japanese: bool) -> Self {
         let mut stated = Self {
             words: Vec::new(),
             spoken: Vec::new(),
@@ -49,7 +50,11 @@ impl Stated {
             .filter(|edition| edition.archived_at.is_none())
         {
             let names = edition.series.iter().map(|series| folded(&series.name));
-            for text in names.chain(edition.label.as_deref().map(folded)) {
+            let label = edition.label.as_deref().map(folded).filter(|label| {
+                let mut years = label.split(|c: char| !c.is_ascii_digit());
+                !year_volume(label) || years.all(|year| listing.contains(year))
+            });
+            for text in names.chain(label) {
                 for name in text.split(". ").flat_map(|name| name.split(" = ")) {
                     stated.add(name, japanese);
                 }
@@ -230,7 +235,7 @@ impl<'p> Page<'p> {
     /// the name, in order, name it too. So may the Latin end of a name, as `花とゆめコミックス`
     /// for `花とゆめcomics`.
     fn without_series(&self, book: &Book, stored: &Title) -> Option<Title> {
-        let names = Stated::of(book, self.japanese);
+        let names = Stated::of(book, &self.text, self.japanese);
         let stated = &names.words;
         if stated.is_empty() {
             return None;

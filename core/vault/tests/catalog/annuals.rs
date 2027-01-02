@@ -216,6 +216,11 @@ fn an_annual_is_one_book_a_year_however_its_year_is_written() {
         ("令和02年【春期】", "令和02年【秋期】", "otherEdition"),
         ("2024年【上半期】", "2024年下半期", "otherEdition"),
         ("令和04年度【春期】【秋期】", "令和4年度版", "sameEdition"),
+        (
+            "令和04年度【春期】【秋期】",
+            "令和4年度【春期】",
+            "unknownEdition",
+        ),
         // The year of an era that has long ended.
         ("昭和100年版", "2025年版", "sameEdition"),
     ] {
@@ -262,6 +267,33 @@ fn the_title_of_an_annual_may_follow_its_year_at_once() {
             found["ownership"], ownership,
             "{listed} / {stored}: {found}"
         );
+    }
+}
+
+#[test]
+fn a_year_tells_neither_the_part_of_it_nor_the_edition_of_other_years() {
+    for (title, label, ownership) in [
+        (
+            "竜の年鑑 2024年度版 下半期",
+            "2024年度版 下半期",
+            "sameEdition",
+        ),
+        ("竜の年鑑 2024年度春期", "2024年度", "unknownEdition"),
+        ("竜の年鑑 2024年度春期", "2024年", "unknownEdition"),
+        ("竜の年鑑 2024年度春期", "2024年度版", "unknownEdition"),
+        ("竜の年鑑 2024年度", "2024年度春期", "unknownEdition"),
+        ("竜の年鑑〈2025〜2026年〉", "2025〜2026年", "sameEdition"),
+        ("竜の年鑑〈2025〜2026年〉", "2024年", "undetermined"),
+        ("竜の年鑑 2024", "2024年版", "sameEdition"),
+        ("竜の年鑑 2025", "2024年版", "undetermined"),
+    ] {
+        let books = northern_book(
+            "竜の年鑑",
+            json!([{"id":"copy","label":label,"owned":true,"isbns":["9780306406157"],
+                "details":{"publisher":"北社"}}]),
+        );
+        let found = request("inspect", northern(title), books);
+        assert_eq!(found["ownership"], ownership, "{title} / {label}: {found}");
     }
 }
 

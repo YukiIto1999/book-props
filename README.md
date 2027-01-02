@@ -24,13 +24,13 @@ The interface is in Japanese.
 
 Install the Obsidian plugin from **Settings → Community plugins → Browse** by searching for “Book Props”, or from its [directory page](https://community.obsidian.md/plugins/book-props).
 
-Install the browser extension from the [Chrome Web Store](https://chromewebstore.google.com/detail/book-props/nicjffaofhbhahkdmknplongeakgmffp); it also works in Chromium-based browsers such as Vivaldi. The [installation guide (Japanese)](docs/installation.md) shows how to pair them. Setup does not need certificate registration, a helper executable, or the GitHub CLI.
+Install the browser extension from the [Chrome Web Store](https://chromewebstore.google.com/detail/book-props/nicjffaofhbhahkdmknplongeakgmffp); it also works in Chromium-based browsers such as Vivaldi. For Microsoft Edge, it is also available from [Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/cdlonibcchipnjamcpjpipacapdimjmb). The [installation guide (Japanese)](docs/installation.md) shows how to pair the plugin and the extension. Setup does not need certificate registration, a helper executable, or the GitHub CLI.
 
 To install a specific version by hand, download `book-props-<version>.zip` from the [latest GitHub Release](https://github.com/YukiIto1999/book-props/releases/latest); it contains both the plugin and the extension.
 
-Each release also attaches `main.js` and `manifest.json` for Obsidian, and `book-props-chrome-<version>.zip` for the Chrome Web Store. They hold the same files as the ZIP.
+Each release also attaches `main.js` and `manifest.json` for Obsidian, and `book-props-chrome-<version>.zip` for the Chrome Web Store and Edge Add-ons. They hold the same files as the ZIP.
 
-Update the plugin and extension together. If only one supports edition-specific wishes, pairing can still work, but the extension cannot check or change edition records.
+The browser automatically updates an extension installed from a store. To update the plugin, select **Check for updates** under **Settings → Community plugins** in Obsidian. The two work together when both are 0.16.0 or later, even if their version numbers differ. If only one of them is older than that, the extension may be unable to check or change your records. If you installed them from the ZIP, [replace both with the same version (Japanese)](docs/installation.md#更新と切り戻し).
 
 ## Usage
 

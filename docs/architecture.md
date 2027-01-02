@@ -84,7 +84,7 @@ Rust から作った Wasm と、wasm-bindgen が生成する呼び出し口（Ja
 
 Chrome 拡張も同じリポジトリにあるため、審査は拡張のソースも Obsidian のプラグインの規則で調べる。拡張にない Obsidian の API（`activeDocument`、`createEl`、`Node.instanceOf()`、`requestUrl`）を勧める警告は拡張では従えないので、理由とともに [`accepted-findings.json`](../tools/obsidian-review/accepted-findings.json) に載せ、それ以外の指摘は残さない。例外は `manifest.json` の説明の 1 件で、日本語の説明を「。」で終えると、審査の句読点の検査が `.` `!` `?` しか認めないため警告になる。利用者に読ませる文を優先してこの警告を残し、`obsidian-review` ではこの検査を外している。
 
-コミュニティプラグインからは、対応する端末のObsidian内で検索・インストール・更新確認ができ、配布ファイルを手で置く必要がない。[更新は自動ではない](https://help.obsidian.md/community-plugins#update-plugins)。Chrome Web Store から入れた拡張は[自動で更新される](https://developer.chrome.com/docs/extensions/develop/concepts/extensions-update-lifecycle)。GitHub Releases の ZIP から入れた場合は、どちらも自動では更新されず、利用者が[両方を同じ版に差し替える](installation.md#更新と切り戻し)。[Obsidian Syncでのプラグイン同期](https://help.obsidian.md/sync/settings#selective-syncing)はコミュニティプラグインとは別の機能で、インストール済み・有効なプラグインの同期を端末ごとに設定する。
+コミュニティプラグインからは、対応する端末のObsidian内で検索・インストール・更新確認ができ、配布ファイルを手で置く必要がない。[更新は自動ではない](https://help.obsidian.md/community-plugins#update-plugins)。Chrome Web Store から入れた拡張は[自動で更新される](https://developer.chrome.com/docs/extensions/develop/concepts/extensions-update-lifecycle)。Edge アドオンから入れた拡張も[同じである](https://learn.microsoft.com/microsoft-edge/extensions/update/auto-update)。GitHub Releases の ZIP から入れた場合は、どちらも自動では更新されず、利用者が[両方を同じ版に差し替える](installation.md#更新と切り戻し)。[Obsidian Syncでのプラグイン同期](https://help.obsidian.md/sync/settings#selective-syncing)はコミュニティプラグインとは別の機能で、インストール済み・有効なプラグインの同期を端末ごとに設定する。
 
 ### Wasmでの非同期実行
 

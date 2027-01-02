@@ -281,7 +281,7 @@ jobs:
             --jq '.[] | select(.tag_name == env.TAG) | .id')
           test -z "$existing"
           releases="repos/$GH_REPO/releases"
-          printf -v install_notes "## Installation\n\nDownload \`book-props-%s.zip\` from **Assets** and follow the [Windows and Linux installation guide (Japanese)](%s/%s/blob/%s/docs/installation.md). No certificate installation or GitHub CLI is required.\n\n\`main.js\` and \`manifest.json\` are the Obsidian plugin files, and \`book-props-chrome-%s.zip\` is the Chrome extension package for the Chrome Web Store. They hold the same files as the ZIP.\n" \
+          printf -v install_notes "## Installation\n\nDownload \`book-props-%s.zip\` from **Assets** and follow the [Windows and Linux installation guide (Japanese)](%s/%s/blob/%s/docs/installation.md). No certificate installation or GitHub CLI is required.\n\n\`main.js\` and \`manifest.json\` are the Obsidian plugin files, and \`book-props-chrome-%s.zip\` is the browser extension package for the Chrome Web Store and Edge Add-ons. They hold the same files as the ZIP.\n" \
             "$TAG" "$GITHUB_SERVER_URL" "$GH_REPO" "$COMMIT" "$TAG"
           # GitHub に任せると直前のタグが起点になり、Release を出さなかった版の変更が抜ける
           previous=$(gh api "$releases/latest" --jq .tag_name)

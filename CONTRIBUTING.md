@@ -158,7 +158,7 @@ Release には次を添付する。どれも同じビルドから作り、SBOM �
 
 - `book-props-<版>.zip`：手動導入用。`obsidian/` と `chrome/`、ライセンスと依存の目録を含む。
 - `main.js` と `manifest.json`：Obsidian のコミュニティプラグインとして取得されるファイル。ZIP の `obsidian/` と同じバイト列である。
-- `book-props-chrome-<版>.zip`：Chrome Web Store に提出する拡張。直下に `manifest.json` があり、ZIP の `chrome/` とライセンスの目録を含む。
+- `book-props-chrome-<版>.zip`：Chrome Web Store と Edge アドオンに提出する拡張。直下に `manifest.json` があり、ZIP の `chrome/` とライセンスの目録を含む。
 - `THIRD-PARTY-NOTICES.txt`：同梱した依存のライセンス。
 
 Vault、接続設定、資格情報は配布物に入れない。

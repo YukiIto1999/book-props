@@ -1,16 +1,50 @@
 # ストアへの掲載
 
-Obsidian のコミュニティディレクトリと Chrome Web Store に申請するときに入力する内容と、用意するファイルをまとめる。掲載するかどうかと時期は所有者が決め、申請はどちらも所有者のアカウントで行う。各ストアの要件は 2026-11-28 に公式の文書で確かめた。
+Book Props は次の三つのストアに掲載している。この文書は、所有者が新しい版を提出するときと、掲載の内容を変えるときに使う。
 
-## 共通の前提
+| ストア                              | 掲載ページ                                                                                                         | 新しい版の届き方                       |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------ | -------------------------------------- |
+| Obsidian のコミュニティディレクトリ | [community.obsidian.md](https://community.obsidian.md/plugins/book-props)                                          | Release を公開すると届く               |
+| Chrome Web Store                    | [chromewebstore.google.com](https://chromewebstore.google.com/detail/book-props/nicjffaofhbhahkdmknplongeakgmffp)  | 提出した版が、審査を通ると公開される   |
+| Edge アドオン                       | [microsoftedge.microsoft.com](https://microsoftedge.microsoft.com/addons/detail/cdlonibcchipnjamcpjpipacapdimjmb) | 提出した版が、審査を通ると公開される   |
 
-- 版タグは `0.13.0` のように `v` を付けない。両ストアに出すファイルは Release に添付してある（[CONTRIBUTING](../CONTRIBUTING.md#配布版の準備)）。
-- ストアに出すファイルは、Release の添付ファイルをそのまま使う。手元でビルドし直したものは出さない。
-- 申請前に `devenv shell -- pnpm verify` を通す。Obsidian の自動審査と同じ規則（`eslint-plugin-obsidianmd` の審査用の設定）の検査がここに含まれる。
+どのストアも所有者のアカウントで管理し、提出するかどうかと時期は所有者が決める。
+各ストアの要件は、Obsidian と Chrome Web Store を 2026-11-28、Edge アドオンを 2026-12-03 に公式の文書で確かめた。
 
-### 通信とデータの流れ
+## 新しい版の提出
 
-両ストアの審査は、README、[プライバシーポリシー](../PRIVACY.md)、拡張の同意画面、ストアの入力欄が同じことを言っているかを見る。Book Props がデータを送る先は次の表がすべてであり、どれかを変えたら、表の右の列にある開示をすべて直す。
+Chrome Web Store と Edge アドオンには、拡張が変わった版だけを提出する。
+Obsidian には提出の操作がない。公開後の反映と審査の結果は[エントリの管理](#エントリの管理)で確かめる。
+
+### 提出の準備
+
+1. 提出する版の [Release](https://github.com/YukiIto1999/book-props/releases) が公開されていることを確かめる（[版タグと公開](../CONTRIBUTING.md#版タグと公開)）。
+2. Release から `book-props-chrome-<版>.zip` と `SHA256SUMS` を取得し、[SHA-256 を照合する](installation.md#任意配布物の検証)。手元でビルドし直したものは提出しない。
+3. 前に提出した版から権限と[送るデータ](#通信とデータの流れ)が変わっていれば、[プライバシーへの取り組み](#プライバシーへの取り組み)の表を先に直す。
+
+### Chrome Web Store への提出
+
+1. [デベロッパー ダッシュボード](https://chrome.google.com/webstore/devconsole)で Book Props を開き、「パッケージ」の「新しいパッケージをアップロード」で ZIP を選ぶ。下書きに、新しい版の番号と権限（`storage` と `contextMenus`）が出る。
+2. 「プライバシーへの取り組み」を開き、入力が[下の表](#プライバシーへの取り組み)と合っていることを確かめる。
+3. 「ストアの掲載情報」で「審査のため送信」を押し、確認の画面でもう一度「審査のため送信」を押す。「審査待ち」と出れば提出できている。
+
+### Edge アドオンへの提出
+
+1. [Partner Center](https://partner.microsoft.com/dashboard/microsoftedge/overview) で Book Props を開いて **Update** を押し、**Replace** で ZIP を選ぶ。30 秒ほどで新しい版の番号と権限が出て、**Complete** になる。
+2. **Privacy** を開き、入力が[下の表](#入力する内容)と合っていることを確かめる。
+3. **Extension overview** の **Publish** を押し、次の画面の **Notes for certification** に[認定の担当者への説明](#認定の担当者への説明)を入れる。
+4. **Publish** を押す。**In review** と出れば提出できている。審査には [7 営業日まで](https://learn.microsoft.com/microsoft-edge/extensions/update/update-extension)かかる。
+
+### 提出した後
+
+掲載ページの版が新しい番号に変われば、公開されている。
+拒否されたときは、ダッシュボードに出る理由を読む。
+掲載情報や入力欄だけの問題なら、直して同じ ZIP のまま提出し直す。
+拡張を直す必要があれば、版を上げて新しい Release から提出する。
+
+## 通信とデータの流れ
+
+ストアの審査は、README、[プライバシーポリシー](../PRIVACY.md)、拡張の同意画面、ストアの入力欄が同じことを言っているかを見る。Book Props がデータを送る先は次の表がすべてであり、どれかを変えたら、表の右の列にある開示をすべて直す。
 
 | 送り先                                                               | 送るとき                                                                                                                                                                            | 送るもの                                                                                                       | 開示している所                                                           |
 | -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
@@ -18,25 +52,25 @@ Obsidian のコミュニティディレクトリと Chrome Web Store に申請�
 | 版元ドットコム（`https://www.hanmoto.com/bd/isbn/`） | 設定で許可して拡張から登録した後の書誌照会時。「本の表記をそろえる」で旧版の照会を選んだとき | 対象の本の ISBN | README、PRIVACY、拡張の同意画面、プラグインの設定と「本の表記をそろえる」 |
 | 対応サイトの商品ページ                                               | Obsidian で商品 URL から書誌を取り込むとき                                                                                                                                          | そのページへの要求（クエリ文字列を除く）                                                                       | README、PRIVACY                                                          |
 | 表紙画像のアドレス（多くは書店の画像サーバー）                       | `本の一覧.base` の「表紙」の表示を開いたとき。読み込むのはプラグインではなく Obsidian                                                                                               | 画像の要求                                                                                                     | README、PRIVACY                                                          |
-| 同じ端末の Obsidian（`127.0.0.1`、TLS 1.3） | 同意した後、拡張が対応サイトの商品ページを開いたときと、ポップアップで操作したとき | 書誌（書名、著者、ISBN、JAN・EAN、Amazon の ASIN、雑誌コード、旧書籍コード、版の表記、出版社、発行日、表紙画像のアドレス）と、ページが示す同じ本の別の商品の ISBN、JAN・EAN、ASIN。購入ではこの拡張の識別子と要求の識別子 | 拡張の同意画面、PRIVACY、Chrome Web Store の説明文とプライバシーの入力欄 |
+| 同じ端末の Obsidian（`127.0.0.1`、TLS 1.3） | 同意した後、拡張が対応サイトの商品ページを開いたときと、ポップアップで操作したとき | 書誌（書名、著者、ISBN、JAN・EAN、Amazon の ASIN、雑誌コード、旧書籍コード、版の表記、出版社、発行日、表紙画像のアドレス）と、ページが示す同じ本の別の商品の ISBN、JAN・EAN、ASIN。購入ではこの拡張の識別子と要求の識別子 | 拡張の同意画面、PRIVACY、Chrome Web Store と Edge アドオンの説明文とプライバシーの入力欄 |
 
 開発者に送るデータはない。拡張自体は外部のサービスに要求を送らない。書誌を照会するのは Obsidian プラグインである。
 
 ## Obsidian コミュニティディレクトリ
 
-### 申請の手順
+### エントリの管理
 
-[Submit your plugin](https://docs.obsidian.md/plugins/releasing/submit-plugin) と [Set up and claim](https://docs.obsidian.md/community-directory/set-up-and-claim) の手順で申請する。
+[community.obsidian.md](https://community.obsidian.md) に所有者のアカウントでサインインし、**Plugins** の **Your entries** で Book Props を開く（[Manage your plugin or theme](https://docs.obsidian.md/community-directory/manage-entry)）。
 
-1. [community.obsidian.md](https://community.obsidian.md) に Obsidian のアカウントでサインインし、プロフィールの **GitHub** で **Connect** を押してリポジトリの所有を確かめさせる。
-2. **Plugins** の **New plugin** で、**GitHub repository URL** に `https://github.com/YukiIto1999/book-props`、**Owner** に自分を選ぶ。
-3. [Developer policies](https://docs.obsidian.md/community-directory/developer-policies) への同意と、保守を続けること（続けられなくなったら削除か譲渡すること）の確認をして **Submit** を押す。
-4. 自動審査の結果がエントリの画面に出る。**Manifest**、**Releases**、**Source code**、**Build verification** の区分ごとに、誤り・警告・推奨・合格が付く。誤りが残る間は Obsidian から導入できない。直したら版を上げて新しい Release を出す。Release を出す前に試すときは、エントリの画面の **Review branch** で既定ブランチを走査する（[Manage your plugin or theme](https://docs.obsidian.md/community-directory/manage-entry)）。
+- **反映：** Obsidian のアプリは、既定ブランチの `manifest.json` が示す版の Release を読む。Release を公開した時点で利用者に届き、掲載ページの **Current version** は遅れて変わる。ディレクトリにすぐ取り込ませるときは、「...」の **Check for new releases** を押す。
+- **審査：** Release ごとに、**Manifest**、**Releases**、**Source code**、**Build verification** の区分で自動の審査が入り、誤り・警告・推奨・合格が付く。誤りが付いたら、直して版を上げ、新しい Release を出す。すぐに審査し直すときは、「...」の **Request review** を押す。
+- **公開前の審査：** **Review branch** の **Run preview scan** で、既定ブランチを走査できる。
+- **掲載の終了と譲渡：** 保守を続けられなくなったら、「...」の **Archive** で新しい導入を止めるか、**Transfer ownership** で譲る。掲載の条件である [Developer policies](https://docs.obsidian.md/community-directory/developer-policies) は、保守をやめるエントリを放置しないことを求めている。
 
 | 項目                     | 内容                                                                                                        |
 | ------------------------ | ----------------------------------------------------------------------------------------------------------- |
 | リポジトリ               | `YukiIto1999/book-props`                                                                                    |
-| プラグイン ID            | `book-props`（2026-11-26 時点の `community-plugins.json` に同じ ID はない）                                 |
+| プラグイン ID            | `book-props`                                                                                                |
 | 審査が読むファイル       | 既定ブランチ直下の `manifest.json`、`README.md`、`LICENSE`                                                  |
 | 利用者が取得するファイル | `manifest.json` の版と同じ名前のタグの Release に添付した `main.js` と `manifest.json`。`styles.css` はない |
 | 開示事項                 | README の「Network use, files outside the vault, and privacy」                                              |
@@ -60,7 +94,7 @@ Obsidian のコミュニティディレクトリと Chrome Web Store に申請�
 
 ### 掲載情報
 
-申請の後、エントリの画面の **Edit listing** で、アイコン、短い説明と長い説明、カテゴリ、支払いの種類、スクリーンショットを入力する。掲載ページには、このほかに README の抜粋が出る。
+エントリの画面の **Edit listing** で、アイコン、短い説明と長い説明、カテゴリ、支払いの種類、スクリーンショットを入力する。掲載ページには、このほかに既定ブランチの README が出る。
 
 入力欄には「All text must be in English only. More languages will be supported in the future.」とあるので、短い説明と長い説明は英語で書く。そのうえで、画面が日本語であることと日本の書誌・書店を使うことを冒頭に書き、英語の読み手が使えるものと誤解しないようにする。短い説明は `community-plugins.json` に写され、Obsidian のアプリ内のコミュニティプラグインの一覧にも出る。`manifest.json` の日本語の説明は、インストールした後の設定画面の一覧にだけ出る。
 
@@ -69,7 +103,7 @@ Obsidian のコミュニティディレクトリと Chrome Web Store に申請�
 | アイコン           | 画像の寸法の指定は公開されていない。拡張と同じ図案（`runtimes/chrome/icons/icon.svg`）から書き出す                               |
 | 短い説明           | 下の英文（200 字以内）                                                                                                           |
 | 長い説明           | 下の英文（1,000 字以内）                                                                                                         |
-| カテゴリ           | 入力欄の選択肢から所有者が選ぶ（選択肢は公開文書にない）                                                                         |
+| カテゴリ           | Bases、Integrations、Import                                                                                                      |
 | 支払いの種類       | Free。課金も有料の外部サービスもない（[FAQ](https://docs.obsidian.md/community-directory/faq)）                                  |
 | スクリーンショット | デスクトップ用は 1200×800 で 5 枚まで。JPEG、PNG、WebP で 1 枚 5 MB まで。デスクトップ専用なのでモバイル用（900×1600）は出さない |
 
@@ -91,26 +125,21 @@ The companion extension for Chrome and other Chromium-based browsers shows on th
 Desktop only (Windows and Linux).
 ```
 
-掲載ページの評価欄には、自動審査が見つけた外部のドメインへの要求やクリップボードへの書き込みが、開示として出る見込みである（[Community directory](https://help.obsidian.md/community-directory)）。外部への要求は README に記した用途だけで、クリップボードには、設定の「パスをコピー」を押したときに接続用フォルダのパスを書くだけである。
+掲載ページの評価欄には、自動審査が見つけた外部のドメインへの要求やクリップボードへの書き込みが、開示として出ることがある（[Community directory](https://help.obsidian.md/community-directory)）。外部への要求は README に記した用途だけで、クリップボードには、設定の「パスをコピー」を押したときに接続用フォルダのパスを書くだけである。
 
 ## Chrome Web Store
 
 ### 開発者アカウント
 
-[デベロッパー ダッシュボード](https://chrome.google.com/webstore/devconsole)で登録する（[Register](https://developer.chrome.com/docs/webstore/register)、[Set up your developer account](https://developer.chrome.com/docs/webstore/set-up-account)）。
-
-- 登録料は一回限り。登録に使うメールアドレスは後から変えられない。
-- アカウントの画面で、公開する名前（掲載ページの「提供元」）を入れ、連絡先のメールアドレスを確認する。どちらも必須である。
-- 拡張に購入の機能はないため、住所の登録は求められない。
-- EU のデジタルサービス法により、トレーダーか非トレーダーかを申告する（[Trader/Non-Trader](https://developer.chrome.com/docs/webstore/program-policies/trader-disclosure)）。
+事業として公開していないので、EU のデジタルサービス法の申告は非トレーダーにしている（[Trader/Non-Trader](https://developer.chrome.com/docs/webstore/program-policies/trader-disclosure)）。
 
 ### パッケージ
 
-Release の `book-props-chrome-<版>.zip` をアップロードする。直下に `manifest.json` がある。
+Release の `book-props-chrome-<版>.zip` を使う。直下に `manifest.json` がある。
 
-アイテムを作るとストアが拡張 ID を割り当てる。Obsidian 側は拡張 ID を登録せずに接続するので、ID を控えたり設定に写したりする作業はない。
+拡張 ID は `nicjffaofhbhahkdmknplongeakgmffp` である。Obsidian 側は拡張 ID を登録せずに接続するので、ID を設定に写す作業はない。
 
-ストア版は、手動で読み込んだ拡張とは ID が異なる別の拡張になる。保留記録や選んだフォルダは引き継がれないため、手動版から切り替える利用者には、[導入と運用](installation.md#日常の運用と復旧)の「Chrome Web Store 版への切り替え」の手順を案内する。
+ストア版は、手動で読み込んだ拡張とは ID が異なる別の拡張になる。保留記録や選んだフォルダは引き継がれないため、手動版から切り替える利用者には、[ストア版への切り替え](installation.md#ストア版への切り替え)の手順を案内する。
 
 ### ストアの掲載情報
 
@@ -118,7 +147,7 @@ Release の `book-props-chrome-<版>.zip` をアップロードする。直下�
 | ------------------ | -------------------------------------------------------------- |
 | 名前               | Book Props（`manifest.json` から）                             |
 | 概要               | `_locales/ja/messages.json` の `description`                   |
-| カテゴリ           | 仕事効率化の系統から、ダッシュボードの選択肢を見て所有者が選ぶ |
+| カテゴリ           | ショッピング                                                   |
 | 言語               | 日本語（`manifest.json` の `default_locale` が `ja`）          |
 | ホームページの URL | `https://github.com/YukiIto1999/book-props`                    |
 | サポートの URL     | `https://github.com/YukiIto1999/book-props/issues`             |
@@ -160,15 +189,15 @@ Book Props は、Obsidian や各書店が提供・承認したものではあり
 | `contextMenus` の理由    | 商品ページの右クリックメニューから、所持と購入希望を確かめ直すため。                                                                                                                                                                                                                                                                                                                                                                         |
 | ホストへのアクセスの理由 | 利用者が拡張の設定画面で同意した後に、対応する12店の書店の商品ページから、ページのアドレスと、書名、著者、ISBN などの書誌を読み取るため。Amazon.co.jp とバリューブックスは商品ページのアドレスの形が一つに決まらず、Amazon はページを読み込み直さずに別の商品へ移るため、サイト全体で読み込み、アドレスが商品ページの形のときだけ読み取る。ほかのサイトでは動かない。                                                                        |
 | リモートコード           | 使用していない。WebAssembly はパッケージに同梱している。                                                                                                                                                                                                                                                                                                                                                                                     |
-| 収集するデータ           | 「ウェブサイトのコンテンツ」（商品ページの書誌）と「ウェブ履歴」（ページのアドレス）。書誌は同じパソコンの Obsidian にだけ送り、開発者には送らない。ページのアドレスは対応ページかの判定に拡張の中で使うだけで、拡張の外へは送らない。端末の中だけで扱うデータも開示の対象になり、URL も利用者データに含まれるため（[User Data FAQ](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq) の 3 と 4）、両方を申告する。 |
+| 収集するデータ           | 「ウェブサイトのコンテンツ」（商品ページの書誌）、「ウェブ履歴」（ページのアドレス）、「財務状況や支払いに関する情報」（購入の記録）の三つ。書誌と購入の記録は同じパソコンの Obsidian にだけ送り、開発者には送らない。ページのアドレスは対応ページかの判定に拡張の中で使うだけで、拡張の外へは送らない。端末の中だけで扱うデータも開示の対象になり、URL も利用者データに含まれるため（[User Data FAQ](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq) の 3 と 4）、すべて申告する。 |
 | 開示への同意             | 第三者への販売、目的外の利用、信用評価への利用をしないことに同意する。                                                                                                                                                                                                                                                                                                                                                                       |
 | プライバシーポリシー     | `https://raw.githubusercontent.com/YukiIto1999/book-props/main/PRIVACY.md`。Limited Use の要件に従うことの表明を含む（[Limited Use](https://developer.chrome.com/docs/webstore/program-policies/limited-use) の 6）。0.14.3 の申請では、`github.com/…/blob/main/PRIVACY.md` をストアが「プライバシー ポリシーのリンクにアクセスできません」として受け付けなかった                                                                            |
 
-購入の記録は、利用者がポップアップで押して作る記録で、本と購入日を持ち、金額や支払手段は持たない。「財務情報と支払い情報」に当たるとみなすかは、ダッシュボードの説明を見て所有者が決める。
+購入の記録は、利用者がポップアップで押して作る記録で、本と購入日を持ち、金額や支払手段は持たない。
 
 ### 配布
 
-[Distribution](https://developer.chrome.com/docs/webstore/cws-dashboard-distribution) で、無料であることと公開範囲を選ぶ。対応サイトは日本の書店だけで、画面も日本語だけである。地域を日本に絞るかは所有者が決める。
+[Distribution](https://developer.chrome.com/docs/webstore/cws-dashboard-distribution) は、無料、一般公開、すべての地域にしている。
 
 ### 審査担当者への説明
 
@@ -184,14 +213,9 @@ Needs the Book Props plugin in desktop Obsidian 1.13.7+ on the same PC.
 
 ## Microsoft Edge アドオン
 
-Chrome Web Store と同じパッケージと文面を使う。Edge では Chrome 版と別の拡張 ID になるが、Obsidian 側は拡張 ID を登録しないので作業は変わらない。手順と要件は [Publish a Microsoft Edge extension](https://learn.microsoft.com/microsoft-edge/extensions/publish/publish-extension) と [Register as a Microsoft Edge extension developer](https://learn.microsoft.com/microsoft-edge/extensions/publish/create-dev-account) による（2026-12-03 に確認）。
+Chrome Web Store と同じパッケージと文面を使う。要件は [Publish a Microsoft Edge extension](https://learn.microsoft.com/microsoft-edge/extensions/publish/publish-extension) による。
 
-### 開発者アカウント
-
-[Partner Center](https://partner.microsoft.com/dashboard/microsoftedge/public/login) に Microsoft アカウントか GitHub アカウントでサインインし、Microsoft Edge プログラムに登録する。登録料はない。
-
-- アカウントの種類は「個人」（Individual）にする。会社アカウントより確認が短く、表示名が使えるかの確認だけで済む。種類と国・地域は登録後に変えられない。
-- 公開する表示名（Publisher display name）と連絡先を入れる。表示名は掲載ページに出る。
+Store ID は `0RDCKGGKDVKH`、Edge での拡張 ID は `cdlonibcchipnjamcpjpipacapdimjmb` である。拡張 ID は Chrome 版と違うが、Obsidian 側は拡張 ID を登録しないので作業は変わらない。
 
 ### 入力する内容
 
@@ -201,19 +225,19 @@ Chrome Web Store と同じパッケージと文面を使う。Edge では Chrome
 | Availability   | 公開範囲と市場                                     | Public、全市場（Chrome Web Store と同じ）                                                                                                                                                                                                            |
 | Properties     | カテゴリ                                           | Shopping（Chrome Web Store と同じ）                                                                                                                                                                                                                  |
 | Properties     | Website、サポート                                  | `https://github.com/YukiIto1999/book-props`、`https://github.com/YukiIto1999/book-props/issues`                                                                                                                                                      |
-| Privacy        | 単一用途、権限の理由、収集するデータ、開示への同意 | [Chrome Web Store のプライバシーへの取り組み](#プライバシーへの取り組み)と同じ文。権限の理由を聞かれるのは `storage` と `contextMenus` だけで、ホストへのアクセスの理由は認定の担当者への説明に書く。収集するデータは Web history と Website content |
+| Privacy        | 単一用途、権限の理由、収集するデータ、開示への同意 | [Chrome Web Store のプライバシーへの取り組み](#プライバシーへの取り組み)と同じ文。権限の理由を聞かれるのは `storage` と `contextMenus` だけで、ホストへのアクセスの理由は認定の担当者への説明に書く。収集するデータも同じ三つを申告する |
 | Privacy        | リモートコード                                     | 使用していない（No, I am not using remote code）                                                                                                                                                                                                     |
 | Privacy        | プライバシーポリシーの URL                         | Chrome Web Store と同じ `https://raw.githubusercontent.com/YukiIto1999/book-props/main/PRIVACY.md`                                                                                                                                                   |
 | Store listings | 説明                                               | [Chrome Web Store の説明文](#ストアの掲載情報)と同じ文（250 字以上が必要）                                                                                                                                                                           |
 | Store listings | ロゴ                                               | 1:1、推奨 300×300、最小 128×128                                                                                                                                                                                                                      |
 | Store listings | スクリーンショット、プロモーション タイル          | Chrome Web Store と同じ画像（1280×800 を 5 枚、440×280、1400×560）                                                                                                                                                                                   |
-| Submit         | 認定の担当者への説明                               | 英語で、Obsidian プラグインの入れ方（コミュニティプラグインから）、接続の手順、確かめるページ、ホストへのアクセスの理由を書く。2,000 字未満                                                                                                          |
+| Submit         | 認定の担当者への説明                               | [下の英文](#認定の担当者への説明)。2,000 字未満                                                                                                                                                                                                      |
 
-名前と短い説明はパッケージの `manifest.json` と `_locales/ja/messages.json` から入り、Partner Center では変えられない。`default_locale` が `ja` なので、掲載の言語は日本語になる。0.17.0 までは `default_locale` がなく、掲載の言語が English (United States) だけだったため、その欄に日本語の説明文を入れていた。0.17.1 のパッケージに差し替えると、Store listings の言語は Japanese だけになり、説明、ロゴ、スクリーンショット、プロモーション タイルが空の状態から入れ直しになる（2026-12-25 に確認）。
+名前と短い説明はパッケージの `manifest.json` と `_locales/ja/messages.json` から入り、Partner Center では変えられない。掲載の言語は `default_locale` の `ja` から日本語になる。`default_locale` を変えると Store listings の言語が替わり、説明、ロゴ、スクリーンショット、プロモーション タイルは空の状態から入れ直しになる。
 
-0.14.3 を 2026-12-04 に申請した。審査は 7 営業日ほどかかる。Store ID は `0RDCKGGKDVKH`、Edge での拡張 ID は `cdlonibcchipnjamcpjpipacapdimjmb`。0.17.1 は 2026-12-26 に日本語の掲載情報で申請し、翌日には公開されていた。0.18.0 も 2026-12-27 に申請し、翌日には公開されていた。0.18.3 も 2026-12-29 に申請し、翌日には公開されていた。
+### 認定の担当者への説明
 
-認定の担当者への説明は、申請のたびに入れ直す（前回の文は残らない）。「Does a tester need credentials…」は Yes にして、次を入れる。
+提出のたびに入れ直す（前回の文は残らない）。「Does a tester need credentials…」は Yes にして、次を入れる。
 
 ```text
 Book Props works together with the Book Props plugin for desktop Obsidian 1.13.7 or later on the same PC. The UI is Japanese only. No account or credentials are needed.
@@ -232,19 +256,19 @@ The content script runs only on Amazon.co.jp, Rakuten Books, VALUE BOOKS, BOOKOF
 
 ## 画像
 
-リポジトリにある画像は、拡張のアイコンの図案（`runtimes/chrome/icons/icon.svg` と `icon-16.svg`）だけである。PNG はビルドで書き出し、Release の ZIP の `chrome/icon-128.png` に入る。スクリーンショットとプロモーション タイルはない。書店のページや表紙を写すため、スクリーンショットはリポジトリに置かない。
+リポジトリにある画像は、拡張のアイコンの図案（`runtimes/chrome/icons/icon.svg` と `icon-16.svg`）だけである。PNG はビルドで書き出し、Release の ZIP の `chrome/icon-128.png` に入る。スクリーンショットとプロモーション タイルは、リポジトリに置かない。
 
-| ストア           | 種類                           | 寸法                                                     | 必須                             | 現状                                                                  |
+| ストア           | 種類                           | 寸法                                                     | 必須                             | 用意したもの                                                          |
 | ---------------- | ------------------------------ | -------------------------------------------------------- | -------------------------------- | --------------------------------------------------------------------- |
-| Chrome Web Store | ストアアイコン                 | 128×128 の PNG。図案は 96×96 で周りに 16 px の透明な余白 | 必須                             | ある（`icon-128.png`。図案は縦 96 px、横 83 px で、余白は上下 16 px） |
-| Chrome Web Store | スクリーンショット             | 1280×800（または 640×400）、角は四角、余白なし           | 1 枚以上、5 枚まで               | ない                                                                  |
-| Chrome Web Store | プロモーション タイル（小）    | 440×280 の PNG か JPEG                                   | 任意。ないと、ある拡張の後に並ぶ | ない                                                                  |
-| Chrome Web Store | マーキー プロモーション タイル | 1400×560                                                 | 任意。特集に載るのに要る         | ない                                                                  |
-| Edge アドオン    | ロゴ                           | 1:1、推奨 300×300、最小 128×128                          | 必須                             | `icon.svg` から 300×300 で書き出す                                    |
-| Edge アドオン    | スクリーンショット             | 1280×800 か 640×480                                      | 任意、6 枚まで                   | Chrome Web Store と同じものを使う                                     |
-| Edge アドオン    | プロモーション タイル          | 小 440×280、大 1400×560                                  | 任意                             | Chrome Web Store と同じものを使う                                     |
-| Obsidian         | アイコン                       | 指定は公開されていない                                   | 任意                             | `icon.svg` から書き出せる                                             |
-| Obsidian         | スクリーンショット             | 1200×800、5 MB まで                                      | 任意、5 枚まで                   | ない                                                                  |
+| Chrome Web Store | ストアアイコン                 | 128×128 の PNG。図案は 96×96 で周りに 16 px の透明な余白 | 必須                             | `icon-128.png`（図案は縦 96 px、横 83 px で、余白は上下 16 px）       |
+| Chrome Web Store | スクリーンショット             | 1280×800（または 640×400）、角は四角、余白なし           | 1 枚以上、5 枚まで               | 1280×800 を 5 枚                                                      |
+| Chrome Web Store | プロモーション タイル（小）    | 440×280 の PNG か JPEG                                   | 任意。ないと、ある拡張の後に並ぶ | 1 枚                                                                  |
+| Chrome Web Store | マーキー プロモーション タイル | 1400×560                                                 | 任意。特集に載るのに要る         | 1 枚                                                                  |
+| Edge アドオン    | ロゴ                           | 1:1、推奨 300×300、最小 128×128                          | 必須                             | `icon.svg` から書き出した 300×300                                     |
+| Edge アドオン    | スクリーンショット             | 1280×800 か 640×480                                      | 任意、6 枚まで                   | Chrome Web Store と同じもの                                           |
+| Edge アドオン    | プロモーション タイル          | 小 440×280、大 1400×560                                  | 任意                             | Chrome Web Store と同じもの                                           |
+| Obsidian         | アイコン                       | 指定は公開されていない                                   | 任意                             | `icon.svg` から書き出した 512×512                                     |
+| Obsidian         | スクリーンショット             | 1200×800、5 MB まで                                      | 任意、5 枚まで                   | 1200×800 を 5 枚                                                      |
 
 寸法と要否は [Supplying images](https://developer.chrome.com/docs/webstore/images)、[Store listing](https://developer.chrome.com/docs/webstore/cws-dashboard-listing)、[Manage your plugin or theme](https://docs.obsidian.md/community-directory/manage-entry) による。プロモーション タイルは文字を入れず、アイコンの図案を彩度の高い背景に置く。
 
@@ -257,10 +281,4 @@ The content script runs only on Amazon.co.jp, Rakuten Books, VALUE BOOKS, BOOKOF
   - Chrome：拡張の同意画面（データの扱いの説明）
   - Obsidian：本棚、登録画面、`本の一覧.base` の表示
 - WSL で撮るときも、WSLg の画面ではなく `xvfb-run` の仮想画面で動かす。
-- 合成の本には、自由に使える書誌だけを使う。商品ページを写す画面では、書店のページと表紙が写ることを所有者が承知して選ぶ。
-
-## 申請前に所有者が行うこと
-
-- Obsidian：community.obsidian.md のアカウント作成と GitHub の連携、申請後の **Review branch** での Build verification の確認、カテゴリの選択、アイコンとスクリーンショットの用意。
-- Chrome Web Store：開発者登録と登録料、公開する名前、連絡先のメールアドレスの確認、トレーダーか非トレーダーかの申告、カテゴリと配布地域の選択、購入の記録を「財務情報と支払い情報」として申告するかの判断、スクリーンショット 1 枚以上とプロモーション タイル（小）の用意。
-- Edge アドオン：Partner Center への登録（個人、表示名、連絡先）、カテゴリと市場の選択。
+- 本、表紙、商品ページは架空のものを作って写す。商品ページは、対応サイトの URL への要求に差し込む。実際の書店のページと表紙は写さない。

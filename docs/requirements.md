@@ -497,8 +497,8 @@ JSONは書籍ごとのMarkdownと内部IDを含む版付きの形式で、購入
 ## 公開と配布
 
 ソースリポジトリは公開し、コードと文書には [MIT ライセンス](../LICENSE)を適用する。
-Chrome 拡張と Obsidian プラグインは、GitHub Releases で同じ版を配布する。Release には、両方をまとめた手動導入用の ZIP と、Obsidian のコミュニティプラグインと Chrome Web Store にそのまま出せるファイルを、同じビルドから添付する。
-両ストアの審査要件を満たす状態を保つ。掲載するかどうかと時期は所有者が決める。
+Chrome 拡張と Obsidian プラグインは、GitHub Releases で同じ版を配布する。Release には、両方をまとめた手動導入用の ZIP と、Obsidian のコミュニティプラグイン、Chrome Web Store、Edge アドオンにそのまま出せるファイルを、同じビルドから添付する。
+この三つの掲載先の審査要件を満たす状態を保つ。新しい版を提出するかどうかと時期は所有者が決める。
 手動導入では ZIP を展開し、両方を読み込む。
 Windows・Linux の同じ端末で Obsidian と Chrome をペアリングできること。利用者に証明書の登録、追加の実行ファイル、GitHub CLI を要求しない。
 対象 Vault・書籍フォルダと同じ Chrome プロファイルを使う限り、Chrome や Obsidian の終了後も初回の承認を使って自動で再接続する。接続を解除した場合や承認した範囲が変わった場合に、別の Vault・書籍フォルダへ自動で接続しない。

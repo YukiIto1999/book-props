@@ -1016,6 +1016,36 @@ fn neither_a_shared_series_nor_a_shared_edition_makes_up_for_notes_that_differ()
 }
 
 #[test]
+fn another_number_names_another_book_wherever_the_title_states_it() {
+    for (listed, stored) in [
+        // After the edition, in the words or in a note.
+        (
+            "施工の過去問 令和6年度版 1級",
+            "施工の過去問 令和6年度版 2級",
+        ),
+        (
+            "施工の過去問 令和6年度版【1級】",
+            "施工の過去問 令和6年度版【2級】",
+        ),
+        ("星の英単語 第3版 600点突破", "星の英単語 第3版 800点突破"),
+        // Before every word.
+        ("1級建築士 学科試験 テキスト", "2級建築士 学科試験 テキスト"),
+        ("100の質問", "101の質問"),
+    ] {
+        let books = northern_book(
+            stored,
+            json!([{"id":"copy","owned":true,"isbns":["9780306406157"],
+                "details":{"publisher":"北社"}}]),
+        );
+        let found = request("inspect", northern(listed), books);
+        assert_eq!(
+            found["ownership"], "unowned",
+            "{listed} / {stored}: {found}"
+        );
+    }
+}
+
+#[test]
 fn a_title_that_agrees_only_in_part_names_the_book_asks_or_tells_another() {
     for (listed, stored, expected) in [
         // Another kind of supplement to one world, and the guide to another examination.

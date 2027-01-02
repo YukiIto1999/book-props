@@ -160,12 +160,9 @@ impl Title {
         let mut labelled: Vec<(String, Vec<String>)> = Vec::new();
         let mut naming: Option<usize> = None;
         for (raw, japanese) in raw_words(text, japanese) {
+            let (head, statement) = split_statement(raw);
             let start = full.len();
-            split_word(raw, japanese, &mut full);
-            if split_statement(raw).1.is_some() {
-                naming = None;
-                continue;
-            }
+            split_word(head, japanese, &mut full);
             for at in start..full.len() {
                 let word = &full[at];
                 if word.is_empty() {
@@ -175,15 +172,16 @@ impl Title {
                     naming = Some(at);
                     continue;
                 }
-                let Some(name) = naming.map(|at| &full[at]) else {
-                    continue;
-                };
+                let name = naming.map_or("", |at| full[at].as_str());
                 let number = digits(word);
                 match labelled.iter_mut().find(|(other, _)| other == name) {
                     Some((_, numbers)) if numbers.contains(&number) => {}
                     Some((_, numbers)) => numbers.push(number),
-                    None => labelled.push((name.clone(), vec![number])),
+                    None => labelled.push((name.to_owned(), vec![number])),
                 }
+            }
+            if let Some(statement) = statement {
+                split_word(statement, japanese, &mut full);
             }
         }
         atoms.sort_unstable();

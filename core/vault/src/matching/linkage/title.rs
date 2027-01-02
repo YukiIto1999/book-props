@@ -144,7 +144,9 @@ pub(super) struct Title {
     /// The numbered series the notes name, and the collection the words do.
     pub(super) codes: Vec<SeriesCode>,
     /// Each word of the whole title, notes included, that numbers follow, with those numbers, as
-    /// `part` with `5` and `6` in `[Part5&6 文法]`. Edition statements number nothing.
+    /// `part` with `5` and `6` in `[Part5&6 文法]`, and no word for the numbers that open the title,
+    /// as `1` in `1級建築士`. Edition statements number nothing, nor do they part a number from its
+    /// word, as in `施工の過去問 第3版 1級`.
     labelled: Vec<(String, Vec<String>)>,
     /// The words that say what the book is to its series, in the order of [`KINDS`].
     kinds: Vec<&'static str>,

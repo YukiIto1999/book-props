@@ -306,7 +306,7 @@ impl Title {
         }
     }
 
-    /// The store cut the subtitle short, not the title proper. A complete
+    /// The store cut the subtitle short or left it out, not the title proper. A complete
     /// subtitle followed by a second one in the catalogue is also a prefix.
     pub(in crate::matching::linkage) fn clips_subtitle(
         &self,
@@ -315,7 +315,6 @@ impl Title {
     ) -> bool {
         !stored.proper.is_empty()
             && !stored.edition_subtitle
-            && self.key.len() > stored.proper.len()
             && self.key.starts_with(&stored.proper)
             && stored.key.starts_with(&self.key)
             && (body.dice >= ALIKE || spelled(&stored.words, &self.key))

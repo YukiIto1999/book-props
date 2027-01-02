@@ -121,15 +121,22 @@ fn a_joint_credit_is_scoped_to_the_japanese_isbn_registrant() {
             );
         }
     }
+    // A store may leave the subtitle out.
+    let mut subtitled = book.clone();
+    subtitled["title"] = json!("設計の作法 : 西の手引き");
+    let sibling = json!({"id":"b","title":"植物図鑑","authors":["高橋"],"wanted":false,
+        "editions":[{"id":"other","owned":true,"isbns":["9784801233218"],"details":{"publisher":"西社 : 東社"}}]});
+    assert_eq!(
+        request("inspect", page.clone(), json!([subtitled, sibling]))["ownership"],
+        "sameEdition"
+    );
     // A longer title does not name the edition that states a revision of its own.
     let mut page = page;
     page["title"] = json!("設計の作法 - 西社の本");
     let mut book = book;
     book["editions"][0]["label"] = json!("新装版");
-    let other = json!({"id":"b","title":"植物図鑑","authors":["高橋"],"wanted":false,
-        "editions":[{"id":"other","owned":true,"isbns":["9784801233218"],"details":{"publisher":"西社 : 東社"}}]});
     assert_eq!(
-        request("inspect", page, json!([book, other]))["ownership"],
+        request("inspect", page, json!([book, sibling]))["ownership"],
         "unknownEdition"
     );
 }

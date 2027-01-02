@@ -1122,6 +1122,17 @@ fn a_title_that_agrees_only_in_part_names_the_book_asks_or_tells_another() {
         ("詳解設計パターン", "詳解 実践設計パターン", "other"),
         // So does the kind of supplement, wherever the names stand.
         ("竜の騎士 海の星", "海の星 竜の騎士 リプレイ", "other"),
+        // A page may stop before the last of several subtitles.
+        (
+            "設計の作法:西の手引き",
+            "設計の作法 西の手引き : 第二の副題",
+            "b listingTitle authors inferredBook inferredEdition",
+        ),
+        (
+            "入門:図解",
+            "入門 図解 : 第二の副題",
+            "b listingTitle authors inferredBook inferredEdition",
+        ),
         // The word for a volume before its number, written out or not.
         (
             "Star Atlas: Volume 3 Dragons",

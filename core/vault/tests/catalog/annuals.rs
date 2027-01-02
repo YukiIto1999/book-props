@@ -223,6 +223,16 @@ fn an_annual_is_one_book_a_year_however_its_year_is_written() {
         ),
         // The year of an era that has long ended.
         ("昭和100年版", "2025年版", "sameEdition"),
+        // The year alone at the end of the title. It tells neither half a year nor a range, and
+        // explains no other number.
+        ("2024", "2024年版", "sameEdition"),
+        ("2024年版", "2024", "sameEdition"),
+        ("2025年版", "2024", "unowned"),
+        ("2024年版", "3 2024", "undetermined"),
+        ("2024〜2025", "2024〜2025年版", "sameEdition"),
+        ("2024", "2024年度春期", "undetermined"),
+        ("2023", "2023〜24年版", "undetermined"),
+        ("2023〜2024", "2024〜2025年版", "undetermined"),
     ] {
         let books = northern_book(
             &format!("竜の年鑑 {stored}"),
@@ -248,6 +258,11 @@ fn the_title_of_an_annual_may_follow_its_year_at_once() {
         ("令和9年竜宮館暦", "竜宮館暦 令和8年", "unowned"),
         // A year at the end repeats the one before only if it is the same.
         ("小学3年生の漢字 2025", "小学3年生の漢字 2024", "unowned"),
+        (
+            "令和八年作図暦手帳2026",
+            "作図暦手帳 2026年版",
+            "sameEdition",
+        ),
         // A work whose name begins with a year.
         ("2000年の夏休み", "1999年の夏休み", "unowned"),
         // The long vowel mark after the year is a dash.

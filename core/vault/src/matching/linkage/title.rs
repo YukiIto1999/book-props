@@ -5,10 +5,11 @@ mod relation;
 mod score;
 mod signals;
 
-use super::text::{Format, digit_runs, key, length, spelled, spelled_from};
+use super::text::{Format, digit_runs, key, length, spelled, spelled_from, yearly};
 use comparison::tells;
 pub(super) use comparison::{CORE, Overlap, telling};
 pub(super) use signals::TitleSignals;
+use std::slice;
 
 /// The share of character pairs that warrants comparing spellings and replacements.
 const ALIKE: f64 = 0.75;
@@ -31,7 +32,9 @@ impl Need {
     fn met(&self, other: &Title) -> bool {
         other.required.contains(self)
             || match self {
-                Self::Word(word) => other.words.contains(word),
+                Self::Word(word) => {
+                    other.words.contains(word) || other.dated(word, slice::from_ref(word))
+                }
                 Self::Text(text) => {
                     other.key.contains(text.as_str()) || other.full_key.contains(text.as_str())
                 }
@@ -227,17 +230,32 @@ impl Title {
         self.key == other.key || self.key.len() == other.key.len() && self.atoms == other.atoms
     }
 
-    /// Whether the title states the number, in its words or in a note the other title writes as
-    /// its own words.
+    /// Whether the title states the number, in its words, as the year of its edition or in a note
+    /// the other title writes as its own words.
     fn explains(&self, number: &str, other: &Self) -> bool {
         self.numbers
             .binary_search_by(|n| n.as_str().cmp(number))
             .is_ok()
+            || self.dated(number, &other.numbers)
             || self.noted.iter().any(|(note, stated)| {
                 !note.is_empty()
                     && other.key.contains(note.as_str())
                     && stated.iter().any(|n| n == number)
             })
+    }
+
+    /// Whether the title states the edition of the year, one of the numbers `stated` by the other
+    /// title, which may end in the year alone: `業界地図 2024年版` for `業界地図 2024`. The last
+    /// year of a range dates it, and the edition of half a year is another one.
+    fn dated(&self, year: &str, stated: &[String]) -> bool {
+        self.label.as_deref().is_some_and(|label| {
+            label
+                .split(|c: char| !c.is_ascii_digit())
+                .any(|own| own == year)
+                && yearly(label).is_some_and(|(last, season)| {
+                    season.is_empty() && stated.contains(&last.to_string())
+                })
+        })
     }
 }
 

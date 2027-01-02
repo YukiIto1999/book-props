@@ -454,6 +454,8 @@ fn a_kind_after_the_whole_title_is_a_companion_but_after_a_series_name_the_catal
             "unowned",
             Value::Null,
         ),
+        // A note may name the kind of the book or only the one of its series.
+        ("竜の巣穴 (冒険世界 リプレイ)", "undetermined", json!(["a"])),
     ] {
         let page =
             json!({"title":title,"authors":["山田","探検会"],"details":{"publisher":"北社"}});
@@ -493,6 +495,8 @@ fn a_later_edition_may_take_another_number_of_its_series() {
         (None, Some("新装版"), false),
         (Some("新装版"), Some("改訂版"), false),
         (Some("新装版"), Some("新装版"), true),
+        (Some("第3版"), Some("第2版"), false),
+        (Some("3訂版"), Some("第3版"), true),
         (Some("初版"), None, true),
         (Some("文庫"), None, true),
     ] {

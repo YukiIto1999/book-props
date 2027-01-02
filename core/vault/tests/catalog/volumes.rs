@@ -95,13 +95,14 @@ fn a_numbered_section_in_brackets_completes_the_heading_after_listing_extras() {
         json!(["佐藤"]),
     );
     books[0]["editions"][0]["details"]["publishedOn"] = json!("2025-06-07");
-    for (part, expected) in [
-        ("1‐4", json!("copy")),
-        ("5‐6", Value::Null),
-        ("14", Value::Null),
+    for (subject, part, expected) in [
+        ("英語", "1‐4", json!("copy")),
+        ("英語", "5‐6", Value::Null),
+        ("英語", "14", Value::Null),
+        ("数学", "1‐4", Value::Null),
     ] {
         let mut page = listing(
-            &format!("新形式対応 CD2枚付 基礎から学ぶ英語[Part {part} 会話]"),
+            &format!("新形式対応 CD2枚付 基礎から学ぶ{subject}[Part {part} 会話]"),
             json!(["佐藤"]),
             Some("架空書房"),
         );

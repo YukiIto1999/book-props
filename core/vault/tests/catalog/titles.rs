@@ -495,6 +495,26 @@ fn a_title_alone_notes_the_owned_book_that_a_library_spells_so() {
         let found = request("purchase", json!({"title":title}), books.clone());
         assert_eq!(found["otherOwned"], owned, "{title}: {found}");
     }
+    // So does one that adds the series of the edition and its number there, but no other word.
+    for (title, stored, series, owned) in [
+        (
+            "設計入門 架空文庫 3",
+            "設計入門",
+            "架空文庫 3",
+            json!(["設計入門"]),
+        ),
+        (
+            "設計入門 応用 架空文庫",
+            "設計入門 基礎",
+            "架空文庫",
+            json!([]),
+        ),
+    ] {
+        let mut books = stored_book(stored, json!(["田中太郎"]));
+        books[0]["editions"][0]["series"][0]["name"] = json!(series);
+        let found = request("purchase", json!({"title":title}), books);
+        assert_eq!(found["otherOwned"], owned, "{title}: {found}");
+    }
 }
 
 #[test]
@@ -1011,6 +1031,61 @@ fn a_title_that_agrees_only_in_part_names_the_book_asks_or_tells_another() {
         ),
         // A letter the names of two parts share at the end.
         ("星の都 夏 編", "星の都 冬 編", "other"),
+        // Words before the title are a label only if the whole title follows them.
+        ("10日間 設計入門 基礎", "設計入門 基礎 : 実践", "other"),
+        ("受験 数学", "数学 : 基礎", "other"),
+        (
+            "星狩 星化の誓約",
+            "星化の誓約 : 星狩サプリメント",
+            "b listingTitle authors inferredBook inferredEdition",
+        ),
+        // What follows the title may be its subtitle or the name of another book.
+        (
+            "Python入門ガイド",
+            "Python",
+            "chooseBook listingTitle authors",
+        ),
+        (
+            "海魔夜航 -レヴィアタンズ・ナイト-",
+            "海魔夜航",
+            "chooseBook listingTitle authors",
+        ),
+        (
+            "星の設計- 入門から応用まで",
+            "星の設計",
+            "chooseBook listingTitle authors",
+        ),
+        (
+            "世界の記録 2018〜2023 旅",
+            "世界の記録",
+            "chooseBook listingTitle authors",
+        ),
+        (
+            "テクニック125/14対応",
+            "テクニック125",
+            "chooseBook listingTitle authors",
+        ),
+        // So may a name between the words, as a publisher or an edition of a product, and a note.
+        (
+            "図解 ガッケン 世界の自然と生物事典 (6)",
+            "図解 世界の自然と生物事典 (6)",
+            "chooseBook similarTitle authors",
+        ),
+        (
+            "Windows 11 Pro対応 完全ガイド",
+            "Windows 11 完全ガイド",
+            "chooseBook similarTitle authors",
+        ),
+        ("入門 (青)", "入門 (赤)", "chooseBook title authors"),
+        (
+            "鳥 (新版 自然の図鑑)",
+            "鳥 (新版 自然の図鑑)",
+            "b title authors inferredBook inferredEdition",
+        ),
+        // A word that only one of them writes into a name makes it another.
+        ("架空RPG ルールブック", "架空RPG上級ル-ルブック", "other"),
+        // So does the kind of supplement, wherever the names stand.
+        ("竜の騎士 海の星", "海の星 竜の騎士 リプレイ", "other"),
         // The word for a volume before its number, written out or not.
         (
             "Star Atlas: Volume 3 Dragons",
@@ -1018,6 +1093,26 @@ fn a_title_that_agrees_only_in_part_names_the_book_asks_or_tells_another() {
             "b title authors inferredBook inferredEdition",
         ),
         ("Star Atlas: Volume 3 Dragons", "Star Atlas 4", "other"),
+        // One volume is one book, whatever a page leaves out of its heading.
+        (
+            "線形代数 I 行列と行列式",
+            "線形代数 1 : 行列と行列式",
+            "b title authors inferredBook inferredEdition",
+        ),
+        (
+            "竜の騎士 上",
+            "竜の騎士上 黄昏",
+            "b listingTitle authors inferredBook inferredEdition",
+        ),
+        ("AtlasIV-アトラス・夏の星空", "Atlas IV : 春の星空", "other"),
+        ("設計入門 上下合本", "設計入門 上", "other"),
+        ("竜の歌 1", "竜の歌 下 1", "other"),
+        ("星の設計 第5問", "星の設計", "other"),
+        (
+            "Saturn Atlas (Vol.1-3)",
+            "Saturn Atlas",
+            "chooseBook listingTitle authors",
+        ),
         // The number in a subtitle may be the one of the book or of a series.
         (
             "Star Atlas: Volume 3 Dragons",

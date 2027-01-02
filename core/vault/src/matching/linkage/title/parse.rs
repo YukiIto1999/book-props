@@ -111,6 +111,15 @@ impl Title {
             support,
             ..
         } = collected;
+        // A note may say more than the edition, as `令和9年度版(新様式対応)` or `第3版 特典付き`.
+        let label = label.or_else(|| {
+            notes
+                .iter()
+                .flat_map(|note| raw_words(note, japanese))
+                .map(|(word, _)| word)
+                .find(|word| statement(word))
+                .map(str::to_owned)
+        });
         let place = (!named.is_empty())
             .then(|| {
                 (0..proper_words.len())

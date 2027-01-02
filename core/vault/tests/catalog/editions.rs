@@ -288,6 +288,25 @@ fn a_version_by_another_name_leaves_the_book_to_the_user_whatever_its_number() {
 }
 
 #[test]
+fn a_note_that_says_more_than_its_edition_still_states_it() {
+    for (note, label, ownership) in [
+        ("〔令和9年度版(新様式対応)〕", "令和9年度版", "sameEdition"),
+        ("〔令和9年度版(新様式対応)〕", "令和8年度版", "otherEdition"),
+        ("(第3版 特典付き)", "第3版", "sameEdition"),
+        ("(第3版 特典付き)", "第2版", "otherEdition"),
+        ("【改訂版 小冊子付き】", "初版", "otherEdition"),
+    ] {
+        let books = northern_book(
+            "税の手引き",
+            json!([{"id":"copy","label":label,"owned":true,"isbns":["9780306406157"],
+                "details":{"publisher":"北社"}}]),
+        );
+        let found = request("inspect", northern(&format!("税の手引き {note}")), books);
+        assert_eq!(found["ownership"], ownership, "{note} / {label}: {found}");
+    }
+}
+
+#[test]
 fn an_ordinal_belongs_to_the_edition_even_in_an_expanded_store_title() {
     let books = json!([{"id":"atlas","title":"世界地図 風の島","authors":["佐藤"],"wanted":false,
         "editions":[{"id":"third","owned":true,"label":"The 3rd Edition","isbns":[],

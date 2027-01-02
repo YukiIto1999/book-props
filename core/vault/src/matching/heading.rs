@@ -185,11 +185,7 @@ pub(super) fn same_title(
         .find_map(|title| {
             // Normalization may have read the series itself as a part or
             // its code as a volume. Do not put it back into the heading.
-            let suffix = &product.title[title.len()..];
-            let volume = product
-                .volume
-                .as_deref()
-                .filter(|&v| !suffix.contains(v) || title.contains(v));
+            let volume = product.volume.as_deref().filter(|&v| title.contains(v));
             let part = product.part_title.as_deref().filter(|&p| title.contains(p));
             let stripped = heading_key(&main_heading(title), volume, part);
             if same_heading(&stripped, stored) {

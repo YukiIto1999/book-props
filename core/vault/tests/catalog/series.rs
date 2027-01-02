@@ -420,6 +420,28 @@ fn a_series_number_the_store_appends_to_the_series_name_is_not_a_volume_of_the_b
 }
 
 #[test]
+fn a_volume_the_title_leaves_to_the_series_is_the_number_of_the_series() {
+    for (listed, volume, stored, series, expected) in [
+        ("物語 (北文庫 2)", "2", "物語", "北文庫 2", "b"),
+        ("物語 北文庫 Ⅱ", "2", "物語", "北文庫 Ⅱ", "b"),
+        ("物語 北文庫 Ⅱ", "2", "物語 2", "北文庫 Ⅱ", "chooseBook"),
+        // The number of the book stays in its title, however the volume is written.
+        ("物語2 北文庫", "Ⅱ", "物語 2", "北文庫", "b"),
+    ] {
+        let page = json!({"title":listed,"volume":volume,"authors":["山田 太郎"],
+            "isbns":["9780262033848"]});
+        let books = json!([{"id":"b","title":stored,"authors":["山田 太郎"],
+            "editions":[{"id":"e","owned":true,"isbns":["9780306406157"],
+                "series":[{"isbn":"9780306406157","name":series}]}]}]);
+        let found = verdict("inspect", page, books);
+        assert_eq!(
+            found, expected,
+            "{listed} [{volume}] / {stored} {{{series}}}"
+        );
+    }
+}
+
+#[test]
 fn a_series_numbered_in_two_ways_does_not_set_one_number_against_the_other() {
     let books = json!([{"id":"a","title":"竜の巣穴","authors":["山田"],"wanted":false,
         "editions":[{"id":"copy","owned":true,"isbns":["9780306406157"],

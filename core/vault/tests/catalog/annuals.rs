@@ -248,6 +248,73 @@ fn an_annual_is_one_book_a_year_however_its_year_is_written() {
 }
 
 #[test]
+fn a_page_with_an_isbn_tells_years_apart_as_a_page_without_one() {
+    let record = |(title, label): (&str, Option<&str>)| {
+        northern_book(
+            title,
+            json!([{"id":"copy","label":label,"owned":true,"isbns":["9780306406157"],
+                "details":{"publisher":"北社"}}]),
+        )
+    };
+    // The year is the label or the end of the title, in the record as on the page.
+    let labelled = ("竜の年鑑", Some("2024年版"));
+    let titled = ("竜の年鑑 2024年版", None);
+    let spring = ("竜の過去問", Some("令和6年度春期"));
+    for (stored, listed, ownership) in [
+        (
+            labelled,
+            ("竜の年鑑", Some("2025年版")),
+            ["otherEdition"; 2],
+        ),
+        (labelled, ("竜の年鑑 2025年版", None), ["otherEdition"; 2]),
+        (titled, ("竜の年鑑", Some("2025年版")), ["otherEdition"; 2]),
+        (titled, ("竜の年鑑 2025年版", None), ["otherEdition"; 2]),
+        (labelled, ("竜の年鑑 令和7年版", None), ["otherEdition"; 2]),
+        (
+            labelled,
+            ("竜の年鑑〈2025～26年版〉", None),
+            ["otherEdition"; 2],
+        ),
+        (
+            spring,
+            ("竜の過去問 令和6年度【秋期】", None),
+            ["otherEdition"; 2],
+        ),
+        // Another ISBN of the same year may be that of another edition.
+        (
+            labelled,
+            ("竜の年鑑 令和6年版", None),
+            ["sameEdition", "unknownEdition"],
+        ),
+        (
+            titled,
+            ("竜の年鑑", Some("2024年版")),
+            ["sameEdition", "unknownEdition"],
+        ),
+        (
+            spring,
+            ("竜の過去問 令和6年度【春期】", None),
+            ["sameEdition", "unknownEdition"],
+        ),
+    ] {
+        let found = [json!([]), json!(["9780131103627"])].map(|isbns| {
+            let mut page = northern(listed.0);
+            page["label"] = json!(listed.1);
+            page["isbns"] = isbns;
+            request("inspect", page, record(stored))["ownership"].clone()
+        });
+        assert_eq!(found, ownership, "{listed:?} / {stored:?}");
+    }
+    // The writers of an annual change over the years.
+    let mut books = record(labelled);
+    books[0]["authors"] = json!(["山田", "佐藤"]);
+    let page = json!({"title":"竜の年鑑 2025年版","authors":["山田","鈴木"],
+        "isbns":["9780131103627"],"details":{"publisher":"北社"}});
+    let found = request("inspect", page, books);
+    assert_eq!(found["ownership"], "otherEdition", "{found}");
+}
+
+#[test]
 fn the_title_of_an_annual_may_follow_its_year_at_once() {
     for (listed, stored, ownership) in [
         ("令和6年版警察白書", "警察白書 令和6年版", "sameEdition"),

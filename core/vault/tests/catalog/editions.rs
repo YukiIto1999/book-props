@@ -290,19 +290,32 @@ fn a_version_by_another_name_leaves_the_book_to_the_user_whatever_its_number() {
 #[test]
 fn a_note_that_says_more_than_its_edition_still_states_it() {
     for (note, label, ownership) in [
-        ("〔令和9年度版(新様式対応)〕", "令和9年度版", "sameEdition"),
-        ("〔令和9年度版(新様式対応)〕", "令和8年度版", "otherEdition"),
-        ("(第3版 特典付き)", "第3版", "sameEdition"),
-        ("(第3版 特典付き)", "第2版", "otherEdition"),
-        ("【改訂版 小冊子付き】", "初版", "otherEdition"),
+        // An ISBN of its own leaves the book open where the edition is the same.
+        (
+            "〔令和9年度版(新様式対応)〕",
+            "令和9年度版",
+            ["sameEdition", "undetermined"],
+        ),
+        ("(第3版 特典付き)", "第3版", ["sameEdition", "undetermined"]),
+        (
+            "〔令和9年度版(新様式対応)〕",
+            "令和8年度版",
+            ["otherEdition"; 2],
+        ),
+        ("(第3版 特典付き)", "第2版", ["otherEdition"; 2]),
+        ("【改訂版 小冊子付き】", "初版", ["otherEdition"; 2]),
     ] {
         let books = northern_book(
             "税の手引き",
             json!([{"id":"copy","label":label,"owned":true,"isbns":["9780306406157"],
                 "details":{"publisher":"北社"}}]),
         );
-        let found = request("inspect", northern(&format!("税の手引き {note}")), books);
-        assert_eq!(found["ownership"], ownership, "{note} / {label}: {found}");
+        let found = [json!([]), json!(["9780131103627"])].map(|isbns| {
+            let mut page = northern(&format!("税の手引き {note}"));
+            page["isbns"] = isbns;
+            request("inspect", page, books.clone())["ownership"].clone()
+        });
+        assert_eq!(found, ownership, "{note} / {label}");
     }
 }
 
@@ -485,6 +498,67 @@ fn a_revision_with_a_new_coauthor_is_another_edition_of_the_book() {
         let result = inspect_pair(Some(label), None, "北社");
         assert_eq!(result["ownership"], "undetermined", "{label}");
     }
+}
+
+#[test]
+fn two_stated_editions_differ_whether_or_not_the_page_has_an_isbn() {
+    for (stored, listed) in [
+        ("第2版", "第3版"),
+        ("2024年版", "2025年版"),
+        ("令和6年度春期", "令和6年度秋期"),
+        ("原書第4版", "原書第5版"),
+        ("日本語版", "英語版"),
+    ] {
+        let books = json!([{"id":"book","title":"設計入門","authors":["山田 太郎"],"wanted":false,
+            "editions":[{"id":"copy","label":stored,"owned":true,"isbns":["9780306406157"]}]}]);
+        for isbns in [json!([]), json!(["9780131103627"])] {
+            let page = json!({"title":"設計入門","authors":["山田 太郎"],"label":listed,
+                "isbns":isbns});
+            let seen = request("inspect", page.clone(), books.clone());
+            assert_eq!(
+                seen["ownership"], "otherEdition",
+                "{listed} / {stored}: {seen}"
+            );
+            let bought = request("purchase", page, books.clone());
+            assert_eq!(
+                bought["decision"]["kind"], "addEdition",
+                "{listed} / {stored}: {bought}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_title_of_a_record_states_its_edition_as_its_label_does() {
+    let buy = |title: &str, label: Option<&str>, listed: &str| {
+        let books = json!([{"id":"book","title":title,"authors":["山田 太郎"],"wanted":false,
+            "editions":[{"id":"copy","label":label,"owned":true,"isbns":["9780306406157"]}]}]);
+        let page = json!({"title":listed,"authors":["山田 太郎"],"isbns":["9780131103627"]});
+        let found = request("purchase", page, books);
+        [
+            found["ownership"].clone(),
+            found["decision"]["kind"].clone(),
+        ]
+    };
+    for listed in ["設計入門", "設計入門 第2版", "設計入門 第4版"] {
+        for (title, label) in [("設計入門", Some("第3版")), ("設計入門（第3版）", None)]
+        {
+            assert_eq!(
+                buy(title, label, listed),
+                ["otherEdition", "addEdition"],
+                "{listed} / {title} {label:?}"
+            );
+        }
+    }
+    // Another ISBN of the edition on record does not make a second one.
+    assert_eq!(
+        buy("設計入門", Some("第3版"), "設計入門 第3版"),
+        ["sameEdition", "update"]
+    );
+    assert_eq!(
+        buy("設計入門（第3版）", None, "設計入門 第3版"),
+        ["unknownEdition", "chooseEdition"]
+    );
 }
 
 #[test]

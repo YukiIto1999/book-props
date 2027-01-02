@@ -5,7 +5,7 @@ use super::text::{
     spans, split_scripts, strip_notes, title_text, volume_word, year_volume, yearly,
 };
 use super::title::{CORE, SeriesCode, Title, TitleSignals, series_code, telling};
-use super::{Candidate, Signals, stated_label};
+use super::{Candidate, Signals, product_label, stated_label};
 use crate::bibliography::{before_known_series, same_heading, split_volume, volume_apart};
 use crate::matching::credits::{Credit, credit, names_writer, same_name};
 use crate::matching::heading::{
@@ -148,11 +148,7 @@ impl<'p> Page<'p> {
             names: names(&product.people()),
             imprints: issuer_names(&product.details),
             date: product.details.publication_date(),
-            label: product
-                .label
-                .as_deref()
-                .map(folded)
-                .or_else(|| title.label.clone()),
+            label: product_label(product),
             codes,
             title,
         }

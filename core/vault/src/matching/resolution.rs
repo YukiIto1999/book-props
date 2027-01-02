@@ -6,12 +6,13 @@ use super::edition::{EditionMatch, Evidence};
 use super::heading::{
     Spelling, TitleMatch, alternatives, listing_of, product_key, same_title, stored_key,
 };
+use super::linkage::{self, Contrast};
 use super::names::{Likeness, Name, Role, names};
 use super::publisher::{Imprint, imprint, issuer_names};
 use super::text::similar;
 use crate::identity::{Listing, is_isbn_key, normalized};
 use crate::model::{Action, Book, Decision, Edition, MatchReason as R, Product};
-use book_props_statement::{distinct_editions, edition_number, names_revision, same_label};
+use book_props_statement::{edition_number, same_label};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Confidence {
@@ -58,6 +59,7 @@ struct Page {
     people: Vec<Name>,
     publishers: Vec<String>,
     date: Option<String>,
+    /// The edition the product states, in its label or in its title.
     label: Option<String>,
 }
 
@@ -67,7 +69,7 @@ impl Page {
             people: names(&product.people()),
             publishers: issuer_names(&product.details),
             date: product.details.publication_date(),
-            label: product.label.as_deref().map(normalized),
+            label: linkage::product_label(product),
         }
     }
 
@@ -84,7 +86,7 @@ impl Page {
         }
     }
 
-    fn compare(&self, edition: &Edition) -> Publication {
+    fn compare(&self, book: &Book, edition: &Edition) -> Publication {
         let date = match (&self.date, edition.details.publication_date()) {
             (Some(a), Some(b)) if *a == b && a.len() == 10 => Agreement::Same,
             (Some(a), Some(b)) if a[..7] == b[..7] => Agreement::Partial,
@@ -103,10 +105,8 @@ impl Page {
             }),
             numbered: self.label.as_ref().is_some_and(|label| {
                 edition_number(label).is_some()
-                    && edition
-                        .label
-                        .as_deref()
-                        .is_some_and(|s| same_label(label, &normalized(s)))
+                    && linkage::stated_label(book, edition)
+                        .is_some_and(|stored| same_label(label, &stored))
             }),
         }
     }
@@ -213,15 +213,12 @@ impl Page {
 
     /// A revision may add or drop a co-author. The side without a label predates the
     /// revision only when an ISBN sets it apart: a record may just leave the edition out.
-    fn revision_of(&self, edition: &Edition, numbered: bool) -> bool {
-        let stored = edition.label.as_deref().map(normalized);
-        match (self.label.as_deref(), stored.as_deref()) {
-            (Some(a), Some(b)) => distinct_editions(a, b),
-            (Some(revision), None) => {
-                names_revision(revision) && edition.keys().any(|key| is_isbn_key(&key))
-            }
-            (None, Some(revision)) => names_revision(revision) && numbered,
-            (None, None) => false,
+    fn revision_of(&self, book: &Book, edition: &Edition, numbered: bool) -> bool {
+        match Contrast::of(self.label.as_deref(), book, edition) {
+            None => false,
+            Some(Contrast::Stated) => true,
+            Some(Contrast::Revision) => edition.keys().any(|key| is_isbn_key(&key)),
+            Some(Contrast::Revised) => numbered,
         }
     }
 
@@ -242,7 +239,7 @@ impl Page {
         }
         let mut best = (None, Weak);
         for edition in book.editions.iter().filter(|e| e.archived_at.is_none()) {
-            let facts = self.compare(edition);
+            let facts = self.compare(book, edition);
             if facts.numbered && (credit.shared() || facts.publisher != Imprint::Different)
                 || book.authors.is_empty() && full_title && facts.creator
             {
@@ -251,7 +248,7 @@ impl Page {
             if full_title
                 && credit.shared()
                 && facts.publisher == Imprint::Same
-                && self.revision_of(edition, numbered)
+                && self.revision_of(book, edition, numbered)
             {
                 return (Some(facts), Strong);
             }
@@ -286,9 +283,9 @@ fn unresolved_number(page: &Page, book: &Book, unmatched_reference: bool, number
             if unmatched_reference {
                 return true;
             }
-            let shared_label = match (&page.label, &edition.label) {
+            let shared_label = match (&page.label, linkage::stated_label(book, edition)) {
                 (None, None) => true,
-                (Some(a), Some(b)) => same_label(a, &normalized(b)),
+                (Some(a), Some(b)) => same_label(a, &b),
                 _ => false,
             };
             shared_label && imprint(&page.publishers, edition) == Imprint::Same
@@ -310,7 +307,7 @@ pub(super) fn resolve<'a>(
     let page = Page::new(product);
     let named = page.people.iter().any(Name::tells);
     let listing = Listing::of(&product.title, product.identifiers.iter());
-    let numbered_apart = super::linkage::numbered_apart(product);
+    let numbered_apart = linkage::numbered_apart(product);
     let mut choices = Vec::new();
     for book in books {
         let archived = book.archived_at.is_some();
@@ -343,7 +340,7 @@ pub(super) fn resolve<'a>(
         };
         if action == Action::Inspect
             && title == Heading::Listing
-            && super::linkage::names_sibling(product, book)
+            && linkage::names_sibling(product, book)
         {
             continue;
         }
@@ -421,8 +418,8 @@ pub(super) fn reissued(product: &Product, book: &Book) -> bool {
         return false;
     };
     let page = Page::new(product);
-    let label = edition.label.as_deref().map(normalized);
-    page.label.as_deref().is_none_or(str::is_empty)
+    let label = linkage::stated_label(book, edition);
+    page.label.is_none()
         && released_later(
             &page,
             product,
@@ -437,7 +434,7 @@ pub(super) fn reissued(product: &Product, book: &Book) -> bool {
 /// of a collection added.
 fn gives_title(product: &Product, heading: &str, book: &Book) -> bool {
     same_title(book, product, heading, &stored_key(book)) == Some(TitleMatch::Complete)
-        || super::linkage::reissues_title(product, book)
+        || linkage::reissues_title(product, book)
 }
 
 /// Whether another publisher released the product in a later year than the one given.
@@ -461,7 +458,7 @@ pub(super) fn collected<'a>(
 ) -> Option<&'a Book> {
     let page = Page::new(product);
     let heading = product_key(product);
-    let numbered_apart = super::linkage::numbered_apart(product);
+    let numbered_apart = linkage::numbered_apart(product);
     let mut found = books.iter().filter_map(|book| {
         if book.archived_at.is_some() {
             return None;
@@ -526,7 +523,7 @@ impl<'a> Evidence<'a> {
         let credit = page.credit(self.book);
         let mut choices = Vec::new();
         for &stored in active.iter().filter(|e| self.selectable(e)) {
-            let facts = page.compare(stored);
+            let facts = page.compare(self.book, stored);
             let label = stored.label.as_deref().map(normalized);
             let companion = matches!(label.as_deref(), Some("特別版" | "限定版" | "通常版"))
                 && credit == Credit::Exact

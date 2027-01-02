@@ -72,6 +72,7 @@ pub(crate) fn evaluate(request: &CatalogRequest, product: &Product) -> Outcome {
         codes,
         references,
         label,
+        stated: linkage::product_label(product),
         inspect_only,
     }
     .outcome(reasons)

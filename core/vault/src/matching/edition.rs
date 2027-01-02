@@ -1,7 +1,7 @@
 //! Which edition of the located book a product is, and what the action may change there.
 use super::choice::{creates_book, note_candidates};
 use super::codes::{Codes, cites};
-use super::linkage;
+use super::linkage::{self, Contrast};
 use super::locate::Route;
 use super::publisher::{Imprint, imprint, issuer_names};
 use super::update::update;
@@ -22,7 +22,10 @@ pub(super) struct Evidence<'a> {
     pub(super) route: Route,
     pub(super) codes: Codes,
     pub(super) references: Codes,
+    /// The label of the product.
     pub(super) label: Option<String>,
+    /// The edition the product states, in its label or in its title.
+    pub(super) stated: Option<String>,
     pub(super) inspect_only: bool,
 }
 
@@ -111,20 +114,15 @@ impl<'a> Evidence<'a> {
         if self.cited_by(stored) {
             return true;
         }
-        let label = stored.label.as_deref().map(normalized);
-        match (self.label.as_deref(), label.as_deref()) {
-            (Some(left), Some(right)) => distinct_editions(left, right),
-            (Some(revision), None) => {
-                names_revision(revision)
-                    && !self.codes.keys.is_empty()
-                    && stored.keys().any(|key| is_isbn_key(&key))
+        match Contrast::of(self.stated.as_deref(), self.book, stored) {
+            None => false,
+            Some(Contrast::Stated) => true,
+            Some(Contrast::Revision) => {
+                !self.codes.keys.is_empty() && stored.keys().any(|key| is_isbn_key(&key))
             }
-            (None, Some(revision)) => {
-                names_revision(revision)
-                    && self.codes.keys.iter().any(|key| is_isbn_key(key))
-                    && stored.keys().next().is_some()
+            Some(Contrast::Revised) => {
+                self.codes.keys.iter().any(|key| is_isbn_key(key)) && stored.keys().next().is_some()
             }
-            (None, None) => false,
         }
     }
 

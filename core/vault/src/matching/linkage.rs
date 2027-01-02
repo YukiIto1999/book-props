@@ -23,9 +23,9 @@ use text::{folded, format, label_year, length, ordinal, same_statement, season, 
 use title::{CORE, Overlap, Title, TitleSignals};
 
 use crate::bibliography::{same_heading, volume_apart};
-use crate::identity::{is_isbn_key, normalized};
+use crate::identity::is_isbn_key;
 use crate::model::{Action, Book, Decision, Edition, IdentifierKind, MatchReason as R, Product};
-use book_props_statement::{distinct_editions, names_revision, same_label};
+use book_props_statement::{names_revision, same_label};
 
 /// Five-fold validation grouped by heading. Scores below OFFER do not compete;
 /// a strong match must also lead the best reading of every other work.
@@ -53,9 +53,15 @@ impl Title {
     }
 }
 
+/// The edition a product states: in its label, or in its title, as `業界地図 2025年版`.
+pub(super) fn product_label(product: &Product) -> Option<String> {
+    let label = product.label.as_deref().map(folded);
+    label.or_else(|| Title::of(product).label)
+}
+
 /// The edition a record states: in its label, or in the title of a book with no other edition, as
 /// `灰色城綺譚 完全版`.
-fn stated_label(book: &Book, edition: &Edition) -> Option<String> {
+pub(super) fn stated_label(book: &Book, edition: &Edition) -> Option<String> {
     edition.label.as_deref().map(folded).or_else(|| {
         let mut active = book.editions.iter().filter(|e| e.archived_at.is_none());
         active
@@ -64,6 +70,31 @@ fn stated_label(book: &Book, edition: &Edition) -> Option<String> {
             .then(|| Title::new(&book.title, book.volume.as_deref(), None).label)
             .flatten()
     })
+}
+
+/// How the edition a product states differs from the one a record states.
+pub(super) enum Contrast {
+    /// Both state an edition, and not the same one.
+    Stated,
+    /// Only the product names a revision, which the record may predate or leave out.
+    Revision,
+    /// Only the record names a revision, which the product may predate or leave out.
+    Revised,
+}
+
+impl Contrast {
+    /// Compare the edition that [`product_label`] gives with the one the record states.
+    pub(super) fn of(product: Option<&str>, book: &Book, edition: &Edition) -> Option<Self> {
+        let stored = stated_label(book, edition);
+        match (product, stored.as_deref()) {
+            (Some(_), Some(_)) => {
+                labels_conflict(product, stored.as_deref()).then_some(Self::Stated)
+            }
+            (Some(label), None) => names_revision(label).then_some(Self::Revision),
+            (None, Some(label)) => names_revision(label).then_some(Self::Revised),
+            (None, None) => None,
+        }
+    }
 }
 
 /// Reuse the volume, year and part parser, not the candidate score, for
@@ -401,7 +432,7 @@ pub(super) fn titled<'a>(
             let title = &candidate.signals.title;
             title.exact && !title.part_apart || title.version
         })
-        .partition(|candidate| numbered && revises(product, &page, candidate, books));
+        .partition(|candidate| numbered && revises(&page, candidate, books));
     if let [only] = revised.as_slice() {
         only.explain(reasons);
         explain_publication(Imprint::Same, When::Unknown, reasons);
@@ -421,16 +452,10 @@ pub(super) fn titled<'a>(
 
 /// Whether the product is a revision of the candidate: a shared writer and the same publishing
 /// house, and a revision contrast with every active ISBN.
-fn revises(product: &Product, page: &Page<'_>, candidate: &Candidate<'_>, books: &[Book]) -> bool {
-    let label = product.label.as_deref().map(normalized);
+fn revises(page: &Page<'_>, candidate: &Candidate<'_>, books: &[Book]) -> bool {
     let different = |edition: &Edition| {
-        let other = edition.label.as_deref().map(normalized);
-        let revised = match (label.as_deref(), other.as_deref()) {
-            (Some(a), Some(b)) => distinct_editions(a, b),
-            (Some(a), None) | (None, Some(a)) => names_revision(a),
-            (None, None) => false,
-        };
-        revised && edition.keys().any(|key| is_isbn_key(&key))
+        Contrast::of(page.label.as_deref(), candidate.book, edition).is_some()
+            && edition.keys().any(|key| is_isbn_key(&key))
     };
     let mut active = candidate
         .book
@@ -538,8 +563,7 @@ pub(super) fn edition<'a>(
                 && edition.details.published_month.is_some();
             let conflict = labels_conflict(label, stored)
                 || differ(title.format, stored_format)
-                || when.conflict() && !possible_reprint
-                || embedded.is_none() && evidence.distinct_from(edition);
+                || when.conflict() && !possible_reprint;
             let mut imprint = imprint(&page.imprints, edition);
             if !conflict
                 && imprint == Imprint::Different

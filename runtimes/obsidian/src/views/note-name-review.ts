@@ -4,7 +4,7 @@ import type { NoteNames, NoteRename, RenameResult } from "../catalog/note-name.t
 type Renames = Pick<NoteNames, "propose" | "rename">;
 
 /**
- * Obsidianの「内部リンクを自動更新」の設定。公開されたAPIにない設定なので、
+ * Obsidianの「内部リンクを毎回更新する」の設定。公開されたAPIにない設定なので、
  * 読み取れなければ`undefined`を返す。
  */
 function updatesLinks(app: App): boolean | undefined {
@@ -17,10 +17,10 @@ function updatesLinks(app: App): boolean | undefined {
 function linkNotice(updates: boolean | undefined): string {
   const where = "「設定」→「ファイルとリンク」";
   if (updates === true)
-    return "「内部リンクを自動更新」は有効です。ほかのページからのリンクも新しい名前に書き換わります。";
+    return "「内部リンクを毎回更新する」は有効です。ほかのページからのリンクも新しい名前に書き換わります。";
   if (updates === false)
-    return `「内部リンクを自動更新」は無効です。このまま変えると、ほかのページからのリンクは古い名前のまま残ります。リンクがあるときは、${where}で有効にしてから変えてください。`;
-  return `ほかのページからのリンクが新しい名前に書き換わるのは、${where}で「内部リンクを自動更新」が有効なときだけです。`;
+    return `「内部リンクを毎回更新する」は無効です。このまま変えると、ほかのページからのリンクは古い名前のまま残ります。リンクがあるときは、${where}で有効にしてから変えてください。`;
+  return `ほかのページからのリンクが新しい名前に書き換わるのは、${where}で「内部リンクを毎回更新する」が有効なときだけです。`;
 }
 
 function resultText({ renamed, skipped, failed }: RenameResult): string {

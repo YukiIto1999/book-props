@@ -1,5 +1,8 @@
 [workspace]
 resolver = "3"
+# core が Rust なのは Obsidian が配る main.js に Wasm として含めるため
+# 別の実行ファイルは Obsidian が配らず子プロセスの形は不成立
+# TypeScript への統一はビルドが単純になる一方で標準の core の言語からの逸脱
 members = ["core/statement", "core/vault", "runtimes/chrome/tls"]
 
 [workspace.lints.clippy]

@@ -571,16 +571,19 @@ impl Title {
     }
 
     /// Neither title names something in a note that the other names differently, as
-    /// `〈インターナルセキュリティ〉` and `〈ハイプログラマーズ〉`.
+    /// `〈インターナルセキュリティ〉` and `〈ハイプログラマーズ〉`. A note that both have, as the series
+    /// in `東都大学(理科) (大学過去問シリーズ)` and `東都大学(文科) (大学過去問シリーズ)`, does not make
+    /// up for it.
     pub(super) fn notes_agree(&self, other: &Self) -> bool {
-        self.notes.is_empty()
-            || other.notes.is_empty()
-            || self.notes.iter().any(|mine| {
-                other
+        let own = |title: &Self, other: &Self| {
+            title.notes.iter().any(|mine| {
+                !other
                     .notes
                     .iter()
                     .any(|theirs| mine.contains(theirs.as_str()) || theirs.contains(mine.as_str()))
             })
+        };
+        !(own(self, other) && own(other, self))
     }
 }
 

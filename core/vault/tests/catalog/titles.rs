@@ -970,6 +970,32 @@ fn a_title_is_read_past_the_notation_of_a_store_or_a_catalogue() {
 }
 
 #[test]
+fn neither_a_shared_series_nor_a_shared_edition_makes_up_for_notes_that_differ() {
+    for (listed, stored) in [
+        (
+            "東都大学(理科) (2025年版大学過去問シリーズ)",
+            "東都大学(文科) (2025年版大学過去問シリーズ)",
+        ),
+        (
+            "施工の過去問 令和6年度版【土木】",
+            "施工の過去問 令和6年度版【建築】",
+        ),
+        ("星の設計 第3版 (赤)", "星の設計 第3版 (青)"),
+    ] {
+        let books = northern_book(
+            stored,
+            json!([{"id":"copy","owned":true,"isbns":["9780306406157"],
+                "details":{"publisher":"北社"}}]),
+        );
+        let found = request("inspect", northern(listed), books);
+        assert_eq!(
+            found["ownership"], "undetermined",
+            "{listed} / {stored}: {found}"
+        );
+    }
+}
+
+#[test]
 fn a_title_that_agrees_only_in_part_names_the_book_asks_or_tells_another() {
     for (listed, stored, expected) in [
         // Another kind of supplement to one world, and the guide to another examination.

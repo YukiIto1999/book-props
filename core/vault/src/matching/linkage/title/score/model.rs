@@ -160,7 +160,8 @@ impl Facts {
             complete_dated: flag(!whole && self.complete && self.dated),
             publication_date: flag(self.dated),
             shared_credit: flag(self.shared),
-            stated_edition: flag(self.numbered && !uncertain),
+            // Two books of a series may share an edition, which their notes tell apart.
+            stated_edition: flag(self.numbered && !uncertain && !self.notes),
             // Unpaired numbers, replaced words and adjacent works in a series.
             extra_number: flag(extra_number),
             dated_number: flag(extra_number && self.dated),
